@@ -239,6 +239,7 @@ def check_act(request, token):
         return JsonResponse({'ok': True})
     if action not in ('ok', 'hide'):
         return JsonResponse({'ok': False, 'error': 'إجراء غير معروف'}, status=400)
+    round_start()        # الجولة تبدأ قبل أول تسجيل، وإلا سقطت التقليبة خارجها
 
     with transaction.atomic():
         p = Product.objects.select_for_update().filter(pk=pid, deleted_at__isnull=True).first()
