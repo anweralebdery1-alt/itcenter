@@ -462,7 +462,7 @@ def pos_orders(request):
             'full_name': order.full_name,
             'phone': order.phone,
             'province': order.province,
-            'address': order.address,
+            'address': order.address_line,   # المنطقة + العنوان + النقطة الدالة (البرنامج يعرض حقلاً واحداً)
             'payment_method': order.get_payment_method_display(),
             'status': order.status,
             'status_label': order.get_status_display(),

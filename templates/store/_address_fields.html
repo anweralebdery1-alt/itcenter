@@ -1,0 +1,55 @@
+{# حقول عنوان التوصيل: المحافظة (إجبارية) ← المنطقة/القضاء (اختيارية، حسب المحافظة) ← العنوان ← أقرب نقطة دالة #}
+<label class="form-label fw-bold" for="addr-province">المحافظة <span class="text-danger">*</span></label>
+<select class="form-control form-control-lg mb-3" name="province" id="addr-province" required>
+  <option value="">اختر المحافظة</option>
+  {% for p in provinces %}
+    <option value="{{ p }}" {% if customer.province == p %}selected{% endif %}>{{ p }}</option>
+  {% endfor %}
+</select>
+
+<label class="form-label fw-bold" for="addr-district">المنطقة أو القضاء <small class="text-muted fw-normal">(اختياري)</small></label>
+<select class="form-control form-control-lg mb-3" name="district" id="addr-district" data-current="{{ customer.district|default:'' }}">
+  <option value="">اختر المحافظة أولاً</option>
+</select>
+
+<label class="form-label fw-bold" for="addr-address">الحي والشارع ورقم الدار <span class="text-danger">*</span></label>
+<textarea class="form-control mb-3" name="address" id="addr-address" rows="3" required
+          placeholder="مثلاً: حي الأمير، شارع 20، قرب جامع…">{{ customer.address|default:'' }}</textarea>
+
+<label class="form-label fw-bold" for="addr-landmark">أقرب نقطة دالة <small class="text-muted fw-normal">(تساعد المندوب على الوصول)</small></label>
+<input class="form-control form-control-lg mb-3" name="landmark" id="addr-landmark" maxlength="200"
+       value="{{ customer.landmark|default:'' }}" placeholder="مثلاً: قرب مستشفى الحكيم، مقابل مدرسة…">
+
+{{ areas|json_script:"addr-areas" }}
+<script>
+(function () {
+  var areas = JSON.parse(document.getElementById('addr-areas').textContent);
+  var OTHER = "{{ other_area|escapejs }}";
+  var prov = document.getElementById('addr-province');
+  var dist = document.getElementById('addr-district');
+  function fill() {
+    var list = areas[prov.value] || [];
+    var cur = dist.dataset.current || dist.value;
+    dist.innerHTML = '';
+    var first = document.createElement('option');
+    first.value = ''; first.textContent = prov.value ? 'اختر المنطقة أو القضاء (اختياري)' : 'اختر المحافظة أولاً';
+    dist.appendChild(first);
+    var found = false;
+    list.concat([OTHER]).forEach(function (a) {
+      var o = document.createElement('option');
+      o.value = a; o.textContent = a === OTHER ? 'أخرى (اكتبها في العنوان)' : a;
+      if (a === cur) { o.selected = true; found = true; }
+      dist.appendChild(o);
+    });
+    if (cur && !found) {   // منطقة محفوظة سابقاً ليست في القائمة
+      var o = document.createElement('option'); o.value = cur; o.textContent = cur; o.selected = true;
+      dist.insertBefore(o, dist.children[1]);
+    }
+    dist.disabled = !prov.value;
+    dist.dataset.current = '';
+    document.dispatchEvent(new CustomEvent('addr:province', { detail: prov.value }));
+  }
+  prov.addEventListener('change', fill);
+  fill();
+})();
+</script>

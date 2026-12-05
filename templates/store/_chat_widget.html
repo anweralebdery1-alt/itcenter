@@ -4,7 +4,7 @@
   أي عنصر عليه data-chat-open يفتحها، و data-chat-context يربط السؤال بمنتج/طلب.
 {% endcomment %}
 <div id="chat-widget" data-has-thread="{{ chat_has_thread|yesno:'1,0' }}"
-     data-wa="{{ settings.whatsapp_intl }}" data-fee="{{ settings.delivery_fee|default:0|floatformat:0 }}"
+     data-wa="{{ settings.whatsapp_intl }}" data-fee="{{ settings.delivery_fee|default:0|floatformat:0 }}" data-fee-text="{{ settings.delivery_fee_text }}"
      data-csrf="{{ csrf_token }}" data-state-url="{% url 'chat_state' %}" data-send-url="{% url 'chat_send' %}">
   <button type="button" class="chat-fab" aria-label="تواصل معنا" aria-expanded="false">
     <svg class="ico-chat" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 8.6 8.6 0 0 1-3.9-.9L3 20.5l1.6-4.6A8.4 8.4 0 0 1 3.5 11.5 8.5 8.5 0 0 1 12 3a8.4 8.4 0 0 1 9 8.5z"/><circle cx="8.5" cy="11.5" r=".6" fill="currentColor"/><circle cx="12" cy="11.5" r=".6" fill="currentColor"/><circle cx="15.5" cy="11.5" r=".6" fill="currentColor"/></svg>
@@ -355,7 +355,7 @@
     delivery: function () {
       addMsg('كم أجور التوصيل؟', 'me');
       showTyping().then(function () {
-        addMsg(fee > 0 ? '🚚 أجور التوصيل ' + fmt(fee) + ' د.ع ثابتة لكل محافظات العراق، والدفع عند الاستلام.\nتظهر الأجور في ملخص السلة قبل تأكيد الطلب.' : '🚚 التوصيل مجاني حالياً لكل المحافظات.', 'them', { bot: true });
+        addMsg('🚚 أجور التوصيل ' + (root.dataset.feeText || (fmt(fee) + ' د.ع لكل المحافظات')) + '، والدفع عند الاستلام.\nتظهر الأجور في ملخص السلة حسب محافظتك قبل تأكيد الطلب.', 'them', { bot: true });
       });
     },
     order: function () {

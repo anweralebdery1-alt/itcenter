@@ -59,7 +59,7 @@
     </div>
     <div class="cust">
       <div><b>الزبون:</b> {{ order.full_name }}{% if phone_masked %} · <span dir="ltr">{{ phone_masked }}</span>{% endif %}</div>
-      <div><b>التوصيل إلى:</b> {{ order.province }} — {{ order.address }}</div>
+      <div><b>التوصيل إلى:</b> {{ order.province }} — {{ order.address_line }}</div>
     </div>
     <div class="items">
       {% for it in items %}

@@ -193,7 +193,10 @@ class SiteSettings(ImageCompressMixin, models.Model):
     round_step_high = models.PositiveIntegerField(default=250, verbose_name='تقريب الأسعار الكبيرة لأعلى (د.ع)')
     delivery_fee = models.FloatField(
         default=6000, verbose_name='أجور التوصيل (د.ع)',
-        help_text='تُضاف لكل طلب من الموقع — نفس المبلغ لكل المحافظات. ضع 0 لإلغائها.')
+        help_text='تُضاف لكل طلب من الموقع لكل المحافظات (عدا المذكورة أدناه). ضع 0 لإلغائها.')
+    delivery_fees_by_province = models.TextField(
+        default='النجف = 4000', blank=True, verbose_name='أجور توصيل خاصة لمحافظات',
+        help_text='سطر لكل محافظة بالشكل: النجف = 4000 — المحافظات غير المذكورة تأخذ الأجور العامة أعلاه.')
     # بداية جولة «تدقيق المنتجات بالتقليب» الحالية: ما قُلّب قبلها يعود للتدقيق
     check_round_at = models.DateTimeField(null=True, blank=True, editable=False,
                                           verbose_name='بداية جولة التدقيق')
@@ -233,6 +236,50 @@ class SiteSettings(ImageCompressMixin, models.Model):
         bounds = [b or 0 for b in bounds]
         if not (0 < bounds[0] and all(x < y for x, y in zip(bounds, bounds[1:]))):
             raise ValidationError('حدود الشرائح يجب أن تكون تصاعدية: الشريحة 1 < 2 < 3 < 4 < 5 < 6 (وأكبر من صفر).')
+        from .iraq_areas import PROVINCES
+        for line in (self.delivery_fees_by_province or '').splitlines():
+            if not line.strip():
+                continue
+            name = line.replace(':', '=').split('=')[0].strip()
+            if name not in PROVINCES or name not in self.province_fees():
+                raise ValidationError({'delivery_fees_by_province':
+                                       f'السطر «{line.strip()}» غير صحيح — اكتبه هكذا: النجف = 4000 (باسم محافظة صحيح).'})
+
+    def province_fees(self):
+        """{المحافظة: الأجور} من حقل «أجور توصيل خاصة» — الأسطر غير الصحيحة تُتجاهل."""
+        out = {}
+        for line in (self.delivery_fees_by_province or '').splitlines():
+            for sep in ('=', ':', '：'):
+                if sep in line:
+                    name, _, value = line.partition(sep)
+                    break
+            else:
+                continue
+            name = name.strip()
+            try:
+                fee = float(value.strip().replace(',', '').replace('٬', ''))
+            except ValueError:
+                continue
+            if name and fee >= 0:
+                out[name] = fee
+        return out
+
+    def delivery_fee_for(self, province=None):
+        """أجور التوصيل لمحافظة (أو العامة إن لم تُعرف المحافظة)."""
+        general = max(0.0, float(self.delivery_fee or 0))
+        if province:
+            return self.province_fees().get(province.strip(), general)
+        return general
+
+    def delivery_fee_text(self):
+        """«6,000 د.ع لكل المحافظات (النجف 4,000 د.ع)» — للنصوص الظاهرة للزبون."""
+        general = self.delivery_fee_for()
+        if not general and not self.province_fees():
+            return 'مجاني لكل المحافظات'
+        main = f'{int(general):,} د.ع لكل المحافظات' if general else 'مجاني لكل المحافظات'
+        extra = '، '.join(f'{name} {int(fee):,} د.ع' if fee else f'{name} مجاناً'
+                         for name, fee in self.province_fees().items())
+        return f'{main} ({extra})' if extra else main
 
     def round_sell(self, x):
         """تقريب سعر البيع للأعلى: حتى الحدّ بالخطوة الصغيرة (50)، وفوقه بالكبيرة (250)."""
@@ -594,7 +641,9 @@ class Customer(models.Model):
     phone = models.CharField(max_length=50, unique=True)
     full_name = models.CharField(max_length=255, blank=True)
     province = models.CharField(max_length=100, blank=True)
+    district = models.CharField(max_length=100, blank=True, verbose_name='المنطقة / القضاء')
     address = models.TextField(blank=True)
+    landmark = models.CharField(max_length=200, blank=True, verbose_name='أقرب نقطة دالة')
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -641,7 +690,9 @@ class Order(models.Model):
     full_name = models.CharField(max_length=255, verbose_name='الاسم')
     phone = models.CharField(max_length=50, verbose_name='الهاتف')
     province = models.CharField(max_length=100, verbose_name='المحافظة')
+    district = models.CharField(max_length=100, blank=True, verbose_name='المنطقة / القضاء')
     address = models.TextField(verbose_name='العنوان')
+    landmark = models.CharField(max_length=200, blank=True, verbose_name='أقرب نقطة دالة')
     payment_method = models.CharField(max_length=20, choices=PAYMENT_CHOICES, default='cod',
                                       verbose_name='طريقة الدفع')
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='pending',
@@ -674,6 +725,15 @@ class Order(models.Model):
         if self.subtotal:
             return self.subtotal
         return sum(float(i.line_total or 0) for i in self.items.all())
+
+    @property
+    def address_line(self):
+        """العنوان كاملاً بلا المحافظة: المنطقة — العنوان — قرب النقطة الدالة."""
+        parts = [self.district, self.address]
+        line = ' — '.join(p.strip() for p in parts if p and p.strip())
+        if self.landmark and self.landmark.strip():
+            line += f' — أقرب نقطة دالة: {self.landmark.strip()}'
+        return line
 
     @property
     def customer_can_cancel(self):

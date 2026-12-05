@@ -1367,3 +1367,68 @@ class VerifiedByTests(TestCase):
         self.assertEqual(self.p.verified_by, 'انور')
         r = self.client.get(reverse('admin:store_productreview_changelist'), {'by': 'انور'})
         self.assertEqual([row['id'] for row in r.context['rows']], [self.p.pk])
+
+
+class DeliveryAndAddressTests(TestCase):
+    """أجور التوصيل حسب المحافظة (النجف 4000 والباقي 6000)، والعنوان: محافظة ← منطقة ← نقطة دالة."""
+
+    def setUp(self):
+        from .models import SiteSettings
+        self.s = SiteSettings.load()
+        self.p = Product.objects.create(name='مقاومة', sku='9', sell_price=10000, quantity=5, reviewed=True)
+
+    def _checkout_session(self, phone='9647701112233'):
+        session = self.client.session
+        session['cart'] = {str(self.p.pk): {'qty': 2}}
+        session['otp_verified'] = True
+        session['otp_phone'] = phone
+        session['customer_phone'] = phone
+        session.save()
+
+    def test_fee_by_province_and_text(self):
+        self.assertEqual(self.s.delivery_fee_for('النجف'), 4000)
+        self.assertEqual(self.s.delivery_fee_for('بغداد'), 6000)
+        self.assertEqual(self.s.delivery_fee_for(), 6000)
+        self.assertIn('النجف 4,000', self.s.delivery_fee_text())
+        from django.core.exceptions import ValidationError
+        self.s.delivery_fees_by_province = 'نجف = 4000'
+        with self.assertRaises(ValidationError):
+            self.s.clean()
+
+    def test_checkout_saves_district_landmark_and_najaf_fee(self):
+        from .models import Order
+        self._checkout_session()
+        r = self.client.post('/checkout/details/', {
+            'full_name': 'علي حسن كاظم', 'province': 'النجف', 'district': 'حي الأمير',
+            'address': 'شارع 20 دار 5', 'landmark': 'قرب جامع الحكيم'}, HTTP_HOST='localhost')
+        self.assertEqual(r.status_code, 302)
+        o = Order.objects.get()
+        self.assertEqual((o.delivery_fee, o.total), (4000, 24000))
+        self.assertEqual(o.district, 'حي الأمير')
+        self.assertEqual(o.address_line, 'حي الأمير — شارع 20 دار 5 — أقرب نقطة دالة: قرب جامع الحكيم')
+
+    def test_other_provinces_pay_general_fee_and_district_is_optional(self):
+        from .models import Order
+        self._checkout_session('9647709998877')
+        self.client.post('/checkout/details/', {
+            'full_name': 'زيد علي حسين', 'province': 'بغداد', 'district': 'أخرى',
+            'address': 'الكرادة داخل'}, HTTP_HOST='localhost')
+        o = Order.objects.get()
+        self.assertEqual(o.delivery_fee, 6000)
+        self.assertEqual(o.district, '')
+        self.assertEqual(o.address_line, 'الكرادة داخل')
+
+    def test_province_is_required(self):
+        from .models import Order
+        self._checkout_session()
+        r = self.client.post('/checkout/details/', {'full_name': 'علي حسن كاظم', 'province': 'مدينة وهمية',
+                                                    'address': 'شارع'}, HTTP_HOST='localhost')
+        self.assertEqual(r.status_code, 200)
+        self.assertFalse(Order.objects.exists())
+
+    def test_checkout_page_lists_areas(self):
+        self._checkout_session()
+        r = self.client.get('/checkout/details/', HTTP_HOST='localhost')
+        self.assertContains(r, 'addr-areas')
+        self.assertContains(r, 'أقرب نقطة دالة')
+        self.assertEqual(r.context['fee_map']['النجف'], 4000)

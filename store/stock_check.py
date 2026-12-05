@@ -137,6 +137,8 @@ def _card(p, cats=None, s=None):
         'by': p.verified_by or '', 'by_when': when,
         'calc': _breakdown(p, s),
         'google': 'https://www.google.com/search?tbm=isch&q=' + quote(eng),
+        'alibaba': p.alibaba_url or ('https://www.alibaba.com/trade/search?SearchText=' + quote(eng)),
+        'alibaba_saved': bool(p.alibaba_url),
     }
 
 

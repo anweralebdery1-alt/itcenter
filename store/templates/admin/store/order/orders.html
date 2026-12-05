@@ -64,7 +64,7 @@
           {% if o.pos_receipt_no %}<span class="pn-badge">وصل {{ o.pos_receipt_no }}</span>{% endif %}
           <span class="or-when" title="{{ o.created_at|date:'Y-m-d H:i' }}">{{ o.created_at|date:"m/d H:i" }}</span>
         </div>
-        <div class="or-who">{{ o.full_name }}<small>{{ o.province }} · {{ o.address|truncatechars:48 }}</small></div>
+        <div class="or-who">{{ o.full_name }}<small>{{ o.province }} · {{ o.address_line|truncatechars:60 }}</small></div>
         <div class="or-items">
           {% for it in o.items_list %}<div>• {{ it.product_name }}{% if it.quantity > 1 %} ×{{ it.quantity }}{% endif %}</div>{% endfor %}
           {% if o.items_more %}<div>و{{ o.items_more }} مواد أخرى</div>{% endif %}

@@ -146,11 +146,7 @@ from .models import (
 
 logger = logging.getLogger(__name__)
 
-PROVINCES = [
-    'بغداد', 'البصرة', 'نينوى', 'أربيل', 'السليمانية', 'دهوك', 'كركوك',
-    'الأنبار', 'ديالى', 'صلاح الدين', 'واسط', 'بابل', 'كربلاء', 'النجف',
-    'الديوانية', 'المثنى', 'ذي قار', 'ميسان',
-]
+from .iraq_areas import AREAS, OTHER_AREA, PROVINCES  # noqa: E402  (المحافظات ومناطقها)
 
 
 def _settings():
@@ -208,20 +204,60 @@ def _cart_items(request):
     return items, total
 
 
-def _delivery_fee(items=None):
-    """أجور التوصيل الموحّدة لكل المحافظات (من إعدادات الموقع). سلة فارغة = 0."""
+def _delivery_fee(items=None, province=None):
+    """أجور التوصيل حسب المحافظة (الخاصة في الإعدادات وإلا العامة). سلة فارغة = 0."""
     if items is not None and not items:
         return 0
     try:
-        return max(0.0, float(_settings().delivery_fee or 0))
+        return _settings().delivery_fee_for(province)
     except (TypeError, ValueError):
         return 0
 
 
-def _totals_context(items, subtotal):
-    fee = _delivery_fee(items)
+def _totals_context(items, subtotal, province=None):
+    s = _settings()
+    fee = _delivery_fee(items, province)
     return {'total': subtotal, 'subtotal': subtotal, 'delivery_fee': fee,
-            'grand_total': subtotal + fee}
+            'grand_total': subtotal + fee, 'fee_province': province or '',
+            'fee_note': f'إلى {province}' if province else _fee_note(s),
+            'fee_map': {'default': s.delivery_fee_for(), **s.province_fees()}}
+
+
+def _fee_note(s):
+    """«النجف 4,000 · باقي المحافظات 6,000» قبل أن يختار الزبون محافظته."""
+    special = s.province_fees()
+    if not special:
+        return 'لكل المحافظات'
+    parts = [f'{name} {int(fee):,}' for name, fee in special.items()]
+    return ' · '.join(parts + [f'باقي المحافظات {int(s.delivery_fee_for()):,}'])
+
+
+def _customer_province(request):
+    phone = request.session.get('customer_phone')
+    if not phone:
+        return None
+    return Customer.objects.filter(phone=phone).values_list('province', flat=True).first() or None
+
+
+def _address_from_post(request, customer=None):
+    """حقول العنوان من الاستمارة: المحافظة إجبارية، المنطقة والنقطة الدالة اختياريتان."""
+    def val(name, default=''):
+        v = request.POST.get(name)
+        return (v if v is not None else default or '').strip()
+    province = val('province', getattr(customer, 'province', ''))
+    district = val('district', getattr(customer, 'district', ''))[:100]
+    if district == OTHER_AREA:
+        district = ''
+    return {
+        'province': province if province in PROVINCES else '',
+        'district': district,
+        'address': val('address', getattr(customer, 'address', '')),
+        'landmark': val('landmark', getattr(customer, 'landmark', ''))[:200],
+    }
+
+
+def _address_context():
+    return {'provinces': PROVINCES, 'areas': AREAS, 'other_area': OTHER_AREA}
 
 
 def category_tree():
@@ -854,23 +890,22 @@ def account_details(request):
     context.update({
         'customer': customer,
         'phone_display': _phone_display(phone),
-        'provinces': PROVINCES,
     })
+    context.update(_address_context())
 
     if request.method == 'POST':
         full_name = request.POST.get('full_name', '').strip()
-        province = request.POST.get('province', '').strip()
-        address = request.POST.get('address', '').strip()
+        addr = _address_from_post(request)
         if len(full_name.split()) < 3:
             context['error'] = 'اكتب اسمك الثلاثي كاملاً.'
-        elif not province or not address:
-            context['error'] = 'أكمل المحافظة والعنوان.'
+        elif not addr['province'] or not addr['address']:
+            context['error'] = 'اختر المحافظة واكتب العنوان.'
         else:
             user.first_name = full_name
             user.save(update_fields=['first_name'])
             customer.full_name = full_name
-            customer.province = province
-            customer.address = address
+            for k, v in addr.items():
+                setattr(customer, k, v)
             customer.save()
             return redirect(request.POST.get('next') or 'account')
 
@@ -934,7 +969,7 @@ def cart_view(request):
     items, total = _cart_items(request)
     context = _base_context(request)
     context.update({'items': items})
-    context.update(_totals_context(items, total))
+    context.update(_totals_context(items, total, _customer_province(request)))
     return render(request, 'store/cart.html', context)
 
 
@@ -945,7 +980,7 @@ def checkout_phone(request):
         return redirect('cart')
     context = _base_context(request)
     logged_phone = request.session.get('customer_phone')
-    context.update(_totals_context(items, total))
+    context.update(_totals_context(items, total, _customer_province(request)))
     context.update({'items': items, 'logged_phone': logged_phone,
                     'logged_phone_display': _phone_display(logged_phone) if logged_phone else ''})
     if request.method == 'POST':
@@ -1026,12 +1061,12 @@ def checkout_details(request):
     profile_complete = bool(customer and customer.full_name and customer.province and customer.address)
     editing_address = request.GET.get('edit') == '1' or not profile_complete
     context = _base_context(request)
-    context.update(_totals_context(items, total))
+    context.update(_totals_context(items, total, customer.province if customer else None))
+    context.update(_address_context())
     context.update({
         'items': items,
         'phone': _phone_display(phone),
         'customer': customer,
-        'provinces': PROVINCES,
         'payment_method': request.session.get('otp_payment', 'cod'),
         'profile_complete': profile_complete,
         'editing_address': editing_address,
@@ -1039,11 +1074,11 @@ def checkout_details(request):
 
     if request.method == 'POST':
         full_name = (request.POST.get('full_name') or (customer.full_name if customer else '')).strip()
-        province = (request.POST.get('province') or (customer.province if customer else '')).strip()
-        address = (request.POST.get('address') or (customer.address if customer else '')).strip()
+        addr = _address_from_post(request, customer)
+        province, address = addr['province'], addr['address']
         payment_method = request.session.get('otp_payment', 'cod')
         if len(full_name.split()) < 3 or not province or not address:
-            context['error'] = 'أكمل الاسم الثلاثي والمحافظة والعنوان.'
+            context['error'] = 'أكمل الاسم الثلاثي واختر المحافظة واكتب العنوان.'
             context['editing_address'] = True
             return render(request, 'store/checkout_details.html', context)
 
@@ -1051,17 +1086,19 @@ def checkout_details(request):
         customer, _ = Customer.objects.get_or_create(phone=phone, defaults={'user': user})
         customer.user = customer.user or user
         customer.full_name = full_name
-        customer.province = province
-        customer.address = address
+        for k, v in addr.items():
+            setattr(customer, k, v)
         customer.save()
 
-        delivery_fee = _delivery_fee(items)
+        delivery_fee = _delivery_fee(items, province)
         order = Order.objects.create(
             customer=customer,
             full_name=full_name,
             phone=phone,
             province=province,
+            district=addr['district'],
             address=address,
+            landmark=addr['landmark'],
             payment_method=payment_method,
             status='pending',
             subtotal=total,

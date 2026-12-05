@@ -97,7 +97,7 @@
     </div>
 
     <div class="od-box small">
-      <div><b>التوصيل إلى:</b> {{ order.full_name }} — {{ order.province }}، {{ order.address }}</div>
+      <div><b>التوصيل إلى:</b> {{ order.full_name }} — {{ order.province }}، {{ order.address_line }}</div>
       <div class="mt-1"><b>الهاتف:</b> <span dir="ltr">{{ phone_display }}</span></div>
       <div class="mt-1"><b>طريقة الدفع:</b> {{ order.get_payment_method_display }}</div>
       {% if order.pos_receipt_no %}<div class="mt-1"><b>رقم الوصل:</b> {{ order.pos_receipt_no }}</div>{% endif %}

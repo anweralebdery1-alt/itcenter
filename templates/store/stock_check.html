@@ -41,10 +41,11 @@
   .ph .noimg span { display: block; font-size: 40px; }
   .st { position: absolute; top: 10px; inset-inline-start: 10px; padding: 5px 11px; border-radius: 999px; font-size: 12.5px; font-weight: 800; }
   .st.on { background: #dcfce7; color: #166534; } .st.off { background: #1f2937; color: #fff; }
-  .imgbtns { position: absolute; bottom: 10px; inset-inline: 10px; display: flex; gap: 8px; justify-content: flex-end; }
-  .cam { border: 0; border-radius: 12px; padding: 8px 12px; font-family: inherit; font-weight: 800; font-size: 13px; text-decoration: none;
+  .imgbtns { position: absolute; bottom: 8px; inset-inline: 8px; display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+  .cam { border: 0; border-radius: 11px; padding: 7px 10px; font-family: inherit; font-weight: 800; font-size: 12.5px; text-decoration: none; white-space: nowrap;
     background: rgba(20,32,51,.82); color: #fff; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
-  .cam.big { background: var(--blue); padding: 10px 14px; font-size: 14px; }
+  .cam.big { background: var(--blue); }
+  .cam.ali { background: #ff6a00; color: #fff; }
   .cam.g { background: #fff; color: var(--ink); box-shadow: 0 2px 8px rgba(16,24,40,.18); }
   .imghint { font-size: 11.5px; color: #8f9aab; margin-top: 4px; }
   .uploading { position: absolute; inset: 0; background: rgba(255,255,255,.75); display: grid; place-items: center; font-weight: 800; }
@@ -206,8 +207,10 @@
       '<div class="stamp yes">موجود ✓</div><div class="stamp no">إخفاء ✕</div>' +
       '<div class="ph">' + (c.img ? '<img src="' + esc(c.img) + '" alt="">' : '<div class="noimg"><span>📷</span>بلا صورة</div>') +
         '<span class="st ' + (c.reviewed ? 'on' : 'off') + '">' + (c.reviewed ? 'ظاهر في المتجر' : '🙈 مخفي الآن — اسحب يميناً لإظهاره') + '</span>' +
-        '<div class="imgbtns"><a class="cam g" href="' + esc(c.google) + '" target="_blank" rel="noopener">🔎 صور كوكل</a>' +
-        '<button type="button" class="cam' + (c.img ? '' : ' big') + '" data-photo>⬆️ ' + (c.img ? 'تغيير الصورة' : 'رفع صورة') + '</button></div>' +
+        '<div class="imgbtns"><a class="cam g" href="' + esc(c.google) + '" target="_blank" rel="noopener">🔎 كوكل</a>' +
+        '<a class="cam ali" href="' + esc(c.alibaba) + '" target="_blank" rel="noopener">' + (c.alibaba_saved ? '🔗 رابطه في علي بابا' : '🔎 علي بابا') + '</a>' +
+        '<button type="button" class="cam" data-paste>📋 لصق صورة</button>' +
+        '<button type="button" class="cam' + (c.img ? '' : ' big') + '" data-photo>⬆️ ' + (c.img ? 'تغيير' : 'رفع صورة') + '</button></div>' +
       '</div>' +
       '<div class="body">' +
         '<div class="chips">' + (c.sku ? '<span class="drawer">حافظة ' + esc(c.sku) + '</span>' : '<span class="chip bad">بلا حافظة</span>') +
@@ -284,6 +287,7 @@
       if (el.querySelector('.nm h2')) el.querySelector('.nm h2').replaceWith(ta); else box.appendChild(ta);
       ta.focus();
     });
+    el.querySelector('[data-paste]').addEventListener('click', function () { pasteImage(c.id); });
     el.querySelector('[data-photo]').addEventListener('click', function () {
       var f = document.getElementById('photoIn');
       f.dataset.id = c.id; f.value = ''; f.click();
@@ -411,23 +415,45 @@
     document.getElementById('bSet2').onclick = openSettings;
   }
 
-  // الصورة
+  // الصورة: رفع من الهاتف، أو لصق صورة منسوخة (من كوكل مثلاً)
+  function pasteImage(id) {
+    if (!navigator.clipboard || !navigator.clipboard.read) {
+      toast('المتصفح لا يدعم اللصق هنا — احفظ الصورة ثم «رفع صورة»', true); return;
+    }
+    navigator.clipboard.read().then(function (items) {
+      for (var i = 0; i < items.length; i++) {
+        var t = items[i].types.filter(function (x) { return x.indexOf('image/') === 0; })[0];
+        if (t) return items[i].getType(t).then(function (blob) { uploadPhoto(id, blob, 'paste.' + (t.split('/')[1] || 'png')); });
+      }
+      toast('لا توجد صورة منسوخة — في كوكل اضغط مطولاً على الصورة واختر «نسخ الصورة»', true);
+    }).catch(function () { toast('اسمح للموقع بالوصول للحافظة ثم أعد «لصق صورة»', true); });
+  }
+  // على الحاسبة: Ctrl+V يلصق الصورة في البطاقة الحالية
+  document.addEventListener('paste', function (e) {
+    if (e.target.closest && e.target.closest('input, textarea')) return;
+    var files = (e.clipboardData && e.clipboardData.files) || [];
+    for (var i = 0; i < files.length; i++) {
+      if (files[i].type.indexOf('image/') === 0 && deck[0]) { e.preventDefault(); uploadPhoto(deck[0].id, files[i], files[i].name || 'paste.png'); return; }
+    }
+  });
   document.getElementById('photoIn').addEventListener('change', function () {
     var f = this.files && this.files[0], id = Number(this.dataset.id);
-    if (!f) return;
+    if (f) uploadPhoto(id, f, f.name);
+  });
+  function uploadPhoto(id, f, name) {
     var el = stage.querySelector('.card[data-id="' + id + '"]');
     var ph = el && el.querySelector('.ph');
     if (ph) ph.insertAdjacentHTML('beforeend', '<div class="uploading">جارٍ رفع الصورة…</div>');
-    var fd = new FormData(); fd.append('id', id); fd.append('photo', f);
+    var fd = new FormData(); fd.append('id', id); fd.append('photo', f, name || 'photo.jpg');
     fetch(TOKEN_BASE + 'photo/', { method: 'POST', credentials: 'same-origin', headers: { 'X-CSRFToken': csrf() }, body: fd })
       .then(function (r) { return r.json().then(function (j) { if (!r.ok || !j.ok) throw new Error(j.error || 'تعذّر الرفع'); return j; }); })
       .then(function (j) {
         stats.photo++;
         deck.forEach(function (c) { if (c.id === id) c.img = j.img; });
         if (ph) { ph.querySelector('.uploading').remove(); var im = ph.querySelector('img'); if (im) im.src = j.img; else { var n = ph.querySelector('.noimg'); if (n) n.outerHTML = '<img src="' + esc(j.img) + '" alt="">'; } }
-        toast('حُفظت الصورة ✓');
+        toast('حُفظت الصورة ✓ (بقالب المتجر)');
       }).catch(function (e) { if (ph && ph.querySelector('.uploading')) ph.querySelector('.uploading').remove(); toast(e.message, true); });
-  });
+  }
 
   // الإعدادات
   function openSettings() {

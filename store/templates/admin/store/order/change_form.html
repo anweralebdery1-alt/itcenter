@@ -148,7 +148,9 @@
           {% if wa_chat_url %}<a class="pn-btn pn-btn-sm pn-btn-wa" href="{{ wa_chat_url }}" target="_blank" rel="noopener">{% pn_icon 'wa' 15 %} محادثة واتساب</a>{% endif %}
         </div>
         <div class="f"><b>المحافظة</b>{{ order.province }}</div>
+        {% if order.district %}<div class="f"><b>المنطقة / القضاء</b>{{ order.district }}</div>{% endif %}
         <div class="f"><b>العنوان</b>{{ order.address }}</div>
+        {% if order.landmark %}<div class="f"><b>أقرب نقطة دالة</b>{{ order.landmark }}</div>{% endif %}
         {% if order.prepared_at %}<div class="f"><b>جُهّز في البرنامج</b>{{ order.prepared_at|date:"Y-m-d H:i" }}</div>{% endif %}
       </div>
     </div>
@@ -165,7 +167,7 @@
     <div><div style="font-size:19px;font-weight:800">وصل طلب #{{ order.id }}</div><div style="font-size:12.5px;color:#5f6b7d">{{ order.created_at|date:"Y-m-d H:i" }}</div></div>
     <div style="background:#e8f0fb;color:#0B4EA2;padding:4px 12px;border-radius:999px;font-weight:800;font-size:13px">{{ order.get_status_display }}</div>
   </div>
-  <div style="padding:10px 20px;background:#f4f7fb;font-size:13.5px;line-height:1.8"><b style="color:#5f6b7d">الزبون:</b> {{ order.full_name }}<br><b style="color:#5f6b7d">التوصيل:</b> {{ order.province }} — {{ order.address }}</div>
+  <div style="padding:10px 20px;background:#f4f7fb;font-size:13.5px;line-height:1.8"><b style="color:#5f6b7d">الزبون:</b> {{ order.full_name }}<br><b style="color:#5f6b7d">التوصيل:</b> {{ order.province }} — {{ order.address_line }}</div>
   <div style="padding:4px 20px">
     {% for it in items %}
     <div style="display:flex;gap:10px;padding:9px 0;border-bottom:1px solid #e3e8ef;align-items:flex-start">

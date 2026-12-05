@@ -314,8 +314,9 @@ class SiteSettingsAdmin(admin.ModelAdmin):
                            '⚠️ الحفظ يُعيد تسعير كل منتج له سعر دولاري فوراً.',
         }),
         ('التوصيل', {
-            'fields': ('delivery_fee',),
-            'description': 'مبلغ ثابت يُضاف لكل طلب من الموقع لكل المحافظات، ويظهر للزبون في السلة.',
+            'fields': ('delivery_fee', 'delivery_fees_by_province'),
+            'description': 'الأجور العامة لكل المحافظات، ومحافظات بأجور خاصة (مثل النجف = 4000). '
+                           'تظهر للزبون في السلة وتتغيّر فور اختياره محافظته.',
         }),
         ('تحسين محركات البحث (SEO)', {
             'fields': ('meta_description', 'meta_keywords', 'google_site_verification'),
@@ -1389,7 +1390,7 @@ class OrderAdmin(admin.ModelAdmin):
         ('حالة الطلب', {'fields': ('status', 'delivery_fee'),
                         'description': 'تعديل أجور التوصيل يُعيد حساب الإجمالي عند الحفظ.'}),
         ('بيانات الزبون والتوصيل', {
-            'fields': (('full_name', 'phone'), ('province', 'address')),
+            'fields': (('full_name', 'phone'), ('province', 'district'), 'address', 'landmark'),
             'classes': ('collapse',)}),
         ('تفاصيل', {
             'fields': (('subtotal', 'total'), 'payment_method',
@@ -1617,7 +1618,7 @@ class ChatThreadAdmin(admin.ModelAdmin):
             'quick_replies': [
                 'أهلاً بك، نعم المنتج متوفر ✅',
                 'المنتج غير متوفر حالياً، نقدر نوفّره لك خلال أيام إن رغبت.',
-                f'أجور التوصيل {_fmt_iqd(settings_obj.delivery_fee)} د.ع لكل المحافظات، والدفع عند الاستلام.',
+                f'أجور التوصيل {settings_obj.delivery_fee_text()}، والدفع عند الاستلام.',
                 'تم تجهيز طلبك وسيصلك خلال 1–3 أيام 🚚',
                 'تفضّل، كيف نقدر نساعدك؟',
             ],
