@@ -1,0 +1,153 @@
+{% load i18n static panel_tags %}<!DOCTYPE html>
+{% get_current_language as LANGUAGE_CODE %}{% get_current_language_bidi as LANGUAGE_BIDI %}
+<html lang="{{ LANGUAGE_CODE|default:"ar" }}" dir="{{ LANGUAGE_BIDI|yesno:'rtl,ltr,auto' }}">
+<head>
+<title>{% block title %}{% endblock %}</title>
+<link rel="stylesheet" href="{% block stylesheet %}{% static "admin/css/base.css" %}{% endblock %}">
+{% block dark-mode-vars %}
+  <link rel="stylesheet" href="{% static "admin/css/dark_mode.css" %}">
+  <script src="{% static "admin/js/theme.js" %}" defer></script>
+{% endblock %}
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800&display=swap" rel="stylesheet">
+{% if LANGUAGE_BIDI %}<link rel="stylesheet" href="{% block stylesheet_rtl %}{% static "admin/css/rtl.css" %}{% endblock %}">{% endif %}
+{% block responsive %}
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+    <link rel="stylesheet" href="{% static "admin/css/responsive.css" %}">
+    {% if LANGUAGE_BIDI %}<link rel="stylesheet" href="{% static "admin/css/responsive_rtl.css" %}">{% endif %}
+{% endblock %}
+{# تصميم اللوحة الجديد — بعد أنماط Django ليغلبها، وقبل أنماط الصفحة الخاصة #}
+<link rel="stylesheet" href="{% static "panel/panel.css" %}">
+<script src="{% static "panel/panel.js" %}" defer></script>
+{% block extrastyle %}{% endblock %}
+{% block extrahead %}{% endblock %}
+{% block blockbots %}<meta name="robots" content="NONE,NOARCHIVE">{% endblock %}
+<meta name="theme-color" content="#0B4EA2">
+</head>
+
+<body class="pn {% if is_popup %}popup {% endif %}{% block bodyclass %}{% endblock %}"
+  data-admin-utc-offset="{% now "Z" %}">
+<a href="#content-start" class="skip-to-content-link">{% translate 'Skip to main content' %}</a>
+<div id="container">
+
+    {% if not is_popup %}
+    {% block header %}
+    <header id="header" class="pn-top">
+        {% if has_permission %}
+        <button type="button" class="pn-iconbtn pn-burger" id="pn-burger" aria-label="القائمة">{% pn_icon 'menu' 22 %}</button>
+        {% endif %}
+        <div id="branding">
+        {% block branding %}
+          <a class="pn-brand" href="{% url 'admin:index' %}">
+            <span class="pn-brand-mark">IT</span>
+            <span class="pn-brand-text"><b>لوحة الإدارة</b><small>مركز آي تي</small></span>
+          </a>
+        {% endblock %}
+        </div>
+        {% if has_permission %}
+        <form class="pn-gsearch" action="{% url 'admin:store_productreview_changelist' %}" method="get" role="search">
+          {% pn_icon 'search' 17 %}
+          <input type="search" name="q" placeholder="ابحث عن منتج بالاسم أو رقم الحافظة…" autocomplete="off">
+        </form>
+        {% endif %}
+        {% block usertools %}
+        {% if has_permission %}
+        <div id="user-tools" class="pn-tools">
+            {% block welcome-msg %}{% endblock %}
+            {% block userlinks %}
+                <a class="pn-iconbtn" href="/pos/" target="_blank" title="البيع من الهاتف">{% pn_icon 'phone' 19 %}<span class="pn-hide-sm">البيع بالهاتف</span></a>
+                {% if site_url %}<a class="pn-iconbtn" href="{{ site_url }}" target="_blank" title="{% translate 'View site' %}">{% pn_icon 'store' 19 %}<span class="pn-hide-sm">الموقع</span></a>{% endif %}
+                {% include "admin/color_theme_toggle.html" %}
+                <details class="pn-user">
+                  <summary class="pn-iconbtn" title="الحساب"><span class="pn-avatar">{% firstof user.get_short_name user.get_username as uname %}{{ uname|slice:":1"|upper }}</span><span class="pn-hide-sm">{% firstof user.get_short_name user.get_username %}</span></summary>
+                  <div class="pn-user-menu">
+                    {% if user.has_usable_password %}<a href="{% url 'admin:password_change' %}">{% pn_icon 'key' 16 %} {% translate 'Change password' %}</a>{% endif %}
+                    <form id="logout-form" method="post" action="{% url 'admin:logout' %}">
+                        {% csrf_token %}
+                        <button type="submit">{% pn_icon 'logout' 16 %} {% translate 'Log out' %}</button>
+                    </form>
+                  </div>
+                </details>
+            {% endblock %}
+        </div>
+        {% endif %}
+        {% endblock %}
+        {% block nav-global %}{% endblock %}
+    </header>
+    {% endblock %}
+    {% endif %}
+
+    <div class="pn-shell">
+      {% if not is_popup and has_permission and is_nav_sidebar_enabled %}
+      {% block nav-sidebar %}
+      <div class="pn-scrim" id="pn-scrim"></div>
+      <aside class="pn-side" id="pn-side" aria-label="القائمة">
+        <div class="pn-side-search">{% pn_icon 'search' 15 %}<input type="search" id="pn-nav-filter" placeholder="ابحث في القوائم…" aria-label="بحث في القوائم"></div>
+        <nav class="pn-nav">
+          <a class="pn-nav-item" href="{% url 'admin:index' %}" data-exact="1">{% pn_icon 'home' %}<span class="t">الرئيسية</span></a>
+          {% for app in available_apps %}
+          <div class="pn-nav-group">
+            <div class="pn-nav-title">{{ app.name|pn_strip_emoji }}</div>
+            {% for model in app.models %}
+              {% if model.admin_url %}
+              <a class="pn-nav-item" href="{{ model.admin_url }}">{% pn_model_icon model.object_name %}<span class="t">{{ model.name|pn_strip_emoji }}</span>{% if model.pn_badge %}<span class="pn-count">{{ model.pn_badge }}</span>{% endif %}</a>
+              {% endif %}
+            {% endfor %}
+          </div>
+          {% endfor %}
+          <div class="pn-nav-group">
+            <div class="pn-nav-title">روابط سريعة</div>
+            <a class="pn-nav-item" href="/pos/" target="_blank">{% pn_icon 'phone' %}<span class="t">البيع من الهاتف</span>{% pn_icon 'external' 14 'pn-ext' %}</a>
+            {% if site_url %}<a class="pn-nav-item" href="{{ site_url }}" target="_blank">{% pn_icon 'store' %}<span class="t">فتح الموقع</span>{% pn_icon 'external' 14 'pn-ext' %}</a>{% endif %}
+          </div>
+        </nav>
+      </aside>
+      {% endblock %}
+      {% endif %}
+
+      <div class="pn-main">
+        {% if not is_popup %}
+        {% block nav-breadcrumbs %}
+          <nav aria-label="{% translate 'Breadcrumbs' %}" class="pn-crumbs">
+            {% block breadcrumbs %}
+              <div class="breadcrumbs">
+                <a href="{% url 'admin:index' %}">{% translate 'Home' %}</a>
+                {% if title %} &rsaquo; {{ title }}{% endif %}
+              </div>
+            {% endblock %}
+          </nav>
+        {% endblock %}
+        {% endif %}
+        <div id="content-start" class="content" tabindex="-1">
+          {% block messages %}
+            {% if messages %}
+              <ul class="messagelist">{% for message in messages %}
+                <li{% if message.tags %} class="{{ message.tags }}"{% endif %}>{{ message|capfirst }}</li>
+              {% endfor %}</ul>
+            {% endif %}
+          {% endblock messages %}
+          <div id="content" class="{% block coltype %}colM{% endblock %}">
+            {% block pretitle %}{% endblock %}
+            {% block content_title %}{% if title %}<h1>{{ title }}</h1>{% endif %}{% endblock %}
+            {% block content_subtitle %}{% if subtitle %}<h2>{{ subtitle }}</h2>{% endif %}{% endblock %}
+            {% block content %}
+              {% block object-tools %}{% endblock %}
+              {{ content }}
+            {% endblock %}
+            {% block sidebar %}{% endblock %}
+            <br class="clear">
+          </div>
+          {% block footer %}<div id="footer"></div>{% endblock %}
+        </div>
+      </div>
+    </div>
+</div>
+
+<svg xmlns="http://www.w3.org/2000/svg" class="base-svgs">
+  <symbol viewBox="0 0 24 24" width="1rem" height="1rem" id="icon-auto"><path d="M0 0h24v24H0z" fill="currentColor"/><path d="M12 22C6.477 22 2 17.523 2 12S6.477 2 12 2s10 4.477 10 10-4.477 10-10 10zm0-2V4a8 8 0 1 0 0 16z"/></symbol>
+  <symbol viewBox="0 0 24 24" width="1rem" height="1rem" id="icon-moon"><path d="M0 0h24v24H0z" fill="currentColor"/><path d="M10 7a7 7 0 0 0 12 4.9v.1c0 5.523-4.477 10-10 10S2 17.523 2 12 6.477 2 12 2h.1A6.979 6.979 0 0 0 10 7zm-6 5a8 8 0 0 0 15.062 3.762A9 9 0 0 1 8.238 4.938 7.999 7.999 0 0 0 4 12z"/></symbol>
+  <symbol viewBox="0 0 24 24" width="1rem" height="1rem" id="icon-sun"><path d="M0 0h24v24H0z" fill="currentColor"/><path d="M12 18a6 6 0 1 1 0-12 6 6 0 0 1 0 12zm0-2a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM11 1h2v3h-2V1zm0 19h2v3h-2v-3zM3.515 4.929l1.414-1.414L7.05 5.636 5.636 7.05 3.515 4.93zM16.95 18.364l1.414-1.414 2.121 2.121-1.414 1.414-2.121-2.121zm2.121-14.85l1.414 1.415-2.121 2.121-1.414-1.414 2.121-2.121zM5.636 16.95l1.414 1.414-2.121 2.121-1.414-1.414 2.121-2.121zM23 11v2h-3v-2h3zM4 11v2H1v-2h3z"/></symbol>
+</svg>
+</body>
+</html>

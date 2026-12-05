@@ -1,147 +1,236 @@
 {% extends "admin/base_site.html" %}
-{% load i18n static %}
+{% load i18n static panel_tags store_extras %}
 
-{% block extrastyle %}{{ block.super }}<link rel="stylesheet" href="{% static "admin/css/dashboard.css" %}">
+{% block extrastyle %}{{ block.super }}
 <style>
-  #store-dashboard {margin:0 0 18px;}
-  #store-dashboard h2.sd-title{font-size:15px;margin:0 0 10px;color:#1b2838;font-weight:700;}
-  .sd-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px;}
-  .sd-card{display:block;position:relative;background:#fff;border:1px solid #e6e9ee;border-radius:12px;
-    padding:14px 14px 13px;text-decoration:none;color:inherit;overflow:hidden;
-    box-shadow:0 1px 2px rgba(16,24,40,.04);transition:transform .08s ease,box-shadow .12s ease;}
-  a.sd-card:hover{transform:translateY(-2px);box-shadow:0 6px 18px rgba(16,24,40,.10);}
-  .sd-card::before{content:"";position:absolute;inset-inline-start:0;top:0;bottom:0;width:5px;background:var(--sd-c,#0B4EA2);}
-  .sd-top{display:flex;align-items:center;gap:8px;margin-bottom:6px;}
-  .sd-icon{font-size:18px;line-height:1;}
-  .sd-label{font-size:12.5px;color:#5b6675;font-weight:600;}
-  .sd-value{font-size:23px;font-weight:800;color:var(--sd-c,#0B4EA2);line-height:1.1;letter-spacing:-.3px;}
-  .sd-hint{font-size:11.5px;color:#8a93a3;margin-top:5px;}
-  @media (prefers-color-scheme: dark){
-    .sd-card{background:#1e2329;border-color:#333b44;}
-    #store-dashboard h2.sd-title{color:#e6e9ee;}
-    .sd-label{color:#aeb6c2;}.sd-hint{color:#7f8a99;}
+  .db-hello { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 4px 0 16px; }
+  .db-hello h1 { margin: 0 !important; font-size: 22px; font-weight: 800; }
+  .db-hello p { margin: 2px 0 0; color: var(--pn-muted); font-size: 13.5px; }
+  .db-quick { display: flex; gap: 8px; flex-wrap: wrap; }
+  .db-sec { margin-top: 16px; }
+  .db-att { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 10px; }
+  .db-att a { display: flex; align-items: center; gap: 12px; padding: 12px 14px; text-decoration: none; color: var(--pn-text) !important;
+    background: var(--pn-surface); border: 1px solid var(--pn-border); border-radius: 12px; transition: border-color .12s, transform .1s; }
+  .db-att a:hover { border-color: var(--pn-border-strong); transform: translateY(-1px); }
+  .db-att .ic { width: 38px; height: 38px; border-radius: 10px; display: grid; place-items: center; flex-shrink: 0; }
+  .db-att .bad .ic { background: var(--pn-danger-soft); color: var(--pn-danger); }
+  .db-att .warn .ic { background: var(--pn-warning-soft); color: var(--pn-warning); }
+  .db-att .info .ic { background: var(--pn-info-soft); color: var(--pn-info); }
+  .db-att .mute .ic { background: var(--pn-surface-3); color: var(--pn-muted); }
+  .db-att .tx { flex: 1; min-width: 0; font-weight: 700; font-size: 14px; line-height: 1.35; }
+  .db-att .tx small { display: block; font-weight: 500; color: var(--pn-faint); font-size: 12px; }
+  .db-att .n { font-size: 20px; font-weight: 800; font-variant-numeric: tabular-nums; }
+  .db-att .bad .n { color: var(--pn-danger); } .db-att .warn .n { color: var(--pn-warning); }
+  .db-allgood { display: flex; align-items: center; gap: 10px; padding: 14px 16px; border-radius: 12px; background: var(--pn-success-soft); color: var(--pn-success); font-weight: 800; }
+  .db-ord .who { flex: 1; min-width: 0; }
+  .db-ord .who b { display: block; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .db-ord .who small { color: var(--pn-faint); font-size: 12px; }
+  .db-ord .amt { font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .db-ord .no { width: 46px; height: 40px; border-radius: 10px; background: var(--pn-surface-2); display: grid; place-items: center; font-weight: 800; font-size: 13px; color: var(--pn-muted); flex-shrink: 0; }
+  .db-bars { display: grid; gap: 14px; }
+  .db-bar-l { display: flex; justify-content: space-between; font-size: 13px; font-weight: 700; margin-bottom: 6px; gap: 8px; }
+  .db-bar-l span:last-child { color: var(--pn-muted); font-weight: 600; }
+  .db-legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12.5px; color: var(--pn-muted); margin-top: 6px; }
+  .db-legend i { display: inline-block; width: 9px; height: 9px; border-radius: 3px; margin-inline-end: 5px; vertical-align: middle; }
+  .db-low .q { min-width: 32px; height: 26px; border-radius: 7px; background: var(--pn-danger-soft); color: var(--pn-danger); display: grid; place-items: center; font-weight: 800; font-size: 13px; }
+  .db-low .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13.5px; }
+  .db-apps { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+  .db-apps .pn-card-h { padding: 11px 14px; }
+  .db-apps .pn-card-h h3 { font-size: 13.5px; color: var(--pn-muted); }
+  .db-app-item { display: flex; align-items: center; gap: 10px; padding: 8px 14px; color: var(--pn-text) !important; text-decoration: none; font-weight: 600; font-size: 14px; }
+  .db-app-item:hover { background: var(--pn-surface-2); }
+  .db-app-item .pn-ico { color: var(--pn-muted); }
+  .db-app-item .t { flex: 1; }
+  .db-app-item .add { color: var(--pn-faint) !important; padding: 2px; border-radius: 6px; }
+  .db-app-item .add:hover { color: var(--pn-primary) !important; background: var(--pn-primary-soft); }
+  #push-banner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
+    background: var(--pn-primary-soft); color: var(--pn-text); border: 1px solid color-mix(in srgb, var(--pn-primary) 25%, transparent);
+    border-radius: 12px; padding: 11px 14px; margin: 0 0 14px; font-size: 13.5px; }
+  #push-banner.done { display: none; }
+  @media (max-width: 767px) {
+    .db-hello h1 { font-size: 19px; }
+    .db-quick .pn-btn { flex: 1 1 auto; }
+    .db-att { grid-template-columns: 1fr; }
   }
 </style>
 {% endblock %}
 
-{% block coltype %}colMS{% endblock %}
 {% block bodyclass %}{{ block.super }} dashboard{% endblock %}
 {% block nav-breadcrumbs %}{% endblock %}
-{% block nav-sidebar %}{% endblock %}
+{% block content_title %}{% endblock %}
 
 {% block content %}
 <div id="content-main">
-  <div id="push-banner" style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;
-       background:linear-gradient(135deg,#0B3B7A,#0B4EA2);color:#fff;border-radius:12px;padding:14px 16px;margin:0 0 16px;">
-    <div id="push-text" style="font-size:13.5px;font-weight:600;line-height:1.7;">🔔 <b>إشعارات الطلبات</b> — فعّلها على هذا الجهاز لتصلك عند كل طلب جديد.</div>
-    <button type="button" id="push-enable" style="background:#FF8A00;color:#fff;font-weight:800;font-size:13px;border:0;
-       cursor:pointer;border-radius:999px;padding:9px 18px;white-space:nowrap;font-family:inherit;">تفعيل الإشعارات على هذا الجهاز</button>
+  <div class="db-hello">
+    <div>
+      <h1>أهلاً {% firstof user.get_short_name user.get_username %} 👋</h1>
+      <p>{% now "l j F Y" %} — هذا ملخّص المتجر الآن.</p>
+    </div>
+    <div class="db-quick">
+      <a class="pn-btn pn-btn-primary" href="{% url 'admin:store_productreview_changelist' %}">{% pn_icon 'tag' 17 %} المنتجات والأسعار</a>
+      <a class="pn-btn" href="{% url 'admin:store_order_changelist' %}">{% pn_icon 'receipt' 17 %} الطلبات</a>
+      <a class="pn-btn" href="{% url 'admin:store_product_add' %}">{% pn_icon 'plus' 17 %} منتج جديد</a>
+      <a class="pn-btn" href="/pos/" target="_blank">{% pn_icon 'phone' 17 %} بيع بالهاتف</a>
+    </div>
   </div>
-  <script>
-    /* تفعيل الإشعارات بضغطة واحدة من هنا مباشرة — نطلب الإذن أولاً داخل الضغطة (شرط آبل) */
-    (function () {
-      var KEY = "{{ vapid_public_key|escapejs }}";
-      var btn = document.getElementById('push-enable');
-      var txt = document.getElementById('push-text');
-      function say(html) { txt.innerHTML = html; }
-      function b64ToUint8(s) {
-        var b = (s + '='.repeat((4 - s.length % 4) % 4)).replace(/-/g, '+').replace(/_/g, '/');
-        var raw = atob(b), out = new Uint8Array(raw.length);
-        for (var i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
-        return out;
-      }
-      if (!KEY) { btn.style.display = 'none'; say('⚠️ الإشعارات غير مهيّأة على الخادم.'); return; }
-      if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {
-        btn.style.display = 'none';
-        say('📱 على الآيفون: افتح الموقع من <b>أيقونة الشاشة الرئيسية</b> (لا من Safari)، سجّل دخول الأدمن، ثم اضغط التفعيل هنا.');
-        return;
-      }
-      // هل هذا الجهاز مشترك أصلاً؟
-      navigator.serviceWorker.getRegistration('/').then(function (reg) {
-        if (!reg) return;
-        return reg.pushManager.getSubscription().then(function (s) {
-          if (s && Notification.permission === 'granted') {
-            say('✅ <b>الإشعارات مفعّلة على هذا الجهاز</b> — ستصلك عند كل طلب جديد.');
-            btn.textContent = 'إعادة التفعيل';
-          }
-        });
-      }).catch(function () {});
-      btn.addEventListener('click', function () {
-        btn.disabled = true;
-        Notification.requestPermission().then(function (perm) {
-          if (perm !== 'granted') throw new Error('لم تُمنح صلاحية الإشعارات — فعّلها من إعدادات الهاتف ← الإشعارات.');
-          return navigator.serviceWorker.register('/push-sw.js');
-        }).then(function () {
-          return navigator.serviceWorker.ready;
-        }).then(function (reg) {
-          return reg.pushManager.getSubscription().then(function (s) {
-            return s || reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToUint8(KEY) });
-          });
-        }).then(function (sub) {
-          return fetch('/push/subscribe/', {
-            method: 'POST', credentials: 'same-origin',
-            headers: { 'Content-Type': 'application/json', 'X-CSRFToken': '{{ csrf_token }}' },
-            body: JSON.stringify(sub)
-          });
-        }).then(function (res) {
-          if (!res.ok) throw new Error('تعذّر حفظ الاشتراك (' + res.status + ').');
-          say('✅ <b>تم تفعيل الإشعارات على هذا الجهاز.</b>');
-          btn.textContent = 'إعادة التفعيل';
-          btn.disabled = false;
-        }).catch(function (e) {
-          say('⚠️ ' + e.message);
-          btn.disabled = false;
-        });
-      });
-    })();
-  </script>
-  {% if store_stats %}
-  <div id="store-dashboard" class="module">
-    <h2 class="sd-title">📊 نظرة عامة على المتجر</h2>
-    <div class="sd-grid">
-      {% for c in store_stats %}
-        {% if c.url %}<a class="sd-card" style="--sd-c:{{ c.color }}" href="{% url 'admin:index' %}{{ c.url }}">{% else %}<div class="sd-card" style="--sd-c:{{ c.color }}">{% endif %}
-          <div class="sd-top"><span class="sd-icon">{{ c.icon }}</span><span class="sd-label">{{ c.label }}</span></div>
-          <div class="sd-value">{{ c.value }}</div>
-          <div class="sd-hint">{{ c.hint }}</div>
-        {% if c.url %}</a>{% else %}</div>{% endif %}
+
+  <div id="push-banner">
+    <div id="push-text">{% pn_icon 'bell' 17 %} <b>إشعارات الطلبات</b> — فعّلها على هذا الجهاز لتصلك عند كل طلب جديد.</div>
+    <button type="button" id="push-enable" class="pn-btn pn-btn-primary pn-btn-sm">تفعيل على هذا الجهاز</button>
+  </div>
+
+  {% if dash %}
+  <div class="pn-kpis">
+    {% for k in dash.kpis %}
+      {% if k.url %}<a class="pn-kpi" href="{{ k.url }}" style="--k:{{ k.k }};--k-soft:{{ k.ks }}">{% else %}<div class="pn-kpi" style="--k:{{ k.k }};--k-soft:{{ k.ks }}">{% endif %}
+        <div class="l"><span class="pn-ico-wrap">{% pn_icon k.icon 17 %}</span>{{ k.label }}</div>
+        <div class="v">{{ k.value }}{% if k.unit %} <small style="font-size:13px;color:var(--pn-muted);font-weight:700">{{ k.unit }}</small>{% endif %}</div>
+        <div class="h">{{ k.hint }}</div>
+      {% if k.url %}</a>{% else %}</div>{% endif %}
+    {% endfor %}
+  </div>
+
+  <div class="db-sec">
+    <div class="pn-row" style="margin-bottom:10px"><h2 style="margin:0;font-size:16px;font-weight:800">يحتاج انتباهك</h2></div>
+    {% if dash.attention %}
+    <div class="db-att">
+      {% for a in dash.attention %}
+      <a class="{{ a.tone }}" href="{{ a.url }}">
+        <span class="ic">{% pn_icon a.icon 19 %}</span>
+        <span class="tx">{{ a.title }}{% if a.hint %}<small>{{ a.hint }}</small>{% endif %}</span>
+        <span class="n">{{ a.count }}</span>
+      </a>
       {% endfor %}
+    </div>
+    {% else %}
+    <div class="db-allgood">{% pn_icon 'check' 20 %} لا شيء ينتظرك الآن — كل شيء مرتّب.</div>
+    {% endif %}
+  </div>
+
+  <div class="pn-grid-2 db-sec">
+    <div class="pn-card db-ord">
+      <div class="pn-card-h"><h2>آخر طلبات الموقع</h2><a class="pn-btn pn-btn-sm pn-btn-ghost" href="{% url 'admin:store_order_changelist' %}">الكل {% pn_icon 'chevl' 14 %}</a></div>
+      {% for o in dash.recent_orders %}
+      <a class="pn-list-row" href="{% url 'admin:store_order_change' o.pk %}">
+        <span class="no">#{{ o.id }}</span>
+        <span class="who"><b>{{ o.full_name }}</b><small>{{ o.province }} · {{ o.n_items }} مادة · {{ o.created_at|timesince }}</small></span>
+        <span class="pn-badge {{ o.badge }}">{{ o.get_status_display }}</span>
+        <span class="amt">{{ o.total|pn_iqd }}</span>
+      </a>
+      {% empty %}
+      <div class="pn-empty">لا طلبات بعد.</div>
+      {% endfor %}
+    </div>
+
+    <div style="display:grid;gap:16px">
+      <div class="pn-card">
+        <div class="pn-card-h"><h2>حالة المنتجات</h2><a class="pn-btn pn-btn-sm pn-btn-ghost" href="{{ dash.pricing.ws }}">فتح {% pn_icon 'chevl' 14 %}</a></div>
+        <div class="pn-card-b db-bars">
+          <div>
+            <div class="db-bar-l"><span>الأسعار المؤكَّدة</span><span>{{ dash.pricing.verified }} من {{ dash.pricing.total }} ({{ dash.pricing.verified_pct }}%)</span></div>
+            <div class="pn-progress"><span style="width:{{ dash.pricing.verified_pct }}%;background:var(--pn-success)"></span></div>
+            <div class="db-legend"><span><i style="background:var(--pn-success)"></i>مؤكَّد {{ dash.pricing.verified }}</span><a href="{{ dash.pricing.ws }}?f=unverified"><i style="background:var(--pn-surface-3)"></i>غير مؤكَّد {{ dash.pricing.unverified }}</a></div>
+          </div>
+          <div>
+            <div class="db-bar-l"><span>الظاهرة في الموقع</span><span>{{ dash.pricing.visible }} من {{ dash.pricing.total }} ({{ dash.pricing.visible_pct }}%)</span></div>
+            <div class="pn-progress"><span style="width:{{ dash.pricing.visible_pct }}%;background:var(--pn-primary)"></span></div>
+            <div class="db-legend"><a href="{{ dash.pricing.ws }}?f=visible"><i style="background:var(--pn-primary)"></i>ظاهرة {{ dash.pricing.visible }}</a><a href="{{ dash.pricing.ws }}?f=hidden"><i style="background:var(--pn-surface-3)"></i>مخفية {{ dash.pricing.hidden }}</a></div>
+          </div>
+        </div>
+      </div>
+
+      {% if dash.low_stock %}
+      <div class="pn-card db-low">
+        <div class="pn-card-h"><h2>قاربت على النفاد</h2><a class="pn-btn pn-btn-sm pn-btn-ghost" href="{{ dash.pricing.ws }}?f=low">الكل {% pn_icon 'chevl' 14 %}</a></div>
+        {% for p in dash.low_stock %}
+        <a class="pn-list-row" href="{% url 'admin:store_product_change' p.pk %}">
+          <span class="q">{{ p.quantity }}</span>
+          <span class="nm">{{ p.name }}</span>
+          {% if p.sku %}<span class="pn-sku">{{ p.sku }}</span>{% endif %}
+        </a>
+        {% endfor %}
+      </div>
+      {% endif %}
     </div>
   </div>
   {% endif %}
 
-  {% include "admin/app_list.html" with app_list=app_list show_changelinks=True %}
+  <div class="db-sec">
+    <h2 style="margin:0 0 10px;font-size:16px;font-weight:800">كل الأقسام</h2>
+    <div class="db-apps">
+      {% for app in app_list %}
+      <div class="pn-card">
+        <div class="pn-card-h"><h3>{{ app.name|pn_strip_emoji }}</h3></div>
+        <div style="padding:4px 0 8px">
+          {% for model in app.models %}
+          <div class="db-app-item">
+            {% pn_model_icon model.object_name %}
+            {% if model.admin_url %}<a class="t" href="{{ model.admin_url }}" style="color:inherit">{{ model.name|pn_strip_emoji }}</a>{% else %}<span class="t">{{ model.name|pn_strip_emoji }}</span>{% endif %}
+            {% if model.pn_badge %}<span class="pn-count">{{ model.pn_badge }}</span>{% endif %}
+            {% if model.add_url %}<a class="add" href="{{ model.add_url }}" title="إضافة">{% pn_icon 'plus' 16 %}</a>{% endif %}
+          </div>
+          {% endfor %}
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+  </div>
 </div>
+
+<script>
+  /* تفعيل الإشعارات بضغطة واحدة — نطلب الإذن أولاً داخل الضغطة (شرط آبل) */
+  (function () {
+    var KEY = "{{ vapid_public_key|escapejs }}";
+    var box = document.getElementById('push-banner');
+    var btn = document.getElementById('push-enable');
+    var txt = document.getElementById('push-text');
+    function say(html) { txt.innerHTML = html; }
+    function b64ToUint8(s) {
+      var b = (s + '='.repeat((4 - s.length % 4) % 4)).replace(/-/g, '+').replace(/_/g, '/');
+      var raw = atob(b), out = new Uint8Array(raw.length);
+      for (var i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+      return out;
+    }
+    if (!KEY) { box.classList.add('done'); return; }
+    if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {
+      btn.style.display = 'none';
+      say('📱 على الآيفون: افتح اللوحة من <b>أيقونة الشاشة الرئيسية</b> (لا من Safari) ثم فعّل الإشعارات من هنا.');
+      return;
+    }
+    navigator.serviceWorker.getRegistration('/').then(function (reg) {
+      if (!reg) return;
+      return reg.pushManager.getSubscription().then(function (s) {
+        if (s && Notification.permission === 'granted') box.classList.add('done');
+      });
+    }).catch(function () {});
+    btn.addEventListener('click', function () {
+      btn.disabled = true;
+      Notification.requestPermission().then(function (perm) {
+        if (perm !== 'granted') throw new Error('لم تُمنح صلاحية الإشعارات — فعّلها من إعدادات الهاتف ← الإشعارات.');
+        return navigator.serviceWorker.register('/push-sw.js');
+      }).then(function () {
+        return navigator.serviceWorker.ready;
+      }).then(function (reg) {
+        return reg.pushManager.getSubscription().then(function (s) {
+          return s || reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToUint8(KEY) });
+        });
+      }).then(function (sub) {
+        return fetch('/push/subscribe/', {
+          method: 'POST', credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json', 'X-CSRFToken': '{{ csrf_token }}' },
+          body: JSON.stringify(sub)
+        });
+      }).then(function (res) {
+        if (!res.ok) throw new Error('تعذّر حفظ الاشتراك (' + res.status + ').');
+        say('✅ <b>تم تفعيل الإشعارات على هذا الجهاز.</b>');
+        btn.style.display = 'none';
+      }).catch(function (e) {
+        say('⚠️ ' + e.message);
+        btn.disabled = false;
+      });
+    });
+  })();
+</script>
 {% endblock %}
 
-{% block sidebar %}
-<div id="content-related">
-    <div class="module" id="recent-actions-module">
-        <h2>{% translate 'Recent actions' %}</h2>
-        <h3>{% translate 'My actions' %}</h3>
-            {% load log %}
-            {% get_admin_log 10 as admin_log for_user user %}
-            {% if not admin_log %}
-            <p>{% translate 'None available' %}</p>
-            {% else %}
-            <ul class="actionlist">
-            {% for entry in admin_log %}
-            <li class="{% if entry.is_addition %}addlink{% endif %}{% if entry.is_change %}changelink{% endif %}{% if entry.is_deletion %}deletelink{% endif %}">
-                {% if entry.is_deletion or not entry.get_admin_url %}
-                    {{ entry.object_repr }}
-                {% else %}
-                    <a href="{{ entry.get_admin_url }}">{{ entry.object_repr }}</a>
-                {% endif %}
-                <br>
-                {% if entry.content_type %}
-                    <span class="mini quiet">{% filter capfirst %}{{ entry.content_type.name }}{% endfilter %}</span>
-                {% else %}
-                    <span class="mini quiet">{% translate 'Unknown content' %}</span>
-                {% endif %}
-            </li>
-            {% endfor %}
-            </ul>
-            {% endif %}
-    </div>
-</div>
-{% endblock %}
+{% block sidebar %}{% endblock %}

@@ -54,17 +54,6 @@ admin.site.site_title = 'إدارة المتجر'
 admin.site.index_title = 'لوحة التحكم'
 
 
-def _admin_badge(count):
-    if not count:
-        return ''
-    return format_html(
-        ' <span style="display:inline-grid;place-items:center;min-width:20px;height:20px;'
-        'padding:0 6px;border-radius:999px;background:#d32f2f;color:#fff;'
-        'font-size:12px;font-weight:700;line-height:1">{}</span>',
-        count,
-    )
-
-
 def _badge_count_for_model(object_name):
     if object_name == 'Order':
         return Order.objects.filter(status='pending').count()
@@ -85,15 +74,21 @@ _default_get_app_list = admin.site.get_app_list
 
 # تصنيف قوائم لوحة التحكم في مجموعات عربية مرتّبة (أسماء كلاسات النماذج)
 _ADMIN_GROUPS = [
-    ('🛒 المنتجات والمخزون', ['Product', 'ProductReview', 'Category', 'StockMove']),
-    ('🧾 المبيعات والزبائن', ['Order', 'ChatThread', 'SaleReservation', 'Customer']),
-    ('⭐ تفاعل الزبائن', ['Review', 'PushSubscription', 'PhoneOTP']),
-    ('🎓 المحتوى التعليمي', ['Course', 'CourseRegistration', 'CourseReview', 'EducationalVideo', 'DownloadableFile']),
-    ('🎓 مشاريع التخرّج', ['GraduationProject', 'ProjectHelpRequest']),
-    ('🎨 واجهة الموقع', ['SiteSettings', 'SiteSection', 'TeamMember']),
-    ('🔄 المزامنة وإصدارات البرنامج', ['PosDevice', 'PosEvent', 'AppRelease']),
-    ('👤 المستخدمون والصلاحيات', ['User', 'Group']),
+    ('المبيعات والزبائن', ['Order', 'ChatThread', 'SaleReservation', 'Customer']),
+    ('المنتجات والمخزون', ['ProductReview', 'Product', 'Category', 'StockMove']),
+    ('تفاعل الزبائن', ['Review', 'PushSubscription', 'PhoneOTP']),
+    ('المحتوى التعليمي', ['Course', 'CourseRegistration', 'CourseReview', 'EducationalVideo', 'DownloadableFile']),
+    ('مشاريع التخرّج', ['GraduationProject', 'ProjectHelpRequest']),
+    ('واجهة الموقع', ['SiteSettings', 'SiteSection', 'TeamMember']),
+    ('البرنامج والمزامنة', ['MobilePosProfile', 'PosDevice', 'PosEvent', 'AppRelease']),
+    ('المستخدمون والصلاحيات', ['User', 'Group']),
 ]
+
+# أسماء أوضح في القائمة الجانبية (بدون تغيير أسماء النماذج نفسها)
+_ADMIN_NAV_NAMES = {
+    'ProductReview': 'المنتجات والأسعار',
+    'Product': 'جدول المنتجات المتقدّم',
+}
 
 
 def _get_app_list_grouped(request, app_label=None):
@@ -104,10 +99,11 @@ def _get_app_list_grouped(request, app_label=None):
     models_by_name = {}
     for app in app_list:
         for model in app.get('models', []):
-            badge = _admin_badge(_badge_count_for_model(model.get('object_name')))
-            if badge:
-                model['name'] = format_html('{}{}', model['name'], badge)
-            models_by_name[model.get('object_name')] = model
+            name = model.get('object_name')
+            model['pn_badge'] = _badge_count_for_model(name)
+            if name in _ADMIN_NAV_NAMES:
+                model['name'] = _ADMIN_NAV_NAMES[name]
+            models_by_name[name] = model
     grouped, used = [], set()
     for idx, (title, names) in enumerate(_ADMIN_GROUPS):
         models = [models_by_name[n] for n in names if n in models_by_name]
@@ -133,36 +129,133 @@ def _fmt_iqd(n):
         return "0"
 
 
-def _dashboard_stats():
-    """إحصاءات لوحة التحكم التي يحتاجها صاحب المتجر."""
+PRICED_Q = Q(price_usd__gt=0) | Q(price_locked=True)
+NO_IMAGE_Q = Q(image='') | Q(image__isnull=True)
+
+
+def _today_shop_sales():
+    """مبيعات اليوم من الحاسبتين والهاتف (وصولات البرنامج) — عددها وصافيها."""
+    from datetime import timedelta
+
+    from django.utils import timezone
+    today = timezone.localtime().strftime('%Y-%m-%d')
+    since = (timezone.now() - timedelta(days=2)).strftime('%Y-%m-%dT%H:%M')
+    sales, deleted = {}, set()
+    for entity_uuid, op, payload in (PosEvent.objects.filter(entity='sale', created_at__gte=since)
+                                     .order_by('seq').values_list('entity_uuid', 'op', 'payload')):
+        payload = payload or {}
+        key = payload.get('uuid') or entity_uuid
+        if op == 'delete':
+            deleted.add(key)
+            continue
+        sales.setdefault(key, {}).update({k: v for k, v in payload.items() if k != 'items' or v})
+    count, net = 0, 0.0
+    for key, sale in sales.items():
+        if key in deleted or not str(sale.get('date') or '').startswith(today):
+            continue
+        try:
+            net += float(sale.get('total') or 0) - float(sale.get('discount') or 0)
+        except (TypeError, ValueError):
+            continue
+        count += 1
+    return count, net
+
+
+def _dashboard_context(request):
+    """كل ما تعرضه الصفحة الرئيسية للوحة: أرقام اليوم، وما يحتاج انتباهك، وآخر الطلبات."""
+    from django.utils import timezone
+
     P = Product.objects.filter(deleted_at__isnull=True)
     total = P.count()
     visible = P.filter(reviewed=True).count()
-    out = P.filter(quantity__lte=0).count()
-    low = P.filter(quantity__gt=0, quantity__lte=5).count()
-    inv_buy = P.aggregate(v=Sum(F('buy_price') * F('quantity'), output_field=FloatField()))['v'] or 0
-    inv_sell = P.aggregate(v=Sum(F('sell_price') * F('quantity'), output_field=FloatField()))['v'] or 0
-    orders_total = Order.objects.count()
-    orders_pending = Order.objects.filter(status='pending').count()
-    sales_total = Order.objects.filter(status__in=['confirmed', 'prepared', 'shipped', 'delivered', 'paid']).aggregate(v=Sum('total'))['v'] or 0
-    customers = Customer.objects.count()
+    verified = P.filter(PRICED_Q).count()
+    vis_unverified = P.filter(reviewed=True).exclude(PRICED_Q).count()
+    zero_visible = P.filter(reviewed=True, sell_price__lte=0).count()
+    ready_hidden = (P.filter(reviewed=False, quantity__gt=0, sell_price__gt=0).filter(PRICED_Q)
+                    .exclude(NO_IMAGE_Q).count())
+    out_visible = P.filter(reviewed=True, quantity__lte=0).count()
+    in_stock = P.filter(quantity__gt=0)
+    inv_buy = in_stock.aggregate(v=Sum(F('buy_price') * F('quantity'), output_field=FloatField()))['v'] or 0
+    inv_sell = in_stock.aggregate(v=Sum(F('sell_price') * F('quantity'), output_field=FloatField()))['v'] or 0
+    low_stock = list(P.filter(reviewed=True, quantity__gt=0, quantity__lte=2).order_by('quantity', 'name')[:8])
+
+    start = timezone.localtime().replace(hour=0, minute=0, second=0, microsecond=0)
+    orders_today = Order.objects.filter(created_at__gte=start).exclude(status='cancelled')
+    today_orders_n = orders_today.count()
+    today_orders_v = orders_today.aggregate(v=Sum('total'))['v'] or 0
+    pending = Order.objects.filter(status='pending').count()
+    confirmed_open = Order.objects.filter(status='confirmed', prepared_at__isnull=True).count()
+    unread_chats = ChatThread.objects.filter(admin_unread__gt=0).count()
+    reserved = SaleReservation.objects.filter(status='reserved').count()
     reviews_pending = Review.objects.filter(is_approved=False).count()
-    return [
-        {'icon': '📦', 'color': '#0B4EA2', 'label': 'المنتجات', 'value': _fmt_iqd(total),
-         'hint': f'ظاهرة للزبائن: {visible} · مخفية: {total - visible}', 'url': 'store/product/'},
-        {'icon': '💰', 'color': '#6a1b9a', 'label': 'قيمة المخزون الشرائية', 'value': _fmt_iqd(inv_buy) + ' د.ع',
-         'hint': 'مجموع (سعر الشراء × الكمية)', 'url': ''},
-        {'icon': '🏷️', 'color': '#2e7d32', 'label': 'قيمة المخزون البيعية', 'value': _fmt_iqd(inv_sell) + ' د.ع',
-         'hint': f'ربح متوقّع: {_fmt_iqd(inv_sell - inv_buy)} د.ع', 'url': ''},
-        {'icon': '⚠️', 'color': '#c62828', 'label': 'نافد / قارب النفاد', 'value': f'{out} / {low}',
-         'hint': 'الكمية = 0  ·  الكمية ≤ 5', 'url': 'store/product/?quantity__lte=5'},
-        {'icon': '🧾', 'color': '#ef6c00', 'label': 'الطلبات', 'value': _fmt_iqd(orders_total),
-         'hint': f'قيد المراجعة: {orders_pending}', 'url': 'store/order/'},
-        {'icon': '📈', 'color': '#00838f', 'label': 'إجمالي المبيعات', 'value': _fmt_iqd(sales_total) + ' د.ع',
-         'hint': 'الطلبات المؤكّدة/المدفوعة', 'url': 'store/order/'},
-        {'icon': '👥', 'color': '#5d4037', 'label': 'الزبائن', 'value': _fmt_iqd(customers),
-         'hint': f'تقييمات تنتظر الاعتماد: {reviews_pending}', 'url': 'store/customer/'},
+    regs_pending = CourseRegistration.objects.filter(status='pending').count()
+    help_new = ProjectHelpRequest.objects.filter(status='new').count()
+    try:
+        shop_n, shop_v = _today_shop_sales()
+    except Exception:
+        logger.exception('today shop sales failed')
+        shop_n, shop_v = 0, 0
+
+    ws = reverse('admin:store_productreview_changelist')
+    attention = [
+        {'icon': 'receipt', 'tone': 'bad', 'count': pending, 'title': 'طلبات جديدة تنتظر التأكيد',
+         'url': reverse('admin:store_order_changelist') + '?status=pending'},
+        {'icon': 'chat', 'tone': 'bad', 'count': unread_chats, 'title': 'محادثات غير مقروءة',
+         'url': reverse('admin:store_chatthread_changelist')},
+        {'icon': 'truck', 'tone': 'warn', 'count': confirmed_open, 'title': 'طلبات مؤكّدة لم تُجهَّز بعد',
+         'url': reverse('admin:store_order_changelist') + '?status=confirmed'},
+        {'icon': 'clock', 'tone': 'warn', 'count': reserved, 'title': 'حجوزات بيع قائمة',
+         'url': reverse('admin:store_salereservation_changelist') + '?status__exact=reserved'},
+        {'icon': 'tag', 'tone': 'warn', 'count': vis_unverified, 'title': 'منتجات ظاهرة سعرها غير مؤكَّد',
+         'url': ws + '?f=unverified_visible'},
+        {'icon': 'alert', 'tone': 'bad', 'count': zero_visible, 'title': 'منتجات ظاهرة بلا سعر بيع',
+         'url': ws + '?f=zero_visible'},
+        {'icon': 'eye', 'tone': 'info', 'count': ready_hidden, 'title': 'منتجات مخفية جاهزة للإظهار',
+         'url': ws + '?f=ready', 'hint': 'متوفرة ولها صورة وسعر مؤكَّد'},
+        {'icon': 'package', 'tone': 'mute', 'count': out_visible, 'title': 'منتجات ظاهرة نافدة',
+         'url': ws + '?f=out_visible'},
+        {'icon': 'star', 'tone': 'info', 'count': reviews_pending, 'title': 'تقييمات تنتظر الاعتماد',
+         'url': reverse('admin:store_review_changelist') + '?is_approved__exact=0'},
+        {'icon': 'clipboard', 'tone': 'info', 'count': regs_pending, 'title': 'تسجيلات دورات معلّقة',
+         'url': reverse('admin:store_courseregistration_changelist') + '?status__exact=pending'},
+        {'icon': 'help', 'tone': 'info', 'count': help_new, 'title': 'طلبات مساعدة مشاريع جديدة',
+         'url': reverse('admin:store_projecthelprequest_changelist') + '?status__exact=new'},
     ]
+    attention = [a for a in attention if a['count']]
+
+    recent = list(Order.objects.annotate(n_items=Count('items')).order_by('-created_at')[:6])
+    for o in recent:
+        o.badge = _ORDER_BADGE.get(o.status, 'mute')
+
+    def pct(a, b):
+        return round(100.0 * a / b, 1) if b else 0
+
+    return {
+        'kpis': [
+            {'icon': 'store', 'k': 'var(--pn-success)', 'ks': 'var(--pn-success-soft)', 'label': 'مبيعات المحل اليوم',
+             'value': _fmt_iqd(shop_v), 'unit': 'د.ع', 'hint': f'{shop_n} وصل من الحاسبتين والهاتف'},
+            {'icon': 'receipt', 'k': 'var(--pn-accent)', 'ks': 'var(--pn-accent-soft)', 'label': 'طلبات الموقع اليوم',
+             'value': _fmt_iqd(today_orders_n), 'unit': '', 'hint': f'بقيمة {_fmt_iqd(today_orders_v)} د.ع · تنتظر التأكيد: {pending}',
+             'url': reverse('admin:store_order_changelist')},
+            {'icon': 'package', 'k': 'var(--pn-primary)', 'ks': 'var(--pn-primary-soft)', 'label': 'المنتجات',
+             'value': _fmt_iqd(total), 'unit': '', 'hint': f'ظاهرة {visible} · مخفية {total - visible}', 'url': ws},
+            {'icon': 'trend', 'k': 'var(--pn-violet)', 'ks': 'var(--pn-violet-soft)', 'label': 'قيمة المخزون (بيع)',
+             'value': _fmt_iqd(inv_sell), 'unit': 'د.ع', 'hint': f'شراء {_fmt_iqd(inv_buy)} · ربح متوقّع {_fmt_iqd(inv_sell - inv_buy)}'},
+        ],
+        'attention': attention,
+        'recent_orders': recent,
+        'low_stock': low_stock,
+        'pricing': {
+            'total': total, 'verified': verified, 'unverified': total - verified,
+            'visible': visible, 'hidden': total - visible,
+            'verified_pct': pct(verified, total), 'visible_pct': pct(visible, total),
+            'vis_unverified': vis_unverified, 'ws': ws,
+        },
+    }
+
+
+_ORDER_BADGE = {'pending': 'warn', 'confirmed': 'pri', 'prepared': 'ok', 'shipped': 'vio',
+                'delivered': 'ok', 'paid': 'info', 'cancelled': 'bad'}
 
 
 _orig_index = admin.site.index
@@ -171,7 +264,7 @@ _orig_index = admin.site.index
 def _index_with_stats(request, extra_context=None):
     extra_context = extra_context or {}
     try:
-        extra_context['store_stats'] = _dashboard_stats()
+        extra_context['dash'] = _dashboard_context(request)
     except Exception:
         logger.exception('dashboard stats computation failed')
     # لتفعيل الإشعارات بضغطة واحدة من شريط الأدمن (المفتاح العام ليس سرّاً)
@@ -795,6 +888,100 @@ class ProductAdmin(admin.ModelAdmin):
         self.message_user(request, f'تم إلغاء تمييز {updated} منتجاً.')
 
 
+# ======================= مساحة «المنتجات والأسعار» =======================
+# صفحة عمل واحدة بدل جدول Django المزدحم: فلاتر بأعداد، بحث، وتعديل الاسم
+# والأسعار في مكانها مع حفظ فوري لكل منتج — بنفس منطق الحفظ القديم تماماً.
+
+def _ws_filters():
+    """(المفتاح، العنوان، الشرط، يظهر كتبويب؟)"""
+    has_img = ~NO_IMAGE_Q
+    return [
+        ('all', 'الكل', Q(), True),
+        ('visible', 'ظاهرة', Q(reviewed=True), True),
+        ('hidden', 'مخفية', Q(reviewed=False), True),
+        ('unverified', 'سعر غير مؤكَّد', ~PRICED_Q, True),
+        ('ready', 'جاهزة للإظهار',
+         Q(reviewed=False, quantity__gt=0, sell_price__gt=0) & PRICED_Q & has_img, True),
+        ('noimage', 'بلا صورة', NO_IMAGE_Q, True),
+        ('zero', 'بلا سعر بيع', Q(sell_price__lte=0), True),
+        ('out', 'نافدة', Q(quantity__lte=0), True),
+        ('low', 'قليلة (١–٢)', Q(quantity__gt=0, quantity__lte=2), True),
+        ('locked', 'سعر يدوي مقفل', Q(price_locked=True), True),
+        ('attention', 'يحتاج انتباهاً', Q(needs_review=True), True),
+        ('unverified_visible', 'ظاهرة بسعر غير مؤكَّد', Q(reviewed=True) & ~PRICED_Q, False),
+        ('zero_visible', 'ظاهرة بلا سعر بيع', Q(reviewed=True, sell_price__lte=0), False),
+        ('out_visible', 'ظاهرة ونافدة', Q(reviewed=True, quantity__lte=0), False),
+    ]
+
+
+_WS_SORTS = [
+    ('sku', 'رقم الحافظة', ('sku_pad', 'id')),
+    ('name', 'الاسم', ('name',)),
+    ('sell_desc', 'الأغلى أولاً', ('-sell_price',)),
+    ('sell_asc', 'الأرخص أولاً', ('sell_price',)),
+    ('qty', 'الأقل كمية', ('quantity', 'sku_pad')),
+    ('updated', 'آخر تعديل', ('-updated_at',)),
+]
+
+
+def _ws_category_choices():
+    """كل التصنيفات بمساراتها الكاملة من استعلام واحد."""
+    rows = {c['id']: c for c in Category.objects.values('id', 'name', 'parent_id')}
+
+    def path(cid, depth=0):
+        c = rows.get(cid)
+        if not c or depth > 8:
+            return ''
+        parent = path(c['parent_id'], depth + 1) if c['parent_id'] else ''
+        return f'{parent} › {c["name"]}' if parent else c['name']
+    return sorted(((cid, path(cid)) for cid in rows), key=lambda x: x[1])
+
+
+def _ws_num(v):
+    try:
+        return float(v) if v is not None else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _ws_row(p, s, cat_paths=None):
+    """بيانات منتج واحد كما تعرضها مساحة العمل (وتُعاد بعد كل حفظ)."""
+    usd = _ws_num(p.price_usd)
+    buy, sell = _ws_num(p.buy_price) or 0, _ws_num(p.sell_price) or 0
+    comp = _ws_num(p.competitor_price)
+    tier = None
+    if usd:
+        tier = {'ship': p.effective_shipping_pct(s), 'profit': p.effective_profit_pct(s),
+                'own_ship': p.shipping_pct is not None}
+    cmp_pct = cmp_tone = None
+    if comp and comp > 0 and sell > 0:
+        d = (sell - comp) / comp
+        cmp_pct = round(d * 100)
+        cmp_tone = ('bad' if d >= 0.30 else 'warn' if d >= 0.10 else
+                    'pri' if d <= -0.30 else 'info' if d <= -0.10 else 'ok')
+    margin = round((sell - buy) / buy * 100) if buy > 0 and sell > 0 else None
+    eng = (p.name or '').split('|')[0].strip()
+    img = ''
+    try:
+        img = p.list_image_url or ''
+    except Exception:
+        img = ''
+    return {
+        'id': p.pk, 'name': p.name or '', 'legacy': p.legacy_name or '', 'sku': p.sku or '',
+        'qty': p.quantity, 'usd': usd, 'buy': buy, 'sell': sell, 'comp': comp,
+        'floor': _ws_num(p.sell_floor), 'ship_override': _ws_num(p.shipping_pct),
+        'locked': bool(p.price_locked), 'reviewed': bool(p.reviewed), 'needs_review': bool(p.needs_review),
+        'featured': bool(p.is_featured), 'verified': bool((usd or 0) > 0 or p.price_locked),
+        'img': img, 'cat': (cat_paths or {}).get(p.category_id, ''), 'eng': eng,
+        'alibaba': p.alibaba_url or '', 'aliexpress': p.aliexpress_url or '', 'competitor_url': p.competitor_url or '',
+        'tier': tier, 'cmp_pct': cmp_pct, 'cmp_tone': cmp_tone, 'margin': margin,
+        'change_url': reverse('admin:store_product_change', args=[p.pk]),
+    }
+
+
+_WS_EDITABLE = ('name', 'price_usd', 'buy_price', 'sell_price', 'competitor_price', 'reviewed', 'price_locked')
+
+
 @admin.register(ProductReview)
 class ProductReviewAdmin(admin.ModelAdmin):
     """صفحة مراجعة وتسعير: مقارنة الاسم القديم/الجديد + الصورة + أسعار الشراء/البيع
@@ -808,6 +995,166 @@ class ProductReviewAdmin(admin.ModelAdmin):
     list_display_links = ('legacy_name',)
     list_editable = ('name', 'price_usd', 'buy_price', 'sell_price', 'competitor_price')
     actions = ('save_confirm_show', 'hide_from_site')
+
+    # ---------------- مساحة العمل ----------------
+    WS_PAGE_SIZE = 40
+
+    def get_urls(self):
+        wrap = self.admin_site.admin_view
+        return [
+            path('api/<int:pk>/save/', wrap(self.ws_save), name='store_productreview_ws_save'),
+            path('api/bulk/', wrap(self.ws_bulk), name='store_productreview_ws_bulk'),
+            # الجدول القديم بإجراءاته الجماعية — احتياطاً لمن يريده
+            path('classic/', wrap(self.classic_changelist), name='store_productreview_classic'),
+        ] + super().get_urls()
+
+    def classic_changelist(self, request):
+        return super().changelist_view(request)
+
+    def changelist_view(self, request, extra_context=None):
+        if request.method == 'POST':
+            return super().changelist_view(request, extra_context)
+        if not self.has_view_or_change_permission(request):
+            from django.core.exceptions import PermissionDenied
+            raise PermissionDenied
+        from django.core.paginator import Paginator
+
+        filters = _ws_filters()
+        fmap = {k: (label, q) for k, label, q, _ in filters}
+        f = request.GET.get('f') or 'all'
+        if f not in fmap:
+            f = 'all'
+        q = (request.GET.get('q') or '').strip()
+        cat = request.GET.get('cat') or ''
+        sort = request.GET.get('sort') or 'sku'
+        sorts = {k: order for k, _, order in _WS_SORTS}
+        if sort not in sorts:
+            sort = 'sku'
+
+        scope = Product.objects.filter(deleted_at__isnull=True)
+        for token in q.split()[:6]:
+            scope = scope.filter(Q(name__icontains=token) | Q(legacy_name__icontains=token) | Q(sku__iexact=token))
+        if cat.isdigit():
+            c = Category.objects.filter(pk=int(cat)).first()
+            if c:
+                scope = scope.filter(category_id__in=c.descendant_ids())
+        counts = scope.aggregate(**{k: Count('id', filter=fq) for k, _, fq, _ in filters})
+
+        qs = (scope.filter(fmap[f][1]).annotate(sku_pad=LPad('sku', 12, Value('0')))
+              .order_by(*sorts[sort]))
+        page = Paginator(qs, self.WS_PAGE_SIZE).get_page(request.GET.get('page'))
+
+        s = SiteSettings.load()
+        cats = _ws_category_choices()
+        cat_paths = dict(cats)
+        rows = [_ws_row(p, s, cat_paths) for p in page.object_list]
+
+        def url_with(**kw):
+            params = {'f': f, 'q': q, 'cat': cat, 'sort': sort}
+            params.update(kw)
+            from urllib.parse import urlencode
+            return '?' + urlencode({k: v for k, v in params.items() if v and not (k == 'f' and v == 'all')
+                                    and not (k == 'sort' and v == 'sku')})
+
+        tabs = [{'key': k, 'label': label, 'n': counts.get(k, 0), 'on': k == f, 'url': url_with(f=k, page='')}
+                for k, label, _, show in filters if show or k == f]
+        pages = []
+        if page.paginator.num_pages > 1:
+            for n in page.paginator.get_elided_page_range(page.number, on_each_side=2, on_ends=1):
+                pages.append({'n': n, 'url': url_with(page=n) if isinstance(n, int) else '', 'on': n == page.number})
+
+        context = dict(self.admin_site.each_context(request))
+        context.update({
+            'title': 'المنتجات والأسعار',
+            'opts': self.model._meta,
+            'rows': rows, 'tabs': tabs, 'page': page, 'pages': pages,
+            'f': f, 'f_label': fmap[f][0], 'q': q, 'cat': cat, 'sort': sort,
+            'sorts': [(k, label) for k, label, _ in _WS_SORTS], 'cats': cats,
+            'total_scope': counts.get('all', 0),
+            'prev_url': url_with(page=page.previous_page_number()) if page.has_previous() else '',
+            'next_url': url_with(page=page.next_page_number()) if page.has_next() else '',
+            'pricing_cfg': {
+                'rate': s.usd_rate or 0,
+                'tiers': [[lo or 0, hi, ship, profit] for lo, hi, ship, profit in s.price_tiers()],
+                'round_threshold': s.round_threshold or 0,
+                'step_low': s.round_step_low or 50, 'step_high': s.round_step_high or 250,
+            },
+            'save_url': reverse('admin:store_productreview_ws_save', args=[0]).replace('/0/', '/{id}/'),
+            'bulk_url': reverse('admin:store_productreview_ws_bulk'),
+            'classic_url': reverse('admin:store_productreview_classic'),
+            'add_url': reverse('admin:store_product_add'),
+            'settings_url': reverse('admin:store_sitesettings_changelist'),
+            'can_change': self.has_change_permission(request),
+        })
+        return TemplateResponse(request, 'admin/store/productreview/workspace.html', context)
+
+    def ws_save(self, request, pk):
+        """حفظ منتج واحد من مساحة العمل — نفس منطق الحفظ في الأدمن (save_model)."""
+        if request.method != 'POST':
+            return JsonResponse({'ok': False, 'error': 'POST فقط'}, status=405)
+        if not self.has_change_permission(request):
+            return JsonResponse({'ok': False, 'error': 'لا تملك صلاحية التعديل'}, status=403)
+        obj = Product.objects.filter(pk=pk, deleted_at__isnull=True).first()
+        if not obj:
+            return JsonResponse({'ok': False, 'error': 'المنتج غير موجود'}, status=404)
+        try:
+            data = json.loads(request.body.decode('utf-8') or '{}')
+        except (ValueError, UnicodeDecodeError):
+            return JsonResponse({'ok': False, 'error': 'بيانات غير صالحة'}, status=400)
+        fields = [k for k in _WS_EDITABLE if k in data]
+        if not fields:
+            return JsonResponse({'ok': False, 'error': 'لا شيء للحفظ'}, status=400)
+        post = {}
+        for k in fields:
+            v = data[k]
+            if isinstance(v, bool):
+                if v:
+                    post[k] = 'on'
+            elif v is None:
+                post[k] = ''
+            else:
+                post[k] = str(v).replace(',', '').strip() if k != 'name' else str(v).strip()
+        Form = forms.modelform_factory(Product, fields=fields)
+        form = Form(post, instance=obj)
+        if not form.is_valid():
+            errs = '؛ '.join(f'{form.fields[k].label}: {" ".join(v)}' if k in form.fields else ' '.join(v)
+                            for k, v in form.errors.items())
+            return JsonResponse({'ok': False, 'error': errs or 'قيمة غير صحيحة'}, status=400)
+        obj = form.save(commit=False)
+        if obj.reviewed:
+            obj.needs_review = False
+        _reconcile_price_fields(obj, form)
+        obj.save()
+        if form.changed_data:
+            self.log_change(request, obj, self.construct_change_message(request, form, None))
+        cat_paths = dict(_ws_category_choices()) if obj.category_id else {}
+        return JsonResponse({'ok': True, 'changed': form.changed_data,
+                             'row': _ws_row(obj, SiteSettings.load(), cat_paths)})
+
+    def ws_bulk(self, request):
+        """إظهار/إخفاء عدّة منتجات دفعة واحدة."""
+        if request.method != 'POST':
+            return JsonResponse({'ok': False, 'error': 'POST فقط'}, status=405)
+        if not self.has_change_permission(request):
+            return JsonResponse({'ok': False, 'error': 'لا تملك صلاحية التعديل'}, status=403)
+        try:
+            data = json.loads(request.body.decode('utf-8') or '{}')
+        except (ValueError, UnicodeDecodeError):
+            return JsonResponse({'ok': False, 'error': 'بيانات غير صالحة'}, status=400)
+        ids = [int(i) for i in (data.get('ids') or []) if str(i).isdigit()][:500]
+        action = data.get('action')
+        qs = Product.objects.filter(pk__in=ids, deleted_at__isnull=True)
+        if action == 'show':
+            n = qs.update(reviewed=True, needs_review=False)
+            msg = 'إظهار في الموقع'
+        elif action == 'hide':
+            n = qs.update(reviewed=False)
+            msg = 'إخفاء من الموقع'
+        else:
+            return JsonResponse({'ok': False, 'error': 'إجراء غير معروف'}, status=400)
+        for obj in qs:
+            self.log_change(request, obj, msg)
+        return JsonResponse({'ok': True, 'updated': n})
 
     @admin.display(description='ظاهر للزبائن؟')
     def reviewed_flag(self, obj):
@@ -946,6 +1293,39 @@ _ORDER_STATUS_COLORS = {
 }
 
 
+def _wa_number(phone):
+    """رقم واتساب دولي من رقم الطلب: 07XXXXXXXXX أو 9647XXXXXXXXX → 9647XXXXXXXXX."""
+    import re
+    digits = re.sub(r'\D', '', phone or '')
+    return ('964' + digits[-10:]) if len(digits) >= 10 else ''
+
+
+def _order_share_text(order, items, site, link):
+    """نص الوصل الذي يُرسل للزبون على واتساب (بلا أرقام الحافظات)."""
+    lines = [f'مرحباً {order.full_name} 👋', f'وصل طلبك رقم #{order.pk} من {site.site_name}:', '']
+    for it in items:
+        lines.append(f'• {it.product_name} × {it.quantity} = {_fmt_iqd(it.line_total)} د.ع')
+    lines += ['', f'مجموع المواد: {_fmt_iqd(order.items_subtotal)} د.ع']
+    lines.append(f'التوصيل: {_fmt_iqd(order.delivery_fee)} د.ع' if order.delivery_fee else 'التوصيل: مجاناً')
+    lines += [f'الإجمالي: {_fmt_iqd(order.total)} د.ع', f'الحالة: {order.get_status_display()}', '',
+              f'الوصل كاملاً: {link}', 'شكراً لتسوقك معنا 🌟']
+    return '\n'.join(lines)
+
+
+# الخطوة التالية المنطقية لكل حالة (أزرار سريعة). «التجهيز» يأتي من برنامج الأوفلاين
+# لأنه يصدر الوصل ويضبط المخزون — لذا لا زر له هنا.
+_ORDER_NEXT = {
+    'pending': [('confirmed', 'تأكيد الطلب', 'primary'), ('cancelled', 'إلغاء الطلب', 'danger')],
+    'confirmed': [('cancelled', 'إلغاء الطلب', 'danger')],
+    'prepared': [('shipped', 'خرج للتوصيل', 'primary')],
+    'shipped': [('delivered', 'تم التسليم', 'success')],
+}
+_ORDER_HINT = {
+    'confirmed': 'الخطوة التالية: «تجهيز» الطلب من برنامج الأوفلاين (تبويب طلبات الموقع) ليصدر وصله.',
+    'pending': 'اتصل بالزبون أو راسله ثم أكّد الطلب.',
+}
+
+
 @admin.register(Order)
 class OrderAdmin(admin.ModelAdmin):
     """الطلب يُعرض كفاتورة مرتّبة: مادة · عدد · سعر · مجموع، ثم التوصيل والإجمالي."""
@@ -1001,21 +1381,122 @@ class OrderAdmin(admin.ModelAdmin):
 
     def get_urls(self):
         urls = super().get_urls()
+        wrap = self.admin_site.admin_view
         custom = [
-            path('<int:pk>/invoice/', self.admin_site.admin_view(self.invoice_view),
-                 name='store_order_invoice'),
+            path('<int:pk>/invoice/', wrap(self.invoice_view), name='store_order_invoice'),
+            path('<int:pk>/set-status/', wrap(self.set_status_view), name='store_order_set_status'),
+            path('classic/', wrap(self.classic_changelist), name='store_order_classic'),
         ]
         return custom + urls
 
-    def _invoice_context(self, order):
+    # ---------------- قائمة الطلبات الجديدة ----------------
+    ORDERS_PAGE_SIZE = 30
+
+    def classic_changelist(self, request):
+        return super().changelist_view(request)
+
+    def changelist_view(self, request, extra_context=None):
+        if request.method == 'POST':
+            return super().changelist_view(request, extra_context)
+        if not self.has_view_or_change_permission(request):
+            from django.core.exceptions import PermissionDenied
+            raise PermissionDenied
+        from urllib.parse import urlencode
+
+        from django.core.paginator import Paginator
+        status = request.GET.get('status') or request.GET.get('status__exact') or ''
+        q = (request.GET.get('q') or '').strip()
+        scope = Order.objects.all()
+        if q:
+            cond = Q(full_name__icontains=q) | Q(phone__icontains=q.lstrip('0')) | Q(province__icontains=q)
+            if q.lstrip('#').isdigit():
+                cond |= Q(pk=int(q.lstrip('#')))
+            scope = scope.filter(cond)
+        tabs_def = [('', 'الكل')] + [(k, v) for k, v in Order.STATUS_CHOICES]
+        counts = scope.aggregate(n_all=Count('id'), **{k: Count('id', filter=Q(status=k)) for k, _ in Order.STATUS_CHOICES})
+        if status not in dict(Order.STATUS_CHOICES):
+            status = ''
+        qs = (scope.filter(status=status) if status else scope).order_by('-created_at').prefetch_related('items')
+        page = Paginator(qs, self.ORDERS_PAGE_SIZE).get_page(request.GET.get('page'))
+
+        def url_with(**kw):
+            params = {'status': status, 'q': q}
+            params.update(kw)
+            return '?' + urlencode({k: v for k, v in params.items() if v})
+
+        tabs = []
+        for k, label in tabs_def:
+            n = counts['n_all'] if not k else counts.get(k, 0)
+            if k and not n and k not in ('pending', 'confirmed', 'prepared', 'shipped', 'delivered'):
+                continue
+            tabs.append({'key': k, 'label': label, 'n': n, 'on': k == status, 'url': url_with(status=k, page='')})
+        orders = []
+        for o in page.object_list:
+            items = list(o.items.all())
+            o.items_list = items[:3]
+            o.items_more = max(0, len(items) - 3)
+            o.items_n = len(items)
+            o.badge = _ORDER_BADGE.get(o.status, 'mute')
+            o.wa = _wa_number(o.phone)
+            orders.append(o)
+        pages = []
+        if page.paginator.num_pages > 1:
+            for n in page.paginator.get_elided_page_range(page.number, on_each_side=2, on_ends=1):
+                pages.append({'n': n, 'url': url_with(page=n) if isinstance(n, int) else '', 'on': n == page.number})
+        context = dict(self.admin_site.each_context(request))
+        context.update({
+            'title': 'الطلبات', 'opts': self.model._meta, 'orders': orders, 'tabs': tabs, 'page': page,
+            'pages': pages, 'status': status, 'q': q,
+            'prev_url': url_with(page=page.previous_page_number()) if page.has_previous() else '',
+            'next_url': url_with(page=page.next_page_number()) if page.has_next() else '',
+            'classic_url': reverse('admin:store_order_classic'),
+        })
+        return TemplateResponse(request, 'admin/store/order/orders.html', context)
+
+    def set_status_view(self, request, pk):
+        """أزرار الحالة السريعة في صفحة الطلب — تمرّ بنفس save_model (الإلغاء يعيد المخزون)."""
+        from django.contrib import messages
+        from django.http import HttpResponseRedirect
+        order = Order.objects.filter(pk=pk).first()
+        back = reverse('admin:store_order_change', args=[pk])
+        if not order:
+            return HttpResponseRedirect(reverse('admin:store_order_changelist'))
+        if request.method != 'POST' or not self.has_change_permission(request, order):
+            return HttpResponseRedirect(back)
+        new = request.POST.get('quick_status', '')
+        allowed = [k for k, _, _ in _ORDER_NEXT.get(order.status, [])]
+        if new not in allowed:
+            messages.warning(request, 'لا يمكن نقل الطلب لهذه الحالة من هنا — استعمل حقل الحالة أسفل الصفحة.')
+            return HttpResponseRedirect(back)
+        old_label = order.get_status_display()
+        order.status = new
+        self.save_model(request, order, None, True)
+        self.log_change(request, order, f'الحالة: {old_label} ← {order.get_status_display()}')
+        messages.success(request, f'صار الطلب #{order.pk}: {order.get_status_display()}')
+        return HttpResponseRedirect(back)
+
+    def _invoice_context(self, order, request=None):
         settings_obj = SiteSettings.load()
         items = list(order.items.select_related('product'))
         bg, fg = _ORDER_STATUS_COLORS.get(order.status, ('#eee', '#333'))
+        public_url = reverse('order_invoice_public', args=[order.uuid])
+        if request is not None:
+            public_url = request.build_absolute_uri(public_url)
+        wa = _wa_number(order.phone)
+        text = _order_share_text(order, items, settings_obj, public_url)
+        from urllib.parse import quote
         return {
             'order': order, 'items': items, 'site': settings_obj,
             'subtotal': order.items_subtotal,
             'qty_total': sum(int(i.quantity or 0) for i in items),
             'status_bg': bg, 'status_fg': fg,
+            'public_url': public_url, 'share_text': text,
+            'wa_url': f'https://wa.me/{wa}?text={quote(text)}' if wa else '',
+            'wa_chat_url': f'https://wa.me/{wa}' if wa else '',
+            'phone_local': ('0' + wa[3:]) if wa else order.phone,
+            'next_actions': [{'status': k, 'label': lbl, 'tone': tone} for k, lbl, tone in _ORDER_NEXT.get(order.status, [])],
+            'next_hint': _ORDER_HINT.get(order.status, ''),
+            'status_badge': _ORDER_BADGE.get(order.status, 'mute'),
         }
 
     def invoice_view(self, request, pk):
@@ -1031,7 +1512,7 @@ class OrderAdmin(admin.ModelAdmin):
         extra_context = extra_context or {}
         order = Order.objects.filter(pk=object_id).first()
         if order:
-            extra_context.update(self._invoice_context(order))
+            extra_context.update(self._invoice_context(order, request))
         return super().change_view(request, object_id, form_url, extra_context)
 
     def save_model(self, request, obj, form, change):

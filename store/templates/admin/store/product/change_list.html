@@ -26,7 +26,7 @@
   .price-legend {
     display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
     margin: 6px 0 12px; padding: 8px 12px;
-    background: #f5f7fa; border: 1px solid #e2e6ea; border-radius: 6px;
+    background:var(--pn-surface); border:1px solid var(--pn-border); border-radius: 6px;
     font-size: 12px; line-height: 1.9;
   }
   .price-legend .chip {
@@ -34,10 +34,10 @@
   }
   .price-legend .sep { color: #999; margin: 0 4px; }
   .price-legend a.qf {
-    text-decoration: none; padding: 3px 10px; border: 1px solid #cfd6dd;
-    border-radius: 4px; background: #fff; color: #2b3a4a; white-space: nowrap;
+    text-decoration: none; padding: 3px 10px; border:1px solid var(--pn-border-strong);
+    border-radius: 4px; background:var(--pn-surface); color:var(--pn-text); white-space: nowrap;
   }
-  .price-legend a.qf:hover { background: #eef3f8; }
+  .price-legend a.qf:hover { background:var(--pn-surface-2); }
 </style>
 {% endblock %}
 

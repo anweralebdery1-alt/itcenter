@@ -1225,3 +1225,19 @@ def order_reorder(request, order_id):
             cart[key] = {'qty': int(cart.get(key, {}).get('qty', 0)) + max(1, int(item.quantity or 1))}
     request.session.modified = True
     return redirect('cart')
+
+
+def order_invoice_public(request, order_uuid):
+    """وصل الطلب للزبون (الرابط المرسل له على واتساب): بلا أرقام الحافظات ولا أسعار الشراء.
+    الرابط فيه معرّف عشوائي طويل لا يُخمَّن، والصفحة لا تُفهرس."""
+    order = get_object_or_404(Order.objects.prefetch_related('items'), uuid=order_uuid)
+    site = _settings()
+    items = list(order.items.all())
+    phone = re.sub(r'\D', '', order.phone or '')[-10:]
+    response = render(request, 'store/invoice_public.html', {
+        'order': order, 'items': items, 'site': site,
+        'qty_total': sum(int(i.quantity or 0) for i in items),
+        'phone_masked': ('0' + phone[:3] + ' ••• ' + phone[-4:]) if len(phone) == 10 else '',
+    })
+    response['X-Robots-Tag'] = 'noindex, nofollow'
+    return response

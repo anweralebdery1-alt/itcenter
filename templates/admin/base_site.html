@@ -1,0 +1,10 @@
+{% extends "admin/base.html" %}
+{% block title %}{% if subtitle %}{{ subtitle }} | {% endif %}{{ title|striptags }} | لوحة الإدارة{% endblock %}
+{% block branding %}
+  <a class="pn-brand" href="{% url 'admin:index' %}">
+    <span class="pn-brand-mark">IT</span>
+    <span class="pn-brand-text"><b>لوحة الإدارة</b><small>مركز آي تي</small></span>
+  </a>
+  {% if user.is_anonymous %}{% include "admin/color_theme_toggle.html" %}{% endif %}
+{% endblock %}
+{% block nav-global %}{% endblock %}

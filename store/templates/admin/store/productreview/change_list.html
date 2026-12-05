@@ -60,17 +60,17 @@
     direction: rtl; unicode-bidi: plaintext; text-align: right;
   }
   /* الاسم القديم أضيق أيضاً لتوفير المجال */
-  #result_list td.field-legacy_name { max-width: 150px; font-size: 10.5px; color:#555; }
+  #result_list td.field-legacy_name { max-width: 150px; font-size: 10.5px; color:var(--pn-muted); }
 
   /* شريط دليل الألوان + القوائم السريعة */
   .price-legend { display:flex; flex-wrap:wrap; gap:8px; align-items:center;
-    margin:6px 0 10px; padding:8px 12px; background:#f5f7fa; border:1px solid #e2e6ea;
+    margin:6px 0 10px; padding:8px 12px; background:var(--pn-surface); border:1px solid var(--pn-border);
     border-radius:6px; font-size:12px; line-height:1.9; }
   .price-legend .chip { color:#fff; padding:2px 8px; border-radius:4px; white-space:nowrap; }
   .price-legend .sep { color:#999; margin:0 4px; }
-  .price-legend a.qf { text-decoration:none; padding:3px 10px; border:1px solid #cfd6dd;
-    border-radius:4px; background:#fff; color:#2b3a4a; white-space:nowrap; }
-  .price-legend a.qf:hover { background:#eef3f8; }
+  .price-legend a.qf { text-decoration:none; padding:3px 10px; border:1px solid var(--pn-border-strong);
+    border-radius:4px; background:var(--pn-surface); color:var(--pn-text); white-space:nowrap; }
+  .price-legend a.qf:hover { background:var(--pn-surface-2); }
 </style>
 {% endblock %}
 

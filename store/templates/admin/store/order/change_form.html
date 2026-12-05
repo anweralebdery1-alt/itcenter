@@ -1,131 +1,229 @@
 {% extends "admin/change_form.html" %}
-{% load store_extras %}
+{% load store_extras panel_tags %}
+
+{% block content_title %}{% if not order %}{{ block.super }}{% endif %}{% endblock %}
+{% block object-tools %}{% if not order %}{{ block.super }}{% endif %}{% endblock %}
 
 {% block extrastyle %}{{ block.super }}
 <style>
-  .inv, .inv * { box-sizing: border-box; }
-  .inv { background: var(--body-bg, #fff); border: 1px solid var(--hairline-color, #e6e9ee); border-radius: 14px;
-    padding: 18px 20px; margin: 0 0 18px; box-shadow: 0 2px 10px rgba(16,24,40,.06);
-    width: 100%; max-width: 900px; overflow: hidden; }
-  .inv-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px; align-items: flex-start;
-    border-bottom: 2px dashed var(--hairline-color, #e6e9ee); padding-bottom: 12px; margin-bottom: 12px; }
-  .inv-title { font-size: 20px; font-weight: 800; margin: 0; color: var(--body-fg, #1b2838); }
-  .inv-sub { color: var(--body-quiet-color, #6b7685); font-size: 13px; margin-top: 4px; }
-  .inv-status { display: inline-block; padding: 5px 14px; border-radius: 999px; font-weight: 800; font-size: 13px; white-space: nowrap; }
-  .inv-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px 16px; margin-bottom: 14px; }
-  .inv-field { font-size: 14px; line-height: 1.6; min-width: 0; overflow-wrap: anywhere; }
-  .inv-field b { display: block; font-size: 11.5px; color: var(--body-quiet-color, #6b7685); font-weight: 700; }
-  .inv-field a { font-weight: 700; }
-
-  /* جدول المواد */
-  .inv-items { width: 100%; border-collapse: collapse; font-size: 14px; table-layout: auto; }
-  .inv-items th { background: var(--darkened-bg, #f3f6fa); padding: 8px; text-align: right; font-size: 12.5px;
-    color: var(--body-quiet-color, #5b6675); border-bottom: 1px solid var(--hairline-color, #e6e9ee); white-space: nowrap; }
-  .inv-items td { padding: 8px; border-bottom: 1px solid var(--hairline-color, #eef1f5); vertical-align: middle; }
-  .inv-items td.nm { overflow-wrap: anywhere; }
-  .inv-items .n { text-align: center; white-space: nowrap; }
-  .inv-items .m { text-align: left; white-space: nowrap; font-variant-numeric: tabular-nums; }
-  .sku { display: inline-block; background: #fff4e5; color: #b45309; border-radius: 6px; padding: 1px 7px; font-weight: 800; font-size: 12px; }
-  .lbl { display: none; }
-
-  /* الخلاصة */
-  .inv-sum { margin: 12px 0 0 auto; width: 100%; max-width: 340px; font-size: 14px; }
-  .inv-sum div { display: flex; justify-content: space-between; gap: 10px; padding: 5px 2px; }
-  .inv-sum span:last-child { font-variant-numeric: tabular-nums; white-space: nowrap; }
-  .inv-sum .muted { color: var(--body-quiet-color, #6b7685); }
-  .inv-sum .grand { font-size: 18px; font-weight: 800; border-top: 2px solid var(--body-fg, #1b2838); margin-top: 4px; padding-top: 8px; }
-  .inv-sum .grand span:last-child { color: #1b7a3d; }
-  .inv-sum .warn { color: #b45309; font-size: 12.5px; }
-
-  .inv-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
-  .inv-actions a { flex: 1 1 auto; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
-    padding: 9px 14px; border-radius: 10px; font-weight: 800; text-decoration: none; font-size: 13.5px; white-space: nowrap; }
-  .inv-btn-print { background: #0B4EA2; color: #fff !important; }
-  .inv-btn-wa { background: #25D366; color: #fff !important; }
-  .inv-btn-call { background: var(--darkened-bg, #f3f6fa); color: var(--body-fg, #1b2838) !important; border: 1px solid var(--hairline-color, #e6e9ee); }
-  .inv-note { margin-top: 12px; font-size: 12.5px; color: var(--body-quiet-color, #6b7685); line-height: 1.7; }
-
-  /* الجوال: كل مادة بطاقة صغيرة بدل صف عريض */
+  .od { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: 16px; align-items: start; margin-bottom: 18px; }
+  .od-col { display: grid; gap: 16px; min-width: 0; }
+  .od-head { padding: 16px 18px; }
+  .od-title { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .od-title h1 { margin: 0 !important; font-size: 22px; font-weight: 800; }
+  .od-sub { color: var(--pn-muted); font-size: 13px; margin-top: 4px; }
+  .od-steps { display: flex; margin: 18px 0 4px; padding: 0; list-style: none; }
+  .od-steps li { flex: 1; text-align: center; position: relative; font-size: 12px; color: var(--pn-faint); font-weight: 700; line-height: 1.35; }
+  .od-steps li::before { content: ""; display: block; width: 22px; height: 22px; margin: 0 auto 6px; border-radius: 50%; background: var(--pn-surface-3);
+    border: 3px solid var(--pn-surface); box-shadow: 0 0 0 2px var(--pn-border-strong); position: relative; z-index: 1; }
+  .od-steps li::after { content: ""; position: absolute; top: 10px; inset-inline-start: -50%; width: 100%; height: 3px; background: var(--pn-border-strong); }
+  .od-steps li:first-child::after { display: none; }
+  .od-steps li.done { color: var(--pn-success); }
+  .od-steps li.done::before { background: var(--pn-success); box-shadow: 0 0 0 2px var(--pn-success); }
+  .od-steps li.done::after { background: var(--pn-success); }
+  .od-steps li.current { color: var(--pn-text); }
+  .od-cancel { margin-top: 14px; padding: 11px 13px; border-radius: 11px; background: var(--pn-danger-soft); color: var(--pn-danger); font-weight: 700; font-size: 13.5px; }
+  .od-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
+  .od-hint { margin-top: 10px; font-size: 13px; color: var(--pn-muted); background: var(--pn-surface-2); border-radius: 10px; padding: 9px 12px; }
+  .od-items { width: 100%; border-collapse: collapse; }
+  .od-items th { background: var(--pn-surface-2); color: var(--pn-muted); font-size: 12.5px; font-weight: 800; padding: 9px 10px; text-align: start; white-space: nowrap; border-bottom: 1px solid var(--pn-border); }
+  .od-items td { padding: 10px; border-bottom: 1px solid var(--pn-border); vertical-align: middle; font-size: 14px; }
+  .od-items tr:last-child td { border-bottom: 0; }
+  .od-items .c { text-align: center; white-space: nowrap; }
+  .od-items .m { text-align: end; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .od-items .pn-sku { font-size: 14px; padding: 3px 10px; }
+  .od-items .nm a { font-weight: 700; color: var(--pn-text) !important; }
+  .od-items .th { width: 42px; height: 42px; border-radius: 9px; object-fit: cover; background: var(--pn-surface-2); display: block; border: 1px solid var(--pn-border); }
+  .od-items .lbl { display: none; }
+  .od-sum { padding: 12px 16px 16px; display: grid; gap: 5px; font-size: 14px; }
+  .od-sum div { display: flex; justify-content: space-between; gap: 10px; color: var(--pn-muted); }
+  .od-sum .g { color: var(--pn-text); font-size: 19px; font-weight: 800; border-top: 2px solid var(--pn-text); padding-top: 9px; margin-top: 4px; }
+  .od-sum .g span:last-child { color: var(--pn-success); }
+  .od-sum .warn { color: var(--pn-warning); font-size: 12.5px; }
+  .od-info { display: grid; gap: 12px; }
+  .od-info .f b { display: block; font-size: 12px; color: var(--pn-faint); font-weight: 700; margin-bottom: 1px; }
+  .od-info .f { font-size: 14.5px; font-weight: 600; overflow-wrap: anywhere; }
+  .od-share { display: grid; gap: 8px; }
+  .od-share .pn-btn { justify-content: flex-start; padding: 11px 14px; font-size: 14px; }
+  .od-share .pn-btn small { margin-inline-start: auto; font-weight: 500; opacity: .8; font-size: 12px; }
+  .od-adv { margin: 8px 0 12px; font-size: 15px; font-weight: 800; color: var(--pn-muted); }
+  #rc-img { position: fixed; left: -10000px; top: 0; width: 440px; background: #fff; color: #142033; font-family: "Tajawal", Tahoma, sans-serif; direction: rtl; }
+  @media (max-width: 1100px) { .od { grid-template-columns: 1fr; } }
   @media (max-width: 640px) {
-    .inv { padding: 12px; border-radius: 12px; }
-    .inv-title { font-size: 17px; }
-    .inv-grid { grid-template-columns: 1fr 1fr; }
-    .inv-items thead { display: none; }
-    .inv-items, .inv-items tbody { display: block; }
-    .inv-items tr { display: grid; grid-template-columns: auto 1fr auto; gap: 2px 8px; align-items: center;
-      padding: 9px 2px; border-bottom: 1px solid var(--hairline-color, #eef1f5); }
-    .inv-items td { display: block; border: 0; padding: 0; }
-    .inv-items td.seq { grid-row: 1 / span 2; color: var(--body-quiet-color, #8a93a3); font-size: 12px; }
-    .inv-items td.nm { grid-column: 2 / span 2; font-weight: 700; }
-    .inv-items td.sk { grid-column: 2; grid-row: 2; text-align: right; font-size: 13px; }
-    .inv-items td.qt, .inv-items td.pr { display: none; }
-    .inv-items td.tt { grid-column: 3; grid-row: 2; text-align: left; font-weight: 800; }
-    .inv-items .lbl { display: inline; color: var(--body-quiet-color, #6b7685); font-weight: 400; }
-    .inv-sum { max-width: none; }
-    .inv-actions a { flex-basis: 100%; }
+    .od-head { padding: 13px; }
+    .od-title h1 { font-size: 19px; }
+    .od-steps li { font-size: 10.5px; }
+    .od-actions .pn-btn { flex: 1 1 auto; }
+    .od-items thead { display: none; }
+    .od-items, .od-items tbody { display: block; }
+    .od-items tr { display: grid; grid-template-columns: auto 1fr auto; gap: 4px 10px; padding: 10px 12px; border-bottom: 1px solid var(--pn-border); align-items: center; }
+    .od-items td { display: block; border: 0; padding: 0; }
+    .od-items td.im { grid-row: 1 / span 2; }
+    .od-items td.nm { grid-column: 2 / span 2; }
+    .od-items td.sk { grid-column: 2; grid-row: 2; text-align: start; }
+    .od-items td.qt, .od-items td.pr, .od-items td.sq { display: none; }
+    .od-items td.tt { grid-column: 3; grid-row: 2; font-weight: 800; }
+    .od-items .lbl { display: inline; color: var(--pn-muted); font-size: 12.5px; }
   }
 </style>
 {% endblock %}
 
-{% block object-tools-items %}
-  {% if order %}
-  <li><a href="{% url 'admin:store_order_invoice' order.pk %}?print=1" target="_blank">🖨️ طباعة الفاتورة</a></li>
-  {% endif %}
-  {{ block.super }}
-{% endblock %}
-
 {% block form_top %}
 {% if order %}
-<div class="inv">
-  <div class="inv-head">
-    <div>
-      <h2 class="inv-title">🧾 فاتورة طلب #{{ order.id }}</h2>
-      <div class="inv-sub">{{ order.created_at|date:"Y-m-d H:i" }} · {{ order.get_payment_method_display }}</div>
+<div class="od">
+  <div class="od-col">
+    <div class="pn-card od-head">
+      <div class="od-title">
+        <h1>طلب #{{ order.id }}</h1>
+        <span class="pn-badge {{ status_badge }}" style="font-size:13px;padding:4px 12px">{{ order.get_status_display }}</span>
+        {% if order.pos_receipt_no %}<span class="pn-badge">وصل البرنامج {{ order.pos_receipt_no }}</span>{% endif %}
+        <span class="pn-spacer"></span>
+        <a class="pn-btn pn-btn-sm pn-btn-ghost" href="{% url 'admin:store_order_history' order.pk %}">السجل</a>
+      </div>
+      <div class="od-sub">{{ order.created_at|date:"l j F Y — H:i" }} · {{ order.get_payment_method_display }} · {{ qty_total }} قطعة</div>
+      {% if order.status == 'cancelled' %}
+        <div class="od-cancel">❌ ملغي{% if order.cancelled_by %} — ألغاه {{ order.get_cancelled_by_display }}{% endif %}{% if order.cancelled_at %} في {{ order.cancelled_at|date:"Y-m-d H:i" }}{% endif %}{% if order.cancel_reason %}<br>السبب: {{ order.cancel_reason }}{% endif %}</div>
+      {% else %}
+        <ol class="od-steps">{% for st in order.timeline %}<li class="{% if st.done %}done{% endif %}{% if st.current %} current{% endif %}">{{ st.label }}</li>{% endfor %}</ol>
+      {% endif %}
+      {% if next_actions %}
+      <div class="od-actions">
+        {% for a in next_actions %}
+        <button type="submit" class="pn-btn pn-btn-{{ a.tone }}" formaction="{% url 'admin:store_order_set_status' order.pk %}" formnovalidate
+                name="quick_status" value="{{ a.status }}"{% if a.status == 'cancelled' %} onclick="return confirm('إلغاء الطلب #{{ order.id }}؟ ستعود مواده للمخزون.')"{% endif %}>{{ a.label }}</button>
+        {% endfor %}
+      </div>
+      {% endif %}
+      {% if next_hint %}<div class="od-hint">💡 {{ next_hint }}</div>{% endif %}
     </div>
-    <span class="inv-status" style="background:{{ status_bg }};color:{{ status_fg }}">{{ order.get_status_display }}</span>
+
+    <div class="pn-card">
+      <div class="pn-card-h"><h2>المواد</h2><span class="pn-muted" style="font-size:13px">رقم الحافظة بجانب كل مادة</span></div>
+      <table class="od-items">
+        <thead><tr><th class="c sq">ت</th><th></th><th>المادة</th><th class="c">الحافظة</th><th class="c">العدد</th><th class="m">السعر</th><th class="m">المجموع</th></tr></thead>
+        <tbody>
+          {% for it in items %}
+          <tr>
+            <td class="c sq pn-faint">{{ forloop.counter }}</td>
+            <td class="im">{% if it.product and it.product.list_image_url %}<img class="th" src="{{ it.product.list_image_url }}" alt="" loading="lazy">{% else %}<span class="th"></span>{% endif %}</td>
+            <td class="nm">{% if it.product %}<a href="{% url 'admin:store_product_change' it.product.pk %}" target="_blank">{{ it.product_name }}</a>{% else %}{{ it.product_name }}{% endif %}</td>
+            <td class="c sk">{% with sku=it.product.sku|default:it.product_sku %}{% if sku %}<span class="pn-sku">حافظة {{ sku }}</span>{% else %}<span class="pn-badge bad">بلا حافظة</span>{% endif %}{% endwith %}<span class="lbl"> · {{ it.quantity }} × {{ it.price|pn_iqd }}</span></td>
+            <td class="c qt"><b>{{ it.quantity }}</b></td>
+            <td class="m pr">{{ it.price|pn_iqd }}</td>
+            <td class="m tt">{{ it.line_total|pn_iqd }}</td>
+          </tr>
+          {% empty %}
+          <tr><td colspan="7" class="c">لا توجد مواد</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      <div class="od-sum">
+        <div><span>مجموع المواد ({{ qty_total }} قطعة)</span><span class="pn-num">{{ subtotal|pn_iqd }}</span></div>
+        <div><span>أجور التوصيل</span><span class="pn-num">{% if order.delivery_fee %}{{ order.delivery_fee|pn_iqd }}{% else %}—{% endif %}</span></div>
+        {% if not order.delivery_fee %}<div class="warn"><span>⚠️ لا أجور توصيل على هذا الطلب — أضفها من «تعديل التفاصيل» أسفل الصفحة ثم احفظ.</span></div>{% endif %}
+        <div class="g"><span>الإجمالي (د.ع)</span><span class="pn-num">{{ order.total|pn_iqd }}</span></div>
+      </div>
+    </div>
   </div>
 
-  <div class="inv-grid">
-    <div class="inv-field"><b>الزبون</b>{{ order.full_name }}</div>
-    <div class="inv-field"><b>الهاتف</b><a href="tel:{{ order.phone }}" dir="ltr">{{ order.phone }}</a></div>
-    <div class="inv-field"><b>المحافظة</b>{{ order.province }}</div>
-    <div class="inv-field"><b>العنوان</b>{{ order.address }}</div>
-    {% if order.pos_receipt_no %}<div class="inv-field"><b>وصل البرنامج</b>{{ order.pos_receipt_no }} · {{ order.prepared_at|date:"Y-m-d H:i" }}</div>{% endif %}
-  </div>
+  <div class="od-col">
+    <div class="pn-card">
+      <div class="pn-card-h"><h2>مشاركة الوصل مع الزبون</h2></div>
+      <div class="pn-card-b od-share">
+        {% if wa_url %}<a class="pn-btn pn-btn-wa" href="{{ wa_url }}" target="_blank" rel="noopener">{% pn_icon 'wa' 18 %} إرسال الوصل لواتساب الزبون <small dir="ltr">{{ phone_local }}</small></a>{% endif %}
+        <button type="button" class="pn-btn pn-btn-primary" id="od-share-img">{% pn_icon 'share' 17 %} مشاركة صورة الوصل <small>واتساب، تيليكرام…</small></button>
+        <button type="button" class="pn-btn" id="od-copy" data-url="{{ public_url }}">{% pn_icon 'link' 17 %} نسخ رابط الوصل</button>
+        <a class="pn-btn" href="{{ public_url }}" target="_blank" rel="noopener">{% pn_icon 'external' 17 %} فتح الوصل كما يراه الزبون</a>
+        <a class="pn-btn" href="{% url 'admin:store_order_invoice' order.pk %}?print=1" target="_blank">{% pn_icon 'print' 17 %} طباعة الفاتورة</a>
+      </div>
+    </div>
 
-  <table class="inv-items">
-    <thead><tr><th class="n">ت</th><th>المادة</th><th class="n">الحافظة</th><th class="n">العدد</th><th class="m">السعر</th><th class="m">المجموع</th></tr></thead>
-    <tbody>
-      {% for it in items %}
-      <tr>
-        <td class="n seq">{{ forloop.counter }}</td>
-        <td class="nm">{% if it.product %}<a href="{% url 'admin:store_product_change' it.product.pk %}" target="_blank">{{ it.product_name }}</a>{% else %}{{ it.product_name }}{% endif %}</td>
-        <td class="n sk">{% with sku=it.product.sku|default:it.product_sku %}<span class="lbl">حافظة </span>{% if sku %}<span class="sku">{{ sku }}</span>{% else %}—{% endif %}<span class="lbl"> · {{ it.quantity }} × {{ it.price|money }}</span>{% endwith %}</td>
-        <td class="n qt"><b>{{ it.quantity }}</b></td>
-        <td class="m pr">{{ it.price|money }}</td>
-        <td class="m tt">{{ it.line_total|money }}</td>
-      </tr>
-      {% empty %}
-      <tr><td colspan="6" class="n">لا توجد مواد</td></tr>
-      {% endfor %}
-    </tbody>
-  </table>
-
-  <div class="inv-sum">
-    <div class="muted"><span>مجموع المواد ({{ qty_total }} قطعة)</span><span>{{ subtotal|money }}</span></div>
-    <div class="muted"><span>🚚 أجور التوصيل</span><span>{% if order.delivery_fee %}{{ order.delivery_fee|money }}{% else %}—{% endif %}</span></div>
-    {% if not order.delivery_fee %}<div class="warn"><span>⚠️ لا أجور توصيل على هذا الطلب — أضفها من حقل «أجور التوصيل» أسفل الصفحة ثم احفظ.</span></div>{% endif %}
-    <div class="grand"><span>الإجمالي (د.ع)</span><span>{{ order.total|money }}</span></div>
+    <div class="pn-card">
+      <div class="pn-card-h"><h2>الزبون والتوصيل</h2></div>
+      <div class="pn-card-b od-info">
+        <div class="f"><b>الاسم</b>{{ order.full_name }}</div>
+        <div class="f"><b>الهاتف</b><span dir="ltr">{{ phone_local }}</span></div>
+        <div class="pn-row">
+          <a class="pn-btn pn-btn-sm" href="tel:{{ phone_local }}">{% pn_icon 'call' 15 %} اتصال</a>
+          {% if wa_chat_url %}<a class="pn-btn pn-btn-sm pn-btn-wa" href="{{ wa_chat_url }}" target="_blank" rel="noopener">{% pn_icon 'wa' 15 %} محادثة واتساب</a>{% endif %}
+        </div>
+        <div class="f"><b>المحافظة</b>{{ order.province }}</div>
+        <div class="f"><b>العنوان</b>{{ order.address }}</div>
+        {% if order.prepared_at %}<div class="f"><b>جُهّز في البرنامج</b>{{ order.prepared_at|date:"Y-m-d H:i" }}</div>{% endif %}
+      </div>
+    </div>
   </div>
-
-  <div class="inv-actions">
-    <a class="inv-btn-print" href="{% url 'admin:store_order_invoice' order.pk %}?print=1" target="_blank">🖨️ طباعة الفاتورة</a>
-    {% with ph=order.phone|cut:" " %}
-    <a class="inv-btn-wa" target="_blank" rel="noopener" href="https://wa.me/964{{ ph|slice:'-10:' }}?text={{ 'مرحباً '|urlencode }}{{ order.full_name|urlencode }}{{ '، بخصوص طلبك رقم #'|urlencode }}{{ order.id }}{{ ' من '|urlencode }}{{ site.site_name|urlencode }}">💬 واتساب الزبون</a>
-    <a class="inv-btn-call" href="tel:{{ order.phone }}">📞 اتصال</a>
-    {% endwith %}
-  </div>
-  <div class="inv-note">💡 «تجهيز» في برنامج الأوفلاين يحوّل الطلب إلى وصل بيع رسمي وتصبح حالته «تم التجهيز». إلغاء الطلب من هنا يُعيد مواده للمخزون تلقائياً.</div>
 </div>
+
+{# نسخة الوصل التي تُحوَّل صورة (للزبون: بلا أرقام الحافظات) #}
+<div id="rc-img" aria-hidden="true">
+  <div style="background:#0B4EA2;color:#fff;padding:18px 20px;display:flex;align-items:center;gap:12px">
+    {% if site.logo %}<img src="{{ site.logo.url }}" alt="" crossorigin="anonymous" style="width:46px;height:46px;object-fit:contain;background:#fff;border-radius:10px;padding:3px">{% endif %}
+    <div><div style="font-size:18px;font-weight:800">{{ site.site_name }}</div><div style="font-size:12px;opacity:.85">{% if site.phone %}{{ site.phone }}{% endif %}{% if site.phone2 %} · {{ site.phone2 }}{% endif %}</div></div>
+  </div>
+  <div style="padding:14px 20px;border-bottom:1px dashed #d8dee8;display:flex;justify-content:space-between;align-items:center">
+    <div><div style="font-size:19px;font-weight:800">وصل طلب #{{ order.id }}</div><div style="font-size:12.5px;color:#5f6b7d">{{ order.created_at|date:"Y-m-d H:i" }}</div></div>
+    <div style="background:#e8f0fb;color:#0B4EA2;padding:4px 12px;border-radius:999px;font-weight:800;font-size:13px">{{ order.get_status_display }}</div>
+  </div>
+  <div style="padding:10px 20px;background:#f4f7fb;font-size:13.5px;line-height:1.8"><b style="color:#5f6b7d">الزبون:</b> {{ order.full_name }}<br><b style="color:#5f6b7d">التوصيل:</b> {{ order.province }} — {{ order.address }}</div>
+  <div style="padding:4px 20px">
+    {% for it in items %}
+    <div style="display:flex;gap:10px;padding:9px 0;border-bottom:1px solid #e3e8ef;align-items:flex-start">
+      <div style="flex:1;font-weight:700;font-size:14px;line-height:1.5">{{ it.product_name }}<div style="font-weight:500;color:#5f6b7d;font-size:12px">{{ it.quantity }} × {{ it.price|pn_iqd }}</div></div>
+      <div style="font-weight:800;white-space:nowrap">{{ it.line_total|pn_iqd }}</div>
+    </div>
+    {% endfor %}
+  </div>
+  <div style="padding:10px 20px 16px;font-size:13.5px;color:#5f6b7d">
+    <div style="display:flex;justify-content:space-between;padding:3px 0"><span>مجموع المواد</span><span>{{ subtotal|pn_iqd }}</span></div>
+    <div style="display:flex;justify-content:space-between;padding:3px 0"><span>التوصيل</span><span>{% if order.delivery_fee %}{{ order.delivery_fee|pn_iqd }}{% else %}مجاناً{% endif %}</span></div>
+    <div style="display:flex;justify-content:space-between;padding:9px 0 0;margin-top:5px;border-top:2px solid #142033;color:#142033;font-size:18px;font-weight:800"><span>الإجمالي</span><span style="color:#17803d">{{ order.total|pn_iqd }} د.ع</span></div>
+  </div>
+  <div style="text-align:center;padding:10px;font-size:12.5px;color:#5f6b7d;border-top:1px dashed #d8dee8">شكراً لتسوقك معنا 🌟</div>
+</div>
+
+<h2 class="od-adv">تعديل التفاصيل</h2>
+
+<script>
+(function () {
+  var copyBtn = document.getElementById('od-copy');
+  if (copyBtn) copyBtn.addEventListener('click', function () {
+    var url = copyBtn.dataset.url;
+    function done() { pnToast('نُسخ رابط الوصل ✓', 'ok'); }
+    if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(url).then(done, function () { prompt('انسخ الرابط:', url); });
+    else prompt('انسخ الرابط:', url);
+  });
+
+  var shareBtn = document.getElementById('od-share-img');
+  function loadH2C() {
+    if (window.html2canvas) return Promise.resolve();
+    return new Promise(function (ok, bad) {
+      var s = document.createElement('script');
+      s.src = 'https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js';
+      s.onload = ok; s.onerror = function () { bad(new Error('تعذّر تحميل أداة الصورة — تحقّق من الإنترنت')); };
+      document.head.appendChild(s);
+    });
+  }
+  if (shareBtn) shareBtn.addEventListener('click', function () {
+    shareBtn.disabled = true;
+    var name = 'وصل-طلب-{{ order.id }}.png';
+    loadH2C().then(function () {
+      return window.html2canvas(document.getElementById('rc-img'), { scale: 2, backgroundColor: '#ffffff', useCORS: true });
+    }).then(function (canvas) {
+      return new Promise(function (ok) { canvas.toBlob(ok, 'image/png'); });
+    }).then(function (blob) {
+      var file = new File([blob], name, { type: 'image/png' });
+      if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        return navigator.share({ files: [file], title: 'وصل طلب #{{ order.id }}' }).catch(function () {});
+      }
+      var a = document.createElement('a');
+      a.href = URL.createObjectURL(blob); a.download = name;
+      document.body.appendChild(a); a.click(); a.remove();
+      pnToast('حُفظت صورة الوصل — أرسلها للزبون من واتساب', 'ok');
+    }).catch(function (e) { pnToast(e.message || 'تعذّر إنشاء الصورة', 'bad'); })
+      .then(function () { shareBtn.disabled = false; });
+  });
+})();
+</script>
 {% endif %}
 {% endblock %}

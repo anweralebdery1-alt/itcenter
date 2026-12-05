@@ -1,0 +1,94 @@
+{% extends "admin/base_site.html" %}
+{% load panel_tags %}
+{% block title %}الطلبات | لوحة الإدارة{% endblock %}
+{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">الرئيسية</a> › الطلبات</div>{% endblock %}
+{% block content_title %}{% endblock %}
+{% block extrastyle %}{{ block.super }}
+<style>
+  .or-tools { padding: 12px 14px; display: grid; gap: 12px; }
+  .or-search { display: flex; gap: 8px; flex-wrap: wrap; margin: 0; }
+  .or-search .q { flex: 1 1 260px; display: flex; align-items: center; gap: 8px; border: 1px solid var(--pn-border-strong); border-radius: 10px; padding: 0 11px; color: var(--pn-faint); background: var(--pn-surface); }
+  .or-search .q:focus-within { border-color: var(--pn-primary); box-shadow: var(--pn-ring); }
+  .or-search .q input { flex: 1; border: 0 !important; box-shadow: none !important; padding: 9px 0 !important; background: transparent !important; min-width: 0; }
+  .or-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 12px; margin-top: 14px; }
+  .or-card { display: flex; flex-direction: column; background: var(--pn-surface); border: 1px solid var(--pn-border); border-radius: 14px; box-shadow: var(--pn-shadow); overflow: hidden; }
+  .or-card.st-pending { border-color: color-mix(in srgb, var(--pn-warning) 45%, var(--pn-border)); }
+  .or-main { display: block; padding: 13px 14px 10px; color: var(--pn-text) !important; text-decoration: none; flex: 1; }
+  .or-main:hover { background: var(--pn-surface-2); }
+  .or-top { display: flex; align-items: center; gap: 8px; }
+  .or-no { font-weight: 800; font-size: 16px; }
+  .or-when { color: var(--pn-faint); font-size: 12.5px; margin-inline-start: auto; }
+  .or-who { margin-top: 8px; font-weight: 800; font-size: 15px; }
+  .or-who small { display: block; font-weight: 500; color: var(--pn-muted); font-size: 13px; margin-top: 1px; }
+  .or-items { margin-top: 8px; font-size: 13px; color: var(--pn-muted); line-height: 1.7; }
+  .or-items div { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .or-foot { display: flex; align-items: center; gap: 6px; padding: 10px 12px; border-top: 1px solid var(--pn-border); background: var(--pn-surface-2); }
+  .or-total { font-weight: 800; font-size: 16px; font-variant-numeric: tabular-nums; margin-inline-end: auto; }
+  .or-total small { font-size: 12px; color: var(--pn-muted); font-weight: 700; }
+  .or-pages { display: flex; flex-wrap: wrap; gap: 4px; justify-content: center; margin: 18px 0 6px; }
+  .or-pages a, .or-pages span { min-width: 36px; height: 36px; display: inline-grid; place-items: center; padding: 0 10px; border-radius: 9px;
+    background: var(--pn-surface); border: 1px solid var(--pn-border); color: var(--pn-text) !important; font-weight: 700; text-decoration: none; }
+  .or-pages .on { background: var(--pn-primary); border-color: var(--pn-primary); color: #fff !important; }
+  .or-pages span { border: 0; background: none; }
+  @media (max-width: 767px) { .or-list { grid-template-columns: 1fr; } }
+</style>
+{% endblock %}
+
+{% block content %}
+<div id="content-main">
+  <div class="pn-page-head">
+    <div><h1>طلبات الموقع</h1><p>اضغط على الطلب لفتح وصله وتغيير حالته ومشاركته مع الزبون.</p></div>
+    <div class="pn-row"><a class="pn-btn" href="{{ classic_url }}">{% pn_icon 'grid' 16 %} الجدول القديم</a></div>
+  </div>
+
+  <div class="pn-card or-tools">
+    <form method="get" class="or-search">
+      {% if status %}<input type="hidden" name="status" value="{{ status }}">{% endif %}
+      <label class="q">{% pn_icon 'search' 17 %}<input type="search" name="q" value="{{ q }}" placeholder="رقم الطلب، اسم الزبون، الهاتف، المحافظة…"></label>
+      <button class="pn-btn pn-btn-primary" type="submit">بحث</button>
+      {% if q %}<a class="pn-btn pn-btn-ghost" href="?{% if status %}status={{ status }}{% endif %}">{% pn_icon 'x' 15 %} مسح</a>{% endif %}
+    </form>
+    <div class="pn-tabs">
+      {% for t in tabs %}<a class="pn-tab{% if t.on %} on{% endif %}" href="{{ t.url }}">{{ t.label }} <span class="n">{{ t.n }}</span></a>{% endfor %}
+    </div>
+  </div>
+
+  {% if orders %}
+  <div class="or-list">
+    {% for o in orders %}
+    <div class="or-card st-{{ o.status }}">
+      <a class="or-main" href="{% url 'admin:store_order_change' o.pk %}">
+        <div class="or-top">
+          <span class="or-no">#{{ o.id }}</span>
+          <span class="pn-badge {{ o.badge }}">{{ o.get_status_display }}</span>
+          {% if o.pos_receipt_no %}<span class="pn-badge">وصل {{ o.pos_receipt_no }}</span>{% endif %}
+          <span class="or-when" title="{{ o.created_at|date:'Y-m-d H:i' }}">{{ o.created_at|date:"m/d H:i" }}</span>
+        </div>
+        <div class="or-who">{{ o.full_name }}<small>{{ o.province }} · {{ o.address|truncatechars:48 }}</small></div>
+        <div class="or-items">
+          {% for it in o.items_list %}<div>• {{ it.product_name }}{% if it.quantity > 1 %} ×{{ it.quantity }}{% endif %}</div>{% endfor %}
+          {% if o.items_more %}<div>و{{ o.items_more }} مواد أخرى</div>{% endif %}
+        </div>
+      </a>
+      <div class="or-foot">
+        <span class="or-total">{{ o.total|pn_iqd }} <small>د.ع</small></span>
+        {% if o.wa %}<a class="pn-btn pn-btn-sm pn-btn-wa" href="https://wa.me/{{ o.wa }}" target="_blank" rel="noopener" title="واتساب الزبون">{% pn_icon 'wa' 16 %}واتساب</a>{% endif %}
+        <a class="pn-btn pn-btn-sm" href="tel:{{ o.phone }}" title="اتصال">{% pn_icon 'call' 15 %}</a>
+        <a class="pn-btn pn-btn-sm pn-btn-primary" href="{% url 'admin:store_order_change' o.pk %}">فتح</a>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+  {% else %}
+  <div class="pn-card pn-empty" style="margin-top:14px">{% pn_icon 'receipt' 40 %}<div>لا طلبات هنا{% if q %} تطابق «{{ q }}»{% endif %}.</div></div>
+  {% endif %}
+
+  {% if pages %}
+  <nav class="or-pages">
+    {% if prev_url %}<a href="{{ prev_url }}">{% pn_icon 'chev' 16 %}</a>{% endif %}
+    {% for p in pages %}{% if p.url %}<a href="{{ p.url }}" class="{% if p.on %}on{% endif %}">{{ p.n }}</a>{% else %}<span>{{ p.n }}</span>{% endif %}{% endfor %}
+    {% if next_url %}<a href="{{ next_url }}">{% pn_icon 'chevl' 16 %}</a>{% endif %}
+  </nav>
+  {% endif %}
+</div>
+{% endblock %}

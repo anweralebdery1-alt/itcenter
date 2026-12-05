@@ -1075,3 +1075,124 @@ class MobilePosTests(TestCase):
         # التعديل لا يضيف دفعة أولى ثانية
         self._post('/pos/api/projects/save/', {'uuid': d['uuid'], 'name': 'p', 'first_pay': 5})
         self.assertEqual(PosEvent.objects.filter(entity='project_payment').count(), 1)
+
+
+@override_settings(STATICFILES_STORAGE='django.contrib.staticfiles.storage.StaticFilesStorage')
+class AdminPanelTests(TestCase):
+    """لوحة الإدارة الجديدة: الرئيسية، مساحة المنتجات والأسعار، الطلبات ومشاركة الوصل."""
+
+    def setUp(self):
+        from django.contrib.auth.models import User
+
+        from .models import Order, OrderItem, SiteSettings, StockMove
+        from .pos_sync import record_online_order_moves
+        self.boss = User.objects.create_superuser('panel', 'p@x.com', 'pw-12345678')
+        self.client.force_login(self.boss)
+        s = SiteSettings.load()
+        s.usd_rate = 1750
+        s.save()
+        self.p = Product.objects.create(name='Arduino Uno | أردوينو أونو', sku='12', buy_price=5000,
+                                        sell_price=8000, quantity=10, reviewed=True, needs_review=True)
+        self.hidden = Product.objects.create(name='Hidden Thing', sku='99', sell_price=0, quantity=0)
+        StockMove.objects.create(uuid='open-p', product=self.p, product_uuid=str(self.p.uuid), delta=10, reason='opening')
+        self.order = Order.objects.create(full_name='زبون اللوحة', phone='9647701234567', province='بغداد',
+                                          address='الكرادة', subtotal=16000, delivery_fee=6000, total=22000)
+        OrderItem.objects.create(order=self.order, product=self.p, product_sku='12', product_name='أردوينو',
+                                 price=8000, quantity=2, line_total=16000)
+        record_online_order_moves(self.order)
+
+    def _save(self, pk, **data):
+        return self.client.post(reverse('admin:store_productreview_ws_save', args=[pk]),
+                                data=json.dumps(data), content_type='application/json')
+
+    def test_dashboard_and_sidebar(self):
+        r = self.client.get(reverse('admin:index'))
+        self.assertContains(r, 'يحتاج انتباهك')
+        self.assertContains(r, 'طلبات جديدة تنتظر التأكيد')
+        self.assertContains(r, 'pn-side')
+        self.assertContains(r, 'المنتجات والأسعار')
+        self.assertContains(r, 'panel/panel.css')
+
+    def test_workspace_lists_filters_and_searches(self):
+        url = reverse('admin:store_productreview_changelist')
+        r = self.client.get(url)
+        self.assertTemplateUsed(r, 'admin/store/productreview/workspace.html')
+        self.assertContains(r, 'Arduino Uno')
+        self.assertContains(r, 'Hidden Thing')
+        r = self.client.get(url, {'f': 'hidden'})
+        self.assertNotContains(r, 'Arduino Uno')
+        self.assertContains(r, 'Hidden Thing')
+        r = self.client.get(url, {'q': '12'})
+        self.assertContains(r, 'Arduino Uno')
+        self.assertNotContains(r, 'Hidden Thing')
+        self.assertEqual(self.client.get(reverse('admin:store_productreview_classic')).status_code, 200)
+
+    def test_saving_usd_computes_prices_like_the_admin(self):
+        res = self._save(self.p.pk, price_usd=20).json()
+        self.assertTrue(res['ok'])
+        self.p.refresh_from_db()
+        self.assertEqual((self.p.buy_price, self.p.sell_price), tuple(map(float, self.p.compute_prices())))
+        self.assertEqual(res['row']['sell'], self.p.sell_price)
+        self.assertTrue(res['row']['verified'])
+
+    def test_manual_sell_is_kept_and_visibility_clears_attention(self):
+        res = self._save(self.p.pk, sell_price='9,250', reviewed=True).json()
+        self.assertTrue(res['ok'])
+        self.p.refresh_from_db()
+        self.assertEqual(self.p.sell_price, 9250)
+        self.assertFalse(self.p.needs_review)
+        self.assertFalse(self._save(self.p.pk, sell_price='abc').json()['ok'])
+        self._save(self.p.pk, reviewed=False, name='  اسم جديد  ')
+        self.p.refresh_from_db()
+        self.assertFalse(self.p.reviewed)
+        self.assertEqual(self.p.name, 'اسم جديد')
+
+    def test_bulk_show_hide(self):
+        url = reverse('admin:store_productreview_ws_bulk')
+        r = self.client.post(url, data=json.dumps({'ids': [self.p.pk, self.hidden.pk], 'action': 'hide'}),
+                             content_type='application/json').json()
+        self.assertEqual(r['updated'], 2)
+        self.assertEqual(Product.objects.filter(reviewed=True).count(), 0)
+
+    def test_staff_only(self):
+        self.client.logout()
+        r = self._save(self.p.pk, sell_price=1)
+        self.assertEqual(r.status_code, 302)
+        self.p.refresh_from_db()
+        self.assertEqual(self.p.sell_price, 8000)
+
+    def test_orders_list_and_order_page_share(self):
+        r = self.client.get(reverse('admin:store_order_changelist'), {'status': 'pending'})
+        self.assertTemplateUsed(r, 'admin/store/order/orders.html')
+        self.assertContains(r, 'زبون اللوحة')
+        self.assertContains(r, 'https://wa.me/9647701234567')
+        r = self.client.get(reverse('admin:store_order_change', args=[self.order.pk]))
+        self.assertContains(r, 'حافظة 12')
+        self.assertContains(r, 'https://wa.me/9647701234567?text=')
+        self.assertContains(r, f'/invoice/{self.order.uuid}/')
+        self.assertEqual(self.client.get(reverse('admin:store_order_classic')).status_code, 200)
+
+    def test_quick_status_buttons(self):
+        url = reverse('admin:store_order_set_status', args=[self.order.pk])
+        self.client.post(url, {'quick_status': 'delivered'})      # غير مسموح من «جديد»
+        self.order.refresh_from_db()
+        self.assertEqual(self.order.status, 'pending')
+        self.client.post(url, {'quick_status': 'confirmed'})
+        self.order.refresh_from_db()
+        self.assertEqual(self.order.status, 'confirmed')
+        self.client.post(url, {'quick_status': 'cancelled'})
+        self.order.refresh_from_db()
+        self.p.refresh_from_db()
+        self.assertEqual(self.order.status, 'cancelled')
+        self.assertEqual(self.order.cancelled_by, 'admin')
+        self.assertEqual(self.p.quantity, 10)                    # عادت المواد للمخزون
+
+    def test_public_invoice_has_no_sku(self):
+        self.client.logout()
+        r = self.client.get(f'/invoice/{self.order.uuid}/', HTTP_HOST='localhost')
+        self.assertContains(r, 'وصل طلب #')
+        self.assertContains(r, 'زبون اللوحة')
+        self.assertNotContains(r, 'حافظة')
+        self.assertEqual(r['X-Robots-Tag'], 'noindex, nofollow')
+        import uuid as U
+        self.assertEqual(self.client.get(f'/invoice/{U.uuid4()}/', HTTP_HOST='localhost').status_code, 404)

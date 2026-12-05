@@ -1,0 +1,180 @@
+{% extends "admin/base_site.html" %}
+{% load static panel_tags %}
+{% block title %}المنتجات والأسعار | لوحة الإدارة{% endblock %}
+{% block bodyclass %}{{ block.super }} pn-ws{% endblock %}
+{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">الرئيسية</a> › المنتجات والأسعار</div>{% endblock %}
+{% block content_title %}{% endblock %}
+
+{% block extrastyle %}{{ block.super }}
+<style>
+  .ws-tools { padding: 12px 14px; display: grid; gap: 12px; }
+  .ws-search { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 0; }
+  .ws-q { flex: 1 1 280px; display: flex; align-items: center; gap: 8px; border: 1px solid var(--pn-border-strong); border-radius: 10px; padding: 0 11px; background: var(--pn-surface); color: var(--pn-faint); }
+  .ws-q:focus-within { border-color: var(--pn-primary); box-shadow: var(--pn-ring); }
+  .ws-q input { flex: 1; border: 0 !important; box-shadow: none !important; padding: 9px 0 !important; background: transparent !important; min-width: 0; }
+  .ws-search select { max-width: 240px; }
+  .ws-summary { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 14px 2px 0; color: var(--pn-muted); font-size: 13px; }
+  .ws-summary .pn-spacer { flex: 1; }
+  .ws-head { display: grid; grid-template-columns: 26px 64px minmax(0, 1fr) 410px 156px; gap: 14px; padding: 0 15px; margin-top: 10px;
+    font-size: 12px; font-weight: 800; color: var(--pn-faint); align-items: center; }
+  .ws-list { display: flex; flex-direction: column; gap: 10px; margin-top: 8px; }
+  .ws-row { position: relative; display: grid; grid-template-columns: 26px 64px minmax(0, 1fr) 410px 156px; gap: 10px 14px;
+    align-items: start; background: var(--pn-surface); border: 1px solid var(--pn-border); border-radius: 14px; padding: 12px 14px 12px 14px;
+    box-shadow: var(--pn-shadow); transition: border-color .15s, box-shadow .15s; }
+  .ws-row::before { content: ""; position: absolute; inset-block: 12px; inset-inline-start: 0; width: 4px; border-radius: 0 4px 4px 0; background: var(--pn-success); }
+  [dir="rtl"] .ws-row::before { border-radius: 4px 0 0 4px; }
+  .ws-row.is-hidden::before { background: var(--pn-border-strong); }
+  .ws-row.is-dirty { border-color: var(--pn-warning); box-shadow: 0 0 0 3px var(--pn-warning-soft); }
+  .ws-row.is-saving { opacity: .65; pointer-events: none; }
+  .ws-row.is-picked { background: var(--pn-primary-soft); }
+  .ws-chk { padding-top: 22px; display: flex; justify-content: center; }
+  .ws-img { width: 64px; height: 64px; border-radius: 11px; overflow: hidden; background: var(--pn-surface-2); border: 1px solid var(--pn-border);
+    display: grid; place-items: center; color: var(--pn-faint); text-decoration: none; }
+  .ws-img img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .ws-main { min-width: 0; }
+  .ws-name { width: 100%; resize: none; overflow: hidden; border: 1px solid transparent !important; background: transparent !important;
+    font-weight: 800; font-size: 14.5px; line-height: 1.5; padding: 5px 8px !important; border-radius: 8px; color: var(--pn-text);
+    unicode-bidi: plaintext; text-align: start; box-shadow: none !important; display: block; }
+  .ws-name:hover { border-color: var(--pn-border) !important; }
+  .ws-name:focus { border-color: var(--pn-primary) !important; background: var(--pn-surface) !important; box-shadow: var(--pn-ring) !important; }
+  .ws-name.chg { background: var(--pn-warning-soft) !important; }
+  .ws-meta { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 3px 8px 0; font-size: 12.5px; color: var(--pn-muted); }
+  .ws-meta .cat { color: var(--pn-faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 260px; }
+  .ws-legacy { padding: 4px 8px 0; font-size: 12px; color: var(--pn-faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ws-links { display: flex; flex-wrap: wrap; gap: 4px 12px; padding: 5px 8px 0; font-size: 12.5px; }
+  .ws-links a { display: inline-flex; align-items: center; gap: 4px; font-weight: 700; text-decoration: none; }
+  .ws-links a.find { color: var(--pn-faint) !important; font-weight: 600; }
+  .ws-links a.find:hover { color: var(--pn-primary) !important; }
+  .ws-prices { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px 8px; }
+  .ws-f { display: block; margin: 0; min-width: 0; }
+  .ws-f span { display: block; font-size: 11.5px; color: var(--pn-muted); font-weight: 700; margin: 0 0 3px; white-space: nowrap; }
+  .ws-f input { width: 100%; padding: 7px 6px !important; font-size: 14px !important; font-weight: 700; text-align: center; direction: ltr;
+    font-variant-numeric: tabular-nums; min-height: 0; }
+  .ws-f.sell input { border-color: color-mix(in srgb, var(--pn-primary) 45%, var(--pn-border-strong)); color: var(--pn-primary); font-weight: 800; }
+  .ws-f input.auto { background: var(--pn-success-soft); color: var(--pn-success); }
+  .ws-f input.chg { background: var(--pn-warning-soft); border-color: var(--pn-warning); }
+  .ws-f input:disabled { opacity: .7; }
+  .ws-info { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 5px; align-items: center; min-height: 22px; }
+  .ws-info .pn-badge { font-size: 11.5px; padding: 2px 8px; }
+  .ws-side { display: flex; flex-direction: column; gap: 8px; align-items: stretch; padding-top: 2px; }
+  .ws-side .pn-switch { justify-content: space-between; padding: 6px 9px; border-radius: 9px; background: var(--pn-surface-2); }
+  .ws-acts { display: flex; gap: 4px; flex-wrap: wrap; }
+  .ws-acts .pn-btn { flex: 1 1 auto; }
+  .ws-acts .ws-save { flex-basis: 100%; }
+  .ws-bar { position: sticky; bottom: 10px; z-index: 30; margin-top: 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+    padding: 10px 14px; border-radius: 14px; background: color-mix(in srgb, var(--pn-surface) 94%, transparent); backdrop-filter: blur(8px);
+    border: 1px solid var(--pn-border); box-shadow: 0 8px 26px rgba(16,24,40,.16); }
+  .ws-bar b { font-variant-numeric: tabular-nums; }
+  .ws-pages { display: flex; flex-wrap: wrap; gap: 4px; justify-content: center; margin: 16px 0 6px; }
+  .ws-pages a, .ws-pages span { min-width: 36px; height: 36px; display: inline-grid; place-items: center; padding: 0 10px; border-radius: 9px;
+    background: var(--pn-surface); border: 1px solid var(--pn-border); color: var(--pn-text) !important; font-weight: 700; text-decoration: none; }
+  .ws-pages .on { background: var(--pn-primary); border-color: var(--pn-primary); color: #fff !important; }
+  .ws-pages span.gap { background: none; border: 0; }
+  .ws-help { font-size: 12.5px; color: var(--pn-muted); line-height: 1.8; }
+  .ws-help .pn-badge { font-size: 11px; padding: 1px 7px; }
+
+  @media (max-width: 1280px) {
+    .ws-head { display: none; }
+    .ws-row { grid-template-columns: 26px 64px minmax(0, 1fr) 156px; grid-template-areas: "chk img main side" "chk img prices side"; }
+    .ws-chk { grid-area: chk; } .ws-img { grid-area: img; } .ws-main { grid-area: main; } .ws-prices { grid-area: prices; } .ws-side { grid-area: side; }
+  }
+  @media (max-width: 767px) {
+    .ws-row { grid-template-columns: 22px 54px minmax(0, 1fr); grid-template-areas: "chk img main" "prices prices prices" "side side side"; padding: 11px 11px 11px 12px; gap: 9px 10px; }
+    .ws-img { width: 54px; height: 54px; }
+    .ws-chk { padding-top: 16px; }
+    .ws-prices { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .ws-side { flex-direction: row; flex-wrap: wrap; align-items: center; }
+    .ws-side .pn-switch { flex: 1 1 140px; }
+    .ws-acts { flex: 1 1 auto; }
+    .ws-acts .ws-save { flex-basis: auto; }
+    .ws-search select { max-width: none; flex: 1 1 45%; }
+    .ws-meta .cat { max-width: 100%; }
+  }
+</style>
+{% endblock %}
+
+{% block content %}
+<div id="content-main">
+  <div class="pn-page-head">
+    <div>
+      <h1>المنتجات والأسعار</h1>
+      <p>راجع الاسم والصورة والسعر، ثم أظهر المنتج في الموقع. كل تعديل يُحفظ لوحده بضغطة «حفظ» أو Enter.</p>
+    </div>
+    <div class="pn-row">
+      <a class="pn-btn" href="{{ settings_url }}">{% pn_icon 'settings' 16 %} شرائح التسعير</a>
+      <a class="pn-btn" href="{{ classic_url }}">{% pn_icon 'grid' 16 %} الجدول القديم</a>
+      <a class="pn-btn pn-btn-primary" href="{{ add_url }}">{% pn_icon 'plus' 16 %} منتج جديد</a>
+    </div>
+  </div>
+
+  <div class="pn-card ws-tools">
+    <form method="get" class="ws-search">
+      {% if f != 'all' %}<input type="hidden" name="f" value="{{ f }}">{% endif %}
+      <label class="ws-q">{% pn_icon 'search' 17 %}<input type="search" name="q" value="{{ q }}" placeholder="اسم المنتج أو رقم الحافظة…" autocomplete="off"></label>
+      <select name="cat" class="pn-input" onchange="this.form.submit()" aria-label="التصنيف">
+        <option value="">كل التصنيفات</option>
+        {% for id, label in cats %}<option value="{{ id }}"{% if cat == id|stringformat:"s" %} selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select>
+      <select name="sort" class="pn-input" onchange="this.form.submit()" aria-label="الترتيب">
+        {% for k, label in sorts %}<option value="{{ k }}"{% if sort == k %} selected{% endif %}>ترتيب: {{ label }}</option>{% endfor %}
+      </select>
+      <button class="pn-btn pn-btn-primary" type="submit">بحث</button>
+      {% if q or cat %}<a class="pn-btn pn-btn-ghost" href="?{% if f != 'all' %}f={{ f }}{% endif %}">{% pn_icon 'x' 15 %} مسح البحث</a>{% endif %}
+    </form>
+    <div class="pn-tabs">
+      {% for t in tabs %}<a class="pn-tab{% if t.on %} on{% endif %}" href="{{ t.url }}">{{ t.label }} <span class="n">{{ t.n }}</span></a>{% endfor %}
+    </div>
+  </div>
+
+  <div class="ws-summary">
+    <label class="pn-switch" style="gap:6px"><input type="checkbox" id="ws-all"><span class="tr"></span><span>تحديد الصفحة</span></label>
+    <span>عرض {{ page.start_index }}–{{ page.end_index }} من <b>{{ page.paginator.count }}</b> · {{ f_label }}{% if q %} · «{{ q }}»{% endif %}</span>
+    <span class="pn-spacer"></span>
+    <details>
+      <summary class="pn-btn pn-btn-sm pn-btn-ghost">{% pn_icon 'help' 15 %} دليل الألوان</summary>
+      <div class="pn-card pn-card-b ws-help" style="position:absolute;z-index:40;max-width:420px;margin-top:6px">
+        <b>خانة الدولار:</b> اكتب سعر علي بابا فيُحسب الشراء والبيع تلقائياً حسب شرائح التسعير (يظهران بالأخضر قبل الحفظ).<br>
+        <b>الشراء/البيع:</b> كتابتهما يدوياً تُحترم ولا تُحسب فوقها.<br>
+        <b>🔒 سعر يدوي:</b> يعتمد السعر الحالي كما هو، ولا تغيّره إعادة التسعير.<br>
+        <b>مقارنة بالمنافس:</b>
+        <span class="pn-badge bad">أعلى +٣٠٪</span> <span class="pn-badge warn">أعلى +١٠٪</span> <span class="pn-badge ok">ضمن النطاق</span>
+        <span class="pn-badge info">أقل −١٠٪</span> <span class="pn-badge pri">أقل −٣٠٪</span>
+      </div>
+    </details>
+  </div>
+
+  <div class="ws-head"><span></span><span></span><span>المنتج</span><span>الأسعار (د.ع)</span><span>الظهور</span></div>
+  <div class="ws-list" id="ws-list" aria-live="polite"></div>
+  {% if not rows %}
+  <div class="pn-card pn-empty">{% pn_icon 'search' 40 %}<div>لا منتجات هنا{% if q %} تطابق «{{ q }}»{% endif %}.</div></div>
+  {% endif %}
+
+  {% if pages %}
+  <nav class="ws-pages" aria-label="الصفحات">
+    {% if prev_url %}<a href="{{ prev_url }}">{% pn_icon 'chev' 16 %}</a>{% endif %}
+    {% for p in pages %}{% if p.url %}<a href="{{ p.url }}" class="{% if p.on %}on{% endif %}">{{ p.n }}</a>{% else %}<span class="gap">{{ p.n }}</span>{% endif %}{% endfor %}
+    {% if next_url %}<a href="{{ next_url }}">{% pn_icon 'chevl' 16 %}</a>{% endif %}
+  </nav>
+  {% endif %}
+
+  <div class="ws-bar" id="ws-bar" hidden>
+    <span id="ws-bar-sel" hidden>محدد: <b id="ws-nsel">0</b></span>
+    <button type="button" class="pn-btn pn-btn-sm pn-btn-success" id="ws-show" hidden>{% pn_icon 'eye' 15 %} إظهار المحدد</button>
+    <button type="button" class="pn-btn pn-btn-sm" id="ws-hide" hidden>{% pn_icon 'eyeoff' 15 %} إخفاء المحدد</button>
+    <span class="pn-spacer"></span>
+    <span id="ws-bar-dirty" hidden>تعديلات غير محفوظة: <b id="ws-ndirty">0</b></span>
+    <button type="button" class="pn-btn pn-btn-sm pn-btn-primary" id="ws-saveall" hidden>{% pn_icon 'save' 15 %} حفظ الكل</button>
+  </div>
+</div>
+
+{{ rows|json_script:"ws-rows" }}
+{{ pricing_cfg|json_script:"ws-cfg" }}
+<script>
+  window.WS = {
+    saveUrl: "{{ save_url|escapejs }}",
+    bulkUrl: "{{ bulk_url|escapejs }}",
+    canChange: {{ can_change|yesno:"true,false" }}
+  };
+</script>
+<script src="{% static 'panel/workspace.js' %}" defer></script>
+{% endblock %}
