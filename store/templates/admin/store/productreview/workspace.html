@@ -115,11 +115,16 @@
         <option value="">كل التصنيفات</option>
         {% for id, label in cats %}<option value="{{ id }}"{% if cat == id|stringformat:"s" %} selected{% endif %}>{{ label }}</option>{% endfor %}
       </select>
+      <select name="by" class="pn-input" onchange="this.form.submit()" aria-label="دقّقه">
+        <option value="">دقّقه: الكل</option>
+        {% for v in verifiers %}<option value="{{ v }}"{% if by == v %} selected{% endif %}>دقّقه: {{ v }}</option>{% endfor %}
+        <option value="none"{% if by == 'none' %} selected{% endif %}>لم يُدقَّق بعد</option>
+      </select>
       <select name="sort" class="pn-input" onchange="this.form.submit()" aria-label="الترتيب">
         {% for k, label in sorts %}<option value="{{ k }}"{% if sort == k %} selected{% endif %}>ترتيب: {{ label }}</option>{% endfor %}
       </select>
       <button class="pn-btn pn-btn-primary" type="submit">بحث</button>
-      {% if q or cat %}<a class="pn-btn pn-btn-ghost" href="?{% if f != 'all' %}f={{ f }}{% endif %}">{% pn_icon 'x' 15 %} مسح البحث</a>{% endif %}
+      {% if q or cat or by %}<a class="pn-btn pn-btn-ghost" href="?{% if f != 'all' %}f={{ f }}{% endif %}">{% pn_icon 'x' 15 %} مسح البحث</a>{% endif %}
     </form>
     <div class="pn-tabs">
       {% for t in tabs %}<a class="pn-tab{% if t.on %} on{% endif %}" href="{{ t.url }}">{{ t.label }} <span class="n">{{ t.n }}</span></a>{% endfor %}

@@ -363,6 +363,10 @@ class Product(ImageCompressMixin, models.Model):
         default=False, verbose_name='يحتاج انتباهاً',
         help_text='لم يُحدَّد اسمه/سعره بثقة — راجعه أولاً.')
     review_note = models.CharField(max_length=300, blank=True, verbose_name='ملاحظة المراجعة')
+    # من دقّق المنتج وأكّده: اسم الشخص (انور، مهند…) أو «الذكاء الاصطناعي»
+    verified_by = models.CharField(max_length=60, blank=True, verbose_name='دقّقه',
+                                   help_text='يُملأ تلقائياً عند التأكيد من بطاقات التدقيق أو لوحة المنتجات.')
+    verified_at = models.DateTimeField(null=True, blank=True, verbose_name='تاريخ التدقيق')
     reviewed = models.BooleanField(
         default=False, verbose_name='تم الفحص',
         help_text='أشّره عند مراجعتك للعنصر واعتماده. تأشيره يزيل علامة «يحتاج انتباهاً».')
@@ -1252,6 +1256,9 @@ class ChatMessage(models.Model):
         return self.text[:60]
 
 
+AI_VERIFIER = 'الذكاء الاصطناعي'
+
+
 class StockCheckLink(models.Model):
     """رابط تقليب سرّي لشخص (أنور، مهند…): يفتح بطاقات المنتجات على الهاتف بلا تسجيل دخول.
     كل شخص رابطه الخاص حتى تتوزع البطاقات بينهم ويُعرف من دقّق ماذا."""
@@ -1292,6 +1299,8 @@ class StockCheck(models.Model):
     old_sell = models.FloatField(null=True, blank=True)
     new_sell = models.FloatField(null=True, blank=True)
     old_name = models.CharField(max_length=300, blank=True)
+    old_verified_by = models.CharField(max_length=60, blank=True)
+    old_verified_at = models.DateTimeField(null=True, blank=True)
     new_name = models.CharField(max_length=300, blank=True)
     undone = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True, db_index=True)

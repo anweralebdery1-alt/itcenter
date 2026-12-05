@@ -35,15 +35,18 @@
   .card.fly { transition: transform .38s ease-in, opacity .38s ease-in; opacity: 0; }
   .card.shake { animation: shake .4s; }
   @keyframes shake { 20%, 60% { transform: translateX(-10px); } 40%, 80% { transform: translateX(10px); } }
-  .ph { position: relative; flex: 0 0 36%; background: #f3f6fa; display: grid; place-items: center; overflow: hidden; }
+  .ph { position: relative; flex: 0 0 30%; background: #f3f6fa; display: grid; place-items: center; overflow: hidden; }
   .ph img { width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
   .ph .noimg { color: #98a2b3; font-size: 14px; font-weight: 700; text-align: center; }
   .ph .noimg span { display: block; font-size: 40px; }
   .st { position: absolute; top: 10px; inset-inline-start: 10px; padding: 5px 11px; border-radius: 999px; font-size: 12.5px; font-weight: 800; }
   .st.on { background: #dcfce7; color: #166534; } .st.off { background: #1f2937; color: #fff; }
-  .cam { position: absolute; bottom: 10px; inset-inline-end: 10px; border: 0; border-radius: 12px; padding: 8px 12px; font-family: inherit; font-weight: 800; font-size: 13px;
-    background: rgba(20,32,51,.82); color: #fff; cursor: pointer; display: flex; align-items: center; gap: 6px; }
-  .cam.big { background: var(--blue); }
+  .imgbtns { position: absolute; bottom: 10px; inset-inline: 10px; display: flex; gap: 8px; justify-content: flex-end; }
+  .cam { border: 0; border-radius: 12px; padding: 8px 12px; font-family: inherit; font-weight: 800; font-size: 13px; text-decoration: none;
+    background: rgba(20,32,51,.82); color: #fff; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+  .cam.big { background: var(--blue); padding: 10px 14px; font-size: 14px; }
+  .cam.g { background: #fff; color: var(--ink); box-shadow: 0 2px 8px rgba(16,24,40,.18); }
+  .imghint { font-size: 11.5px; color: #8f9aab; margin-top: 4px; }
   .uploading { position: absolute; inset: 0; background: rgba(255,255,255,.75); display: grid; place-items: center; font-weight: 800; }
   .body { flex: 1; min-height: 0; overflow-y: auto; padding: 12px 14px 14px; touch-action: pan-y; }
   .chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
@@ -55,6 +58,21 @@
   .nm textarea { flex: 1; font: inherit; font-size: 16px; font-weight: 700; border: 2px solid var(--blue); border-radius: 10px; padding: 7px 9px; resize: none; min-height: 70px; unicode-bidi: plaintext; }
   .edit { border: 0; background: #eef2f7; color: var(--muted); width: 34px; height: 34px; border-radius: 10px; font-size: 16px; cursor: pointer; flex-shrink: 0; }
   .legacy, .cat { font-size: 12.5px; color: #8f9aab; margin-top: 3px; overflow-wrap: anywhere; }
+  .names { margin-top: 10px; display: grid; gap: 6px; }
+  .names .ttl { font-size: 12.5px; font-weight: 800; color: var(--muted); }
+  .nopt { display: flex; gap: 9px; align-items: flex-start; padding: 9px 11px; border: 2px solid var(--line); border-radius: 13px; cursor: pointer; }
+  .nopt input { width: 19px; height: 19px; accent-color: var(--blue); margin-top: 3px; flex-shrink: 0; }
+  .nopt.on { border-color: var(--blue); background: #f1f6fd; }
+  .nopt .t { flex: 1; min-width: 0; font-weight: 800; font-size: 15px; line-height: 1.45; unicode-bidi: plaintext; text-align: start; overflow-wrap: anywhere; }
+  .nopt small { display: block; font-size: 11.5px; color: var(--muted); font-weight: 700; margin-bottom: 1px; }
+  .calc { margin-top: 9px; border-top: 1px dashed #cdd5e0; padding-top: 8px; display: grid; gap: 4px; font-size: 13.5px; }
+  .calc div { display: flex; justify-content: space-between; gap: 10px; color: var(--muted); }
+  .calc div b { color: var(--ink); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .calc .sum { border-top: 1px solid #e3e8ef; padding-top: 5px; margin-top: 2px; }
+  .calc .sum span, .calc .live span { color: var(--ink); font-weight: 800; }
+  .calc .live { display: grid; gap: 4px; background: #fff; border-radius: 10px; padding: 6px 9px; margin-top: 3px; }
+  .calc .live[hidden] { display: none; }
+  .calc .note { font-size: 12px; color: #8f9aab; display: block; }
   .price { margin-top: 12px; background: #f6f8fb; border: 1px solid var(--line); border-radius: 16px; padding: 10px 12px; }
   .price label { display: block; font-size: 12.5px; font-weight: 800; color: var(--muted); }
   .price input { width: 100%; border: 2px solid #cdd5e0; border-radius: 12px; padding: 8px 10px; font: inherit; font-size: 26px; font-weight: 800;
@@ -68,13 +86,10 @@
   .stamp.yes { inset-inline-end: 18px; color: var(--green); transform: rotate(-12deg); }
   .stamp.no { inset-inline-start: 18px; color: var(--red); transform: rotate(12deg); }
   /* الأزرار */
-  .acts { direction: ltr; display: flex; justify-content: center; align-items: center; gap: 14px; padding: 12px 10px calc(12px + env(safe-area-inset-bottom)); flex-shrink: 0; }
-  .act { border: 0; border-radius: 50%; display: grid; place-items: center; cursor: pointer; font-family: inherit; box-shadow: 0 6px 18px rgba(16,24,40,.16); background: #fff; }
-  .act.no { width: 64px; height: 64px; color: var(--red); font-size: 28px; }
-  .act.yes { width: 64px; height: 64px; color: var(--green); font-size: 30px; }
-  .act.small { width: 48px; height: 48px; color: var(--muted); font-size: 19px; }
-  .act:active { transform: scale(.92); }
-  .act small { display: block; font-size: 10px; font-weight: 800; margin-top: -4px; }
+  .acts { display: flex; justify-content: center; align-items: center; padding: 10px 10px calc(10px + env(safe-area-inset-bottom)); flex-shrink: 0; }
+  .undo { border: 0; background: none; font-family: inherit; font-size: 15px; font-weight: 800; color: var(--muted); padding: 8px 18px; border-radius: 999px; cursor: pointer; }
+  .undo:active { background: rgba(20,32,51,.08); }
+  .hint { font-size: 12px; color: #98a2b3; font-weight: 700; direction: ltr; display: flex; gap: 18px; }
   /* الطبقات */
   .ov { position: fixed; inset: 0; z-index: 50; background: rgba(8,14,24,.6); display: flex; align-items: flex-end; justify-content: center; }
   .sheet { background: #fff; width: 100%; max-width: 520px; border-radius: 22px 22px 0 0; padding: 18px 18px calc(18px + env(safe-area-inset-bottom)); }
@@ -109,13 +124,10 @@
   </div>
   <div class="stage" id="stage"></div>
   <div class="acts">
-    <button class="act no" id="bNo" title="إخفاء (←)">✕</button>
-    <button class="act small" id="bUndo" title="تراجع (Ctrl+Z)">↶</button>
-    <button class="act small" id="bSkip" title="لاحقاً">⏭</button>
-    <button class="act yes" id="bYes" title="موجود ويظهر (→)">✓</button>
+    <button class="undo" id="bUndo" title="Ctrl+Z">↶ تراجع</button>
   </div>
 </div>
-<input type="file" id="photoIn" accept="image/*" capture="environment" hidden>
+<input type="file" id="photoIn" accept="image/*" hidden>
 <div class="toast" id="toast"></div>
 
 {{ cards|json_script:"cards" }}
@@ -159,35 +171,71 @@
     }
   }
 
+  function namesHtml(c) {
+    // اسمان مختلفان: الحالي (المقترح المنقّح) والسابق (اسم البرنامج) — يختار المدقّق
+    if (c.legacy && c.legacy.trim() && c.legacy.trim() !== c.name.trim()) {
+      return '<div class="names"><div class="ttl">اختر الاسم الصحيح:</div>' +
+        '<label class="nopt on"><input type="radio" name="nm' + c.id + '" value="cur" checked><span class="t" dir="auto"><small>الاسم المقترح (الحالي)</small>' + esc(c.name) + '</span></label>' +
+        '<label class="nopt"><input type="radio" name="nm' + c.id + '" value="old"><span class="t" dir="auto"><small>الاسم السابق</small>' + esc(c.legacy) + '</span></label>' +
+        '<button type="button" class="edit" data-editname style="width:auto;padding:0 12px;font-size:13px;font-weight:800">✎ اكتب اسماً آخر</button></div>';
+    }
+    return '<div class="nm"><h2 dir="auto">' + esc(c.name) + '</h2><button type="button" class="edit" data-editname aria-label="تعديل الاسم">✎</button></div>';
+  }
+
+  function calcHtml(c) {
+    var k = c.calc, h = '<div class="calc">';
+    if (k) {
+      h += '<div><span>علي بابا ' + k.usd + '$ × صرف ' + fmt(k.rate) + '</span><b>' + fmt(k.base) + '</b></div>' +
+        '<div><span>الشحن ' + k.ship_pct + '٪' + (k.own_ship ? ' (نسبة خاصة)' : '') + '</span><b>+ ' + fmt(k.ship_amt) + '</b></div>' +
+        '<div class="sum"><span>سعر الشراء</span><b>' + fmt(k.buy) + '</b></div>' +
+        (Math.abs(k.buy - c.buy) > 50 ? '<div><span class="note">المسجّل حالياً: ' + fmt(c.buy) + '</span></div>' : '') +
+        '<div><span>الربح ' + k.profit_pct + '٪</span><b>+ ' + fmt(k.profit_amt) + '</b></div>' +
+        '<div class="sum"><span>سعر البيع حسب الخطة</span><b>' + fmt(k.plan_sell) + '</b></div>' +
+        (k.floor ? '<div><span class="note">لا يقل عن سعر أردونك ' + fmt(k.floor) + '</span></div>' : '');
+    } else {
+      h += '<div><span>سعر الشراء المسجّل</span><b>' + (c.buy ? fmt(c.buy) : '—') + '</b></div>' +
+        '<div><span class="note">لا يوجد سعر دولاري لهذا المنتج — السعر يدوي</span></div>';
+    }
+    if (c.comp > 0) h += '<div><span>سعر المنافس</span><b data-comp>' + fmt(c.comp) + '</b></div>';
+    h += '<div class="live" data-live></div></div>';
+    return h;
+  }
+
   function cardHtml(c) {
     return '<div class="card" data-id="' + c.id + '">' +
       '<div class="stamp yes">موجود ✓</div><div class="stamp no">إخفاء ✕</div>' +
       '<div class="ph">' + (c.img ? '<img src="' + esc(c.img) + '" alt="">' : '<div class="noimg"><span>📷</span>بلا صورة</div>') +
         '<span class="st ' + (c.reviewed ? 'on' : 'off') + '">' + (c.reviewed ? 'ظاهر في المتجر' : '🙈 مخفي الآن — اسحب يميناً لإظهاره') + '</span>' +
-        '<button type="button" class="cam' + (c.img ? '' : ' big') + '" data-photo>📷 ' + (c.img ? 'تغيير الصورة' : 'التقط صورة') + '</button>' +
+        '<div class="imgbtns"><a class="cam g" href="' + esc(c.google) + '" target="_blank" rel="noopener">🔎 صور كوكل</a>' +
+        '<button type="button" class="cam' + (c.img ? '' : ' big') + '" data-photo>⬆️ ' + (c.img ? 'تغيير الصورة' : 'رفع صورة') + '</button></div>' +
       '</div>' +
       '<div class="body">' +
         '<div class="chips">' + (c.sku ? '<span class="drawer">حافظة ' + esc(c.sku) + '</span>' : '<span class="chip bad">بلا حافظة</span>') +
           '<span class="chip ' + (c.qty <= 0 ? 'bad' : '') + '">الكمية ' + c.qty + '</span>' +
-          (c.verified ? '<span class="chip ok">السعر مؤكَّد</span>' : '<span class="chip warn">السعر غير مؤكَّد</span>') + '</div>' +
-        '<div class="nm"><h2 dir="auto">' + esc(c.name) + '</h2><button type="button" class="edit" data-editname aria-label="تعديل الاسم">✎</button></div>' +
-        (c.legacy && c.legacy !== c.name ? '<div class="legacy">الاسم في البرنامج: ' + esc(c.legacy) + '</div>' : '') +
+          (c.verified ? '<span class="chip ok">السعر مؤكَّد</span>' : '<span class="chip warn">السعر غير مؤكَّد</span>') +
+          (c.by ? '<span class="chip ok">✓ دقّقه ' + esc(c.by) + (c.by_when ? ' · ' + esc(c.by_when) : '') + '</span>' : '') + '</div>' +
+        namesHtml(c) +
         (c.cat ? '<div class="cat">' + esc(c.cat) + '</div>' : '') +
         '<div class="price"><label>سعر البيع (دينار)</label>' +
           '<input type="text" inputmode="numeric" data-sell value="' + fmt(c.sell) + '" autocomplete="off">' +
-          '<div class="pinfo"></div><div class="pwarn" hidden></div></div>' +
+          '<div class="pwarn" hidden></div>' + calcHtml(c) + '</div>' +
       '</div></div>';
   }
 
   function priceInfo(el, c) {
-    var inp = el.querySelector('[data-sell]'), v = num(inp.value), info = [];
-    if (c.buy > 0) {
-      info.push('الشراء <b>' + fmt(c.buy) + '</b>');
-      if (v > 0) { var m = Math.round((v - c.buy) / c.buy * 100); info.push('الربح <b style="color:' + (m < 10 ? '#dc2626' : '#15803d') + '">' + m + '٪</b>'); }
+    var inp = el.querySelector('[data-sell]'), v = num(inp.value), live = [];
+    var buy = (c.calc && c.calc.buy) || c.buy;
+    if (buy > 0 && v > 0) {
+      var m = Math.round((v - buy) / buy * 100);
+      live.push('<span>ربحك بهذا السعر</span><b style="color:' + (m < 10 ? '#dc2626' : '#15803d') + '">' + fmt(v - buy) + ' (' + m + '٪)</b>');
     }
-    if (c.comp > 0) info.push('المنافس <b>' + fmt(c.comp) + '</b>');
-    if (c.usd > 0) info.push('علي بابا <b>' + c.usd + '$</b>');
-    el.querySelector('.pinfo').innerHTML = info.join(' · ');
+    if (c.comp > 0 && v > 0) {
+      var d = Math.round((v - c.comp) / c.comp * 100);
+      live.push('<span>مقابل المنافس</span><b dir="ltr" style="color:' + (d > 10 ? '#dc2626' : (d < -10 ? '#0B4EA2' : '#15803d')) + '">' + (d > 0 ? '+' : '') + d + '٪</b>');
+    }
+    var lv = el.querySelector('[data-live]');
+    lv.innerHTML = live.map(function (x) { return '<div>' + x + '</div>'; }).join('');
+    lv.hidden = !live.length;
     var changed = v !== null && Math.abs(v - c.sell) > 0.5;
     inp.classList.toggle('chg', changed);
     var w = el.querySelector('.pwarn');
@@ -222,12 +270,19 @@
       priceInfo(el, c);
     });
     inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') { inp.blur(); decide(1); } });
+    el.querySelectorAll('.nopt input').forEach(function (r) {
+      r.addEventListener('change', function () {
+        el.querySelectorAll('.nopt').forEach(function (l) { l.classList.toggle('on', l.querySelector('input').checked); });
+      });
+    });
     el.querySelector('[data-editname]').addEventListener('click', function () {
-      var box = el.querySelector('.nm'), h = box.querySelector('h2');
-      if (!h) return;
+      if (el.querySelector('textarea.custom')) return;
       var ta = document.createElement('textarea');
-      ta.value = c.name; ta.setAttribute('dir', 'auto');
-      h.replaceWith(ta); ta.focus();
+      ta.className = 'custom'; ta.value = c.name; ta.setAttribute('dir', 'auto');
+      ta.style.cssText = 'width:100%;font:inherit;font-size:16px;font-weight:700;border:2px solid #0B4EA2;border-radius:10px;padding:7px 9px;resize:none;min-height:70px;unicode-bidi:plaintext;margin-top:8px';
+      var box = el.querySelector('.names') || el.querySelector('.nm');
+      if (el.querySelector('.nm h2')) el.querySelector('.nm h2').replaceWith(ta); else box.appendChild(ta);
+      ta.focus();
     });
     el.querySelector('[data-photo]').addEventListener('click', function () {
       var f = document.getElementById('photoIn');
@@ -237,7 +292,7 @@
     var sx = 0, sy = 0, dx = 0, dragging = false, W = stage.clientWidth;
     var TH = Math.min(W * 0.28, 140);
     el.addEventListener('pointerdown', function (e) {
-      if (e.target.closest('input, textarea, button, a')) return;
+      if (e.target.closest('input, textarea, button, a, label')) return;
       dragging = true; sx = e.clientX; sy = e.clientY; dx = 0; W = stage.clientWidth; TH = Math.min(W * 0.28, 140);
       el.classList.remove('anim'); try { el.setPointerCapture(e.pointerId); } catch (err) {}
     });
@@ -278,8 +333,9 @@
       var v = num(el.querySelector('[data-sell]').value);
       if (!v || v <= 0) { snapBack(el, 'اكتب سعر البيع قبل التأكيد'); return; }
       payload.sell = v;
-      var ta = el.querySelector('.nm textarea');
-      if (ta && ta.value.trim() && ta.value.trim() !== c.name) payload.name = ta.value.trim();
+      var ta = el.querySelector('textarea.custom'), pick = el.querySelector('.nopt input:checked');
+      if (ta && ta.value.trim()) { if (ta.value.trim() !== c.name) payload.name = ta.value.trim(); }
+      else if (pick && pick.value === 'old') payload.name = c.legacy.trim();
     }
     buzz();
     el.classList.remove('anim'); el.classList.add('fly');
@@ -391,9 +447,6 @@
   }
   document.getElementById('btnSet').onclick = openSettings;
 
-  document.getElementById('bYes').onclick = function () { decide(1); };
-  document.getElementById('bNo').onclick = function () { decide(-1); };
-  document.getElementById('bSkip').onclick = function () { decide(0); };
   document.getElementById('bUndo').onclick = undo;
   document.addEventListener('keydown', function (e) {
     if (e.target.closest && e.target.closest('input, textarea')) return;
@@ -403,13 +456,13 @@
   });
 
   // إرشاد أول مرة
-  var GUIDE = 'chk-guide-v1';
+  var GUIDE = 'chk-guide-v2';
   var seen = false; try { seen = localStorage.getItem(GUIDE); } catch (e) {}
   if (!seen) {
     document.body.insertAdjacentHTML('beforeend', '<div class="ov guide" id="gd"><div class="sheet"><h3>تدقيق المنتجات بالتقليب</h3>' +
-      '<p style="color:#5f6b7d;line-height:1.8;margin:0">ابحث عن المنتج في حافظته، صحّح سعره أو اسمه أو التقط صورته، ثم قرّر:</p>' +
+      '<p style="color:#5f6b7d;line-height:1.8;margin:0">ابحث عن المنتج في حافظته، صحّح سعره أو اختر اسمه أو ارفع صورته، ثم قرّر:</p>' +
       '<div class="row"><div style="background:#fdeceb;color:#dc2626">← اسحب يساراً<br>إخفاء ✕</div><div style="background:#e5f6ea;color:#15803d">اسحب يميناً →<br>موجود ويظهر ✓</div></div>' +
-      '<p style="color:#5f6b7d;font-size:13.5px;margin:0 0 4px">⏭ لاحقاً: تؤجّل البطاقة · ↶ تتراجع عن آخر قرار</p>' +
+      '<p style="color:#5f6b7d;font-size:13.5px;margin:0 0 4px">↶ تراجع: يعيد آخر بطاقة كما كانت</p>' +
       '<button class="btn" id="gdOk">ابدأ</button></div></div>');
     document.getElementById('gdOk').onclick = function () { document.getElementById('gd').remove(); try { localStorage.setItem(GUIDE, '1'); } catch (e) {} };
   }

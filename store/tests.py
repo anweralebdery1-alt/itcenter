@@ -1316,3 +1316,54 @@ class StockCheckTests(TestCase):
         self.assertEqual(stock_check.progress()['done'], 1)
         self.client.post(reverse('admin:store_stockchecklink_new_round'))
         self.assertEqual(stock_check.progress()['done'], 0)
+
+
+@override_settings(STATICFILES_STORAGE='django.contrib.staticfiles.storage.StaticFilesStorage')
+class VerifiedByTests(TestCase):
+    """«دقّقه»: يُسجَّل اسم من أكّد المنتج (من البطاقات أو لوحة المنتجات) ويُعاد عند التراجع."""
+
+    def setUp(self):
+        from django.contrib.auth.models import User
+
+        from .models import SiteSettings, StockCheckLink
+        s = SiteSettings.load()
+        s.usd_rate = 1750
+        s.save()
+        self.link = StockCheckLink.objects.create(name='مهند')
+        self.p = Product.objects.create(name='Sensor | حساس', legacy_name='حساس قديم', sku='5',
+                                        buy_price=4000, sell_price=6000, quantity=2, price_usd=2.0)
+        self.boss = User.objects.create_superuser('07815453320', 'v@x.com', 'pw-12345678')
+
+    def test_card_confirm_records_the_person_and_undo_clears_it(self):
+        r = self.client.post(f'/check/{self.link.token}/act/', content_type='application/json', HTTP_HOST='localhost',
+                             data=json.dumps({'id': self.p.pk, 'action': 'ok', 'sell': 6000, 'name': 'حساس قديم'})).json()
+        self.p.refresh_from_db()
+        self.assertEqual(self.p.verified_by, 'مهند')
+        self.assertIsNotNone(self.p.verified_at)
+        self.assertEqual(self.p.name, 'حساس قديم')          # اختار الاسم السابق
+        self.client.post(f'/check/{self.link.token}/undo/', content_type='application/json', HTTP_HOST='localhost',
+                         data=json.dumps({'cid': r['cid']}))
+        self.p.refresh_from_db()
+        self.assertEqual(self.p.verified_by, '')
+        self.assertEqual(self.p.name, 'Sensor | حساس')
+
+    def test_card_shows_price_breakdown(self):
+        from . import stock_check
+        card = stock_check._card(self.p)
+        k = card['calc']
+        self.assertEqual(k['base'], 3500)                    # 2$ × 1750
+        self.assertEqual(k['ship_pct'], 45)                  # شريحة 1–3$
+        self.assertEqual(k['buy'], self.p.compute_prices()[0])
+        self.assertEqual(k['plan_sell'], self.p.compute_prices()[1])
+        self.assertIn('google.com/search', card['google'])
+
+    def test_workspace_show_uses_the_shop_name(self):
+        from .models import MobilePosProfile
+        MobilePosProfile.objects.create(user=self.boss, pos_username='انور', receipt_prefix='AP')
+        self.client.force_login(self.boss)
+        self.client.post(reverse('admin:store_productreview_ws_save', args=[self.p.pk]),
+                         data=json.dumps({'reviewed': True}), content_type='application/json')
+        self.p.refresh_from_db()
+        self.assertEqual(self.p.verified_by, 'انور')
+        r = self.client.get(reverse('admin:store_productreview_changelist'), {'by': 'انور'})
+        self.assertEqual([row['id'] for row in r.context['rows']], [self.p.pk])

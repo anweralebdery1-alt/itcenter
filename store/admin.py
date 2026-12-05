@@ -838,7 +838,7 @@ class ProductAdmin(admin.ModelAdmin):
                            'القائمة تلوّن الفرق بينه وبين سعر بيعك.',
         }),
         ('المراجعة والملء التلقائي', {
-            'fields': ('legacy_name', 'auto_filled', 'needs_review', 'review_note'),
+            'fields': ('legacy_name', 'auto_filled', 'needs_review', 'review_note', ('verified_by', 'verified_at')),
             'description': 'المنتجات المملوءة تلقائياً مُعلَّمة هنا. من قائمة المنتجات صفِّ بـ«مملوء تلقائياً» '
                            'أو «يحتاج انتباهاً» لمراجعة الدفعة، وبعد التأكد أزِل العلامتين.',
         }),
@@ -984,11 +984,29 @@ def _ws_row(p, s, cat_paths=None):
         'floor': _ws_num(p.sell_floor), 'ship_override': _ws_num(p.shipping_pct),
         'locked': bool(p.price_locked), 'reviewed': bool(p.reviewed), 'needs_review': bool(p.needs_review),
         'featured': bool(p.is_featured), 'verified': bool((usd or 0) > 0 or p.price_locked),
+        'by': p.verified_by or '',
         'img': img, 'cat': (cat_paths or {}).get(p.category_id, ''), 'eng': eng,
         'alibaba': p.alibaba_url or '', 'aliexpress': p.aliexpress_url or '', 'competitor_url': p.competitor_url or '',
         'tier': tier, 'cmp_pct': cmp_pct, 'cmp_tone': cmp_tone, 'margin': margin,
         'change_url': reverse('admin:store_product_change', args=[p.pk]),
     }
+
+
+def _actor_name(user):
+    """اسم المستخدم كما يُعرف في المحل (اسم البيع بالهاتف: انور/مهند) وإلا اسمه أو حسابه."""
+    try:
+        prof = user.mobile_pos
+        if prof and prof.pos_username:
+            return prof.pos_username[:60]
+    except Exception:
+        pass
+    return (user.first_name or user.get_username() or '')[:60]
+
+
+def _mark_verified(obj, user):
+    from django.utils import timezone as _tz
+    obj.verified_by = _actor_name(user)
+    obj.verified_at = _tz.now()
 
 
 _WS_EDITABLE = ('name', 'price_usd', 'buy_price', 'sell_price', 'competitor_price', 'reviewed', 'price_locked')
@@ -1038,6 +1056,7 @@ class ProductReviewAdmin(admin.ModelAdmin):
             f = 'all'
         q = (request.GET.get('q') or '').strip()
         cat = request.GET.get('cat') or ''
+        by = request.GET.get('by') or ''
         sort = request.GET.get('sort') or 'sku'
         sorts = {k: order for k, _, order in _WS_SORTS}
         if sort not in sorts:
@@ -1050,6 +1069,14 @@ class ProductReviewAdmin(admin.ModelAdmin):
             c = Category.objects.filter(pk=int(cat)).first()
             if c:
                 scope = scope.filter(category_id__in=c.descendant_ids())
+        verifiers = sorted(v for v in Product.objects.filter(deleted_at__isnull=True)
+                           .exclude(verified_by='').values_list('verified_by', flat=True).distinct())
+        if by == 'none':
+            scope = scope.filter(verified_by='')
+        elif by in verifiers:
+            scope = scope.filter(verified_by=by)
+        else:
+            by = ''
         counts = scope.aggregate(**{k: Count('id', filter=fq) for k, _, fq, _ in filters})
 
         qs = (scope.filter(fmap[f][1]).annotate(sku_pad=LPad('sku', 12, Value('0')))
@@ -1062,7 +1089,7 @@ class ProductReviewAdmin(admin.ModelAdmin):
         rows = [_ws_row(p, s, cat_paths) for p in page.object_list]
 
         def url_with(**kw):
-            params = {'f': f, 'q': q, 'cat': cat, 'sort': sort}
+            params = {'f': f, 'q': q, 'cat': cat, 'by': by, 'sort': sort}
             params.update(kw)
             from urllib.parse import urlencode
             return '?' + urlencode({k: v for k, v in params.items() if v and not (k == 'f' and v == 'all')
@@ -1080,7 +1107,7 @@ class ProductReviewAdmin(admin.ModelAdmin):
             'title': 'المنتجات والأسعار',
             'opts': self.model._meta,
             'rows': rows, 'tabs': tabs, 'page': page, 'pages': pages,
-            'f': f, 'f_label': fmap[f][0], 'q': q, 'cat': cat, 'sort': sort,
+            'f': f, 'f_label': fmap[f][0], 'q': q, 'cat': cat, 'sort': sort, 'by': by, 'verifiers': verifiers,
             'sorts': [(k, label) for k, label, _ in _WS_SORTS], 'cats': cats,
             'total_scope': counts.get('all', 0),
             'prev_url': url_with(page=page.previous_page_number()) if page.has_previous() else '',
@@ -1135,6 +1162,9 @@ class ProductReviewAdmin(admin.ModelAdmin):
         obj = form.save(commit=False)
         if obj.reviewed:
             obj.needs_review = False
+        if (('reviewed' in form.changed_data and obj.reviewed)
+                or ('price_locked' in form.changed_data and obj.price_locked)):
+            _mark_verified(obj, request.user)
         _reconcile_price_fields(obj, form)
         obj.save()
         if form.changed_data:
@@ -1157,7 +1187,9 @@ class ProductReviewAdmin(admin.ModelAdmin):
         action = data.get('action')
         qs = Product.objects.filter(pk__in=ids, deleted_at__isnull=True)
         if action == 'show':
-            n = qs.update(reviewed=True, needs_review=False)
+            from django.utils import timezone as _tz
+            n = qs.update(reviewed=True, needs_review=False, verified_by=_actor_name(request.user),
+                          verified_at=_tz.now())
             msg = 'إظهار في الموقع'
         elif action == 'hide':
             n = qs.update(reviewed=False)
@@ -1262,7 +1294,9 @@ class ProductReviewAdmin(admin.ModelAdmin):
                     level='warning')
         except Exception:
             logger.exception('save_confirm_show: formset save failed')
-        updated = queryset.update(reviewed=True, needs_review=False)
+        from django.utils import timezone as _tz
+        updated = queryset.update(reviewed=True, needs_review=False, verified_by=_actor_name(request.user),
+                                  verified_at=_tz.now())
         self.message_user(
             request,
             f'حُفظت تعديلات {saved} صفّاً، واعتُمد {updated} منتجاً وأصبح ظاهراً للزبائن في الموقع.')

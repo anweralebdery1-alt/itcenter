@@ -93,7 +93,30 @@ def _cat_paths():
     return {cid: path(cid) for cid in rows}
 
 
-def _card(p, cats=None):
+def _breakdown(p, s):
+    """تفصيل سعر الشراء والبيع: الدولار × الصرف + الشحن = الشراء، + الربح = سعر الخطة."""
+    usd = p.price_usd or 0
+    if usd <= 0:
+        return None
+    rate = s.usd_rate or 0
+    ship = p.effective_shipping_pct(s)
+    profit = p.effective_profit_pct(s)
+    base = usd * rate
+    ship_amt = base * ship / 100.0
+    buy = base + ship_amt
+    plan_sell = s.round_sell(max(buy * (1 + profit / 100.0), p.sell_floor or 0))
+    return {
+        'usd': round(usd, 4), 'rate': rate, 'base': round(base), 'ship_pct': ship,
+        'own_ship': p.shipping_pct is not None, 'ship_amt': round(ship_amt),
+        'buy': Product._round50(buy), 'profit_pct': profit,
+        'profit_amt': round(buy * profit / 100.0), 'plan_sell': plan_sell,
+        'floor': p.sell_floor or 0,
+    }
+
+
+def _card(p, cats=None, s=None):
+    from urllib.parse import quote
+    s = s or SiteSettings.load()
     img = ''
     try:
         if p.image:
@@ -101,12 +124,19 @@ def _card(p, cats=None):
     except Exception:
         img = ''
     usd = p.price_usd or 0
+    eng = (p.name or '').split('|')[0].strip() or p.name or ''
+    when = ''
+    if p.verified_at:
+        when = timezone.localtime(p.verified_at).strftime('%Y-%m-%d')
     return {
         'id': p.pk, 'name': p.name or '', 'legacy': p.legacy_name or '', 'sku': p.sku or '',
         'qty': p.quantity, 'sell': p.sell_price or 0, 'buy': p.buy_price or 0, 'usd': usd,
         'comp': p.competitor_price or 0, 'locked': bool(p.price_locked),
         'verified': bool(usd > 0 or p.price_locked), 'reviewed': bool(p.reviewed),
         'img': img, 'cat': (cats or {}).get(p.category_id, ''),
+        'by': p.verified_by or '', 'by_when': when,
+        'calc': _breakdown(p, s),
+        'google': 'https://www.google.com/search?tbm=isch&q=' + quote(eng),
     }
 
 
@@ -144,7 +174,8 @@ def _batch(link, mode, start, exclude):
     left = qs.count()
     _claim(link, items)
     cats = _cat_paths()
-    return [_card(p, cats) for p in items], left
+    s = SiteSettings.load()
+    return [_card(p, cats, s) for p in items], left
 
 
 def _params(request):
@@ -215,7 +246,8 @@ def check_act(request, token):
             return JsonResponse({'ok': False, 'error': 'المنتج غير موجود'}, status=404)
         chk = StockCheck(link=link, product=p, action=action, old_reviewed=p.reviewed,
                          old_needs_review=p.needs_review, old_locked=p.price_locked,
-                         old_sell=p.sell_price, new_sell=p.sell_price)
+                         old_sell=p.sell_price, new_sell=p.sell_price,
+                         old_verified_by=p.verified_by or '', old_verified_at=p.verified_at)
         if action == 'ok':
             sell = _num(data.get('sell'))
             if sell is None:
@@ -235,6 +267,8 @@ def check_act(request, token):
                 p.name = name
             p.reviewed = True
             p.needs_review = False
+            p.verified_by = link.name[:60]
+            p.verified_at = timezone.now()
         else:
             p.reviewed = False
         p.save()
@@ -266,6 +300,9 @@ def check_undo(request, token):
             p.sell_price = chk.old_sell
         if chk.old_name:
             p.name = chk.old_name
+        if chk.action == 'ok':
+            p.verified_by = chk.old_verified_by
+            p.verified_at = chk.old_verified_at
         p.save()
         chk.undone = True
         chk.save(update_fields=['undone'])

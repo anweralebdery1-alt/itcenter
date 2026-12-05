@@ -106,6 +106,7 @@
           '<span class="pn-badge ' + qtyTone + '">الكمية ' + r.qty + '</span>' +
           (r.featured ? '<span class="pn-badge acc">★ مميّز</span>' : '') +
           (r.needs_review ? '<span class="pn-badge bad">يحتاج انتباهاً</span>' : '') +
+          (r.by ? '<span class="pn-badge ok" title="من دقّق المنتج وأكّده">✓ دقّقه ' + esc(r.by) + '</span>' : '<span class="pn-badge">لم يُدقَّق</span>') +
           (r.cat ? '<span class="cat" title="' + esc(r.cat) + '">' + esc(r.cat) + '</span>' : '') +
         '</div>' +
         (r.legacy && r.legacy !== r.name ? '<div class="ws-legacy" title="' + esc(r.legacy) + '">الاسم القديم: ' + esc(r.legacy) + '</div>' : '') +
