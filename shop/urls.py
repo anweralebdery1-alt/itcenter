@@ -4,7 +4,7 @@ from django.contrib import admin
 from django.contrib.sitemaps.views import sitemap
 from django.urls import include, path
 
-from store import chat, mobile_pos, views
+from store import chat, mobile_pos, stock_check, views
 from store.sitemaps import SITEMAPS
 
 
@@ -46,6 +46,12 @@ urlpatterns = [
     path('order/<int:order_id>/cancel/', views.order_cancel, name='order_cancel'),
     path('order/<int:order_id>/reorder/', views.order_reorder, name='order_reorder'),
     path('invoice/<uuid:order_uuid>/', views.order_invoice_public, name='order_invoice_public'),
+    # تدقيق المنتجات بتقليب البطاقات (رابط سرّي لكل شخص)
+    path('check/<str:token>/', stock_check.check_page, name='stock_check'),
+    path('check/<str:token>/more/', stock_check.check_more, name='stock_check_more'),
+    path('check/<str:token>/act/', stock_check.check_act, name='stock_check_act'),
+    path('check/<str:token>/undo/', stock_check.check_undo, name='stock_check_undo'),
+    path('check/<str:token>/photo/', stock_check.check_photo, name='stock_check_photo'),
     path('chat/state/', chat.chat_state, name='chat_state'),
     path('chat/send/', chat.chat_send, name='chat_send'),
     # البيع من الهاتف (أنور ومهند) — يكتب أحداث البرنامج نفسها

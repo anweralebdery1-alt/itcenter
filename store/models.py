@@ -194,6 +194,9 @@ class SiteSettings(ImageCompressMixin, models.Model):
     delivery_fee = models.FloatField(
         default=6000, verbose_name='أجور التوصيل (د.ع)',
         help_text='تُضاف لكل طلب من الموقع — نفس المبلغ لكل المحافظات. ضع 0 لإلغائها.')
+    # بداية جولة «تدقيق المنتجات بالتقليب» الحالية: ما قُلّب قبلها يعود للتدقيق
+    check_round_at = models.DateTimeField(null=True, blank=True, editable=False,
+                                          verbose_name='بداية جولة التدقيق')
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
@@ -1247,3 +1250,64 @@ class ChatMessage(models.Model):
 
     def __str__(self):
         return self.text[:60]
+
+
+class StockCheckLink(models.Model):
+    """رابط تقليب سرّي لشخص (أنور، مهند…): يفتح بطاقات المنتجات على الهاتف بلا تسجيل دخول.
+    كل شخص رابطه الخاص حتى تتوزع البطاقات بينهم ويُعرف من دقّق ماذا."""
+    name = models.CharField(max_length=60, verbose_name='الاسم')
+    token = models.CharField(max_length=40, unique=True, editable=False)
+    is_active = models.BooleanField(default=True, verbose_name='فعّال')
+    created_at = models.DateTimeField(auto_now_add=True)
+    last_used_at = models.DateTimeField(null=True, blank=True, editable=False, verbose_name='آخر استعمال')
+
+    class Meta:
+        ordering = ('created_at',)
+        verbose_name = 'رابط تدقيق'
+        verbose_name_plural = 'تدقيق المنتجات بالتقليب'
+
+    def __str__(self):
+        return self.name
+
+    def save(self, *args, **kwargs):
+        if not self.token:
+            self.token = self.new_token()
+        super().save(*args, **kwargs)
+
+    @staticmethod
+    def new_token():
+        import secrets
+        return secrets.token_urlsafe(12)
+
+
+class StockCheck(models.Model):
+    """كل تقليبة بطاقة، مع القيم السابقة للتراجع وللإحصاء."""
+    ACTIONS = [('ok', 'مؤكَّد وظاهر'), ('hide', 'مخفي')]
+    link = models.ForeignKey(StockCheckLink, null=True, blank=True, on_delete=models.SET_NULL, related_name='checks')
+    product = models.ForeignKey(Product, on_delete=models.CASCADE, related_name='stock_checks')
+    action = models.CharField(max_length=10, choices=ACTIONS)
+    old_reviewed = models.BooleanField(default=False)
+    old_needs_review = models.BooleanField(default=False)
+    old_locked = models.BooleanField(default=False)
+    old_sell = models.FloatField(null=True, blank=True)
+    new_sell = models.FloatField(null=True, blank=True)
+    old_name = models.CharField(max_length=300, blank=True)
+    new_name = models.CharField(max_length=300, blank=True)
+    undone = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        ordering = ('-created_at',)
+        verbose_name = 'تدقيق منتج'
+        verbose_name_plural = 'سجل تدقيق المنتجات'
+
+    @property
+    def price_changed(self):
+        return self.old_sell is not None and self.new_sell is not None and abs(self.old_sell - self.new_sell) > 0.5
+
+
+class StockCheckClaim(models.Model):
+    """بطاقة محجوزة مؤقتاً لشخص حتى لا تظهر نفسها لشريكه في نفس الوقت."""
+    product = models.OneToOneField(Product, on_delete=models.CASCADE, related_name='check_claim')
+    link = models.ForeignKey(StockCheckLink, on_delete=models.CASCADE)
+    until = models.DateTimeField()

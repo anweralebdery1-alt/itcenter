@@ -1196,3 +1196,123 @@ class AdminPanelTests(TestCase):
         self.assertEqual(r['X-Robots-Tag'], 'noindex, nofollow')
         import uuid as U
         self.assertEqual(self.client.get(f'/invoice/{U.uuid4()}/', HTTP_HOST='localhost').status_code, 404)
+
+
+@override_settings(STATICFILES_STORAGE='django.contrib.staticfiles.storage.StaticFilesStorage')
+class StockCheckTests(TestCase):
+    """تدقيق المنتجات بالتقليب: يمين يُظهر ويؤكّد السعر، يسار يُخفي، الحجز بين شخصين، التراجع."""
+
+    def setUp(self):
+        from .models import StockCheckLink
+        self.a = StockCheckLink.objects.create(name='انور')
+        self.b = StockCheckLink.objects.create(name='مهند')
+        self.p1 = Product.objects.create(name='حساس 1', sku='1', buy_price=1000, sell_price=2000, quantity=3,
+                                         reviewed=False, needs_review=True)
+        self.p2 = Product.objects.create(name='حساس 2', sku='2', buy_price=1000, sell_price=2500, quantity=3,
+                                         price_usd=1.0)
+        self.p3 = Product.objects.create(name='حساس 3', sku='3', sell_price=3000, quantity=0)
+
+    def _act(self, link, **data):
+        return self.client.post(f'/check/{link.token}/act/', data=json.dumps(data),
+                                content_type='application/json', HTTP_HOST='localhost')
+
+    def test_page_needs_a_valid_token(self):
+        self.assertEqual(self.client.get('/check/wrong/', HTTP_HOST='localhost').status_code, 404)
+        r = self.client.get(f'/check/{self.a.token}/', HTTP_HOST='localhost')
+        self.assertEqual([c['name'] for c in r.context['cards']], ['حساس 1', 'حساس 2', 'حساس 3'])
+        self.assertContains(r, 'تدقيق المنتجات')
+        self.assertEqual(r['X-Robots-Tag'], 'noindex, nofollow')
+        self.a.is_active = False
+        self.a.save()
+        self.assertEqual(self.client.get(f'/check/{self.a.token}/', HTTP_HOST='localhost').status_code, 404)
+
+    def test_confirm_shows_and_locks_an_unverified_price(self):
+        r = self._act(self.a, id=self.p1.pk, action='ok', sell='2,000').json()
+        self.assertTrue(r['ok'])
+        self.p1.refresh_from_db()
+        self.assertTrue(self.p1.reviewed)
+        self.assertFalse(self.p1.needs_review)
+        self.assertTrue(self.p1.price_locked)        # أُكِّد كما هو → صار مؤكَّداً
+        self.assertEqual(self.p1.sell_price, 2000)
+
+    def test_confirm_keeps_auto_price_unlocked_unless_changed(self):
+        self._act(self.a, id=self.p2.pk, action='ok', sell=2500)
+        self.p2.refresh_from_db()
+        self.assertFalse(self.p2.price_locked)       # له سعر دولاري → يبقى على التسعير التلقائي
+        self._act(self.b, id=self.p3.pk, action='ok', sell='٣٥٠٠', name='حساس ثلاثة')
+        self.p3.refresh_from_db()
+        self.assertEqual(self.p3.sell_price, 3500)
+        self.assertTrue(self.p3.price_locked)
+        self.assertEqual(self.p3.name, 'حساس ثلاثة')
+
+    def test_zero_price_cannot_be_confirmed_and_hide_hides(self):
+        self.assertFalse(self._act(self.a, id=self.p1.pk, action='ok', sell='0').json()['ok'])
+        self._act(self.a, id=self.p2.pk, action='hide')
+        self.p2.refresh_from_db()
+        self.assertFalse(self.p2.reviewed)
+
+    def test_cards_are_split_between_people_and_done_ones_leave(self):
+        from . import stock_check
+        cards_a, _ = stock_check._batch(self.a, 'all', '', [])
+        self.assertEqual({c['id'] for c in cards_a}, {self.p1.pk, self.p2.pk, self.p3.pk})
+        cards_b, _ = stock_check._batch(self.b, 'all', '', [])
+        self.assertEqual(cards_b, [])                # كلها محجوزة لأنور الآن
+        self._act(self.a, id=self.p1.pk, action='skip')
+        cards_b, _ = stock_check._batch(self.b, 'all', '', [])
+        self.assertEqual([c['id'] for c in cards_b], [self.p1.pk])
+        self._act(self.b, id=self.p1.pk, action='ok', sell=2000)
+        self.assertNotIn(self.p1.pk, [p.pk for p in stock_check._pending(self.a)])
+        self.assertEqual(stock_check.progress()['done'], 1)
+
+    def test_undo_restores_the_product(self):
+        cid = self._act(self.a, id=self.p1.pk, action='ok', sell=2750).json()['cid']
+        r = self.client.post(f'/check/{self.a.token}/undo/', data=json.dumps({'cid': cid}),
+                             content_type='application/json', HTTP_HOST='localhost').json()
+        self.assertTrue(r['ok'])
+        self.p1.refresh_from_db()
+        self.assertFalse(self.p1.reviewed)
+        self.assertTrue(self.p1.needs_review)
+        self.assertFalse(self.p1.price_locked)
+        self.assertEqual(self.p1.sell_price, 2000)
+        # شخص آخر لا يتراجع عن تقليبة غيره
+        cid = self._act(self.a, id=self.p1.pk, action='hide').json()['cid']
+        r = self.client.post(f'/check/{self.b.token}/undo/', data=json.dumps({'cid': cid}),
+                             content_type='application/json', HTTP_HOST='localhost')
+        self.assertEqual(r.status_code, 404)
+
+    def test_photo_from_phone(self):
+        import io
+        import shutil
+        import tempfile
+
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from PIL import Image
+        media_root = tempfile.mkdtemp()
+        try:
+            with override_settings(MEDIA_ROOT=media_root):
+                buf = io.BytesIO()
+                Image.new('RGB', (300, 200), (200, 30, 30)).save(buf, 'JPEG')
+                f = SimpleUploadedFile('p.jpg', buf.getvalue(), content_type='image/jpeg')
+                r = self.client.post(f'/check/{self.a.token}/photo/', {'id': self.p1.pk, 'photo': f},
+                                     HTTP_HOST='localhost').json()
+                self.assertTrue(r['ok'])
+                self.p1.refresh_from_db()
+                self.assertTrue(self.p1.image)
+        finally:
+            shutil.rmtree(media_root, ignore_errors=True)
+
+    def test_admin_board_add_person_and_new_round(self):
+        from django.contrib.auth.models import User
+        from . import stock_check
+        self.client.force_login(User.objects.create_superuser('ck', 'c@x.com', 'pw-12345678'))
+        self._act(self.a, id=self.p1.pk, action='ok', sell=2900)
+        r = self.client.get(reverse('admin:store_stockchecklink_changelist'))
+        self.assertContains(r, 'تدقيق المنتجات بالتقليب')
+        self.assertContains(r, f'/check/{self.a.token}/')
+        self.assertContains(r, 'أسعار تغيّرت في هذه الجولة')
+        self.client.post(reverse('admin:store_stockchecklink_add_person'), {'name': 'علي'})
+        from .models import StockCheckLink
+        self.assertTrue(StockCheckLink.objects.filter(name='علي').exists())
+        self.assertEqual(stock_check.progress()['done'], 1)
+        self.client.post(reverse('admin:store_stockchecklink_new_round'))
+        self.assertEqual(stock_check.progress()['done'], 0)

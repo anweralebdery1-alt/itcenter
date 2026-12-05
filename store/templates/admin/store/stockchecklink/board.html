@@ -1,0 +1,158 @@
+{% extends "admin/base_site.html" %}
+{% load panel_tags %}
+{% block title %}تدقيق المنتجات بالتقليب | لوحة الإدارة{% endblock %}
+{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">الرئيسية</a> › تدقيق المنتجات بالتقليب</div>{% endblock %}
+{% block content_title %}{% endblock %}
+{% block extrastyle %}{{ block.super }}
+<style>
+  .ck-round { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 14px; align-items: center; padding: 16px 18px; }
+  .ck-big { font-size: 30px; font-weight: 800; font-variant-numeric: tabular-nums; }
+  .ck-big small { font-size: 14px; color: var(--pn-muted); font-weight: 700; }
+  .ck-stats { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+  .ck-people { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 12px; margin-top: 16px; }
+  .ck-p { padding: 14px 16px; display: grid; gap: 10px; }
+  .ck-p.off { opacity: .6; }
+  .ck-p-h { display: flex; align-items: center; gap: 8px; }
+  .ck-p-h b { font-size: 17px; }
+  .ck-url { display: flex; gap: 6px; }
+  .ck-url input { flex: 1; min-width: 0; direction: ltr; font-size: 12.5px !important; background: var(--pn-surface-2) !important; }
+  .ck-p .pn-row .pn-btn { flex: 1 1 auto; }
+  .ck-add { padding: 14px 16px; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .ck-add input { flex: 1 1 200px; }
+  .ck-tbl { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+  .ck-tbl th { background: var(--pn-surface-2); color: var(--pn-muted); font-size: 12px; font-weight: 800; padding: 9px 12px; text-align: start; white-space: nowrap; border-bottom: 1px solid var(--pn-border); }
+  .ck-tbl td { padding: 9px 12px; border-bottom: 1px solid var(--pn-border); vertical-align: middle; }
+  .ck-tbl tr:last-child td { border-bottom: 0; }
+  .ck-tbl .n { white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .ck-scroll { overflow-x: auto; }
+  .ck-how { font-size: 13.5px; color: var(--pn-muted); line-height: 1.9; }
+  @media (max-width: 767px) { .ck-round { grid-template-columns: 1fr; } .ck-people { grid-template-columns: 1fr; } }
+</style>
+{% endblock %}
+
+{% block content %}
+<div id="content-main">
+  <div class="pn-page-head">
+    <div><h1>تدقيق المنتجات بالتقليب</h1>
+      <p>كل شخص رابطه الخاص يفتحه من الهاتف: يسحب البطاقة يميناً إذا المنتج موجود وسعره صحيح فيظهر في الموقع، ويساراً لإخفائه.</p></div>
+  </div>
+
+  <div class="pn-card ck-round">
+    <div>
+      <div class="pn-muted" style="font-size:13px;font-weight:700">الجولة الحالية — بدأت {{ pr.since|date:"Y-m-d H:i" }}</div>
+      <div class="ck-big">{{ pr.done }} <small>من {{ pr.total }} منتج · بقي {{ pr.left }} ({{ pr.pct }}%)</small></div>
+      <div class="pn-progress" style="margin-top:8px"><span style="width:{{ pr.pct }}%;background:var(--pn-success)"></span></div>
+      <div class="ck-stats">
+        <span class="pn-badge ok">أُكِّد وظهر {{ pr.ok }}</span>
+        <span class="pn-badge">أُخفي {{ pr.hidden }}</span>
+        <span class="pn-badge warn">أسعار تغيّرت {{ pr.prices }}</span>
+      </div>
+    </div>
+    <form method="post" action="{% url 'admin:store_stockchecklink_new_round' %}" onsubmit="return confirm('بدء جولة جديدة؟ كل المنتجات ستعود للبطاقات لتُدقَّق من جديد (لا يتغيّر شيء في المنتجات نفسها).')">
+      {% csrf_token %}
+      <button class="pn-btn" type="submit">{% pn_icon 'sync' 16 %} جولة جديدة</button>
+    </form>
+  </div>
+
+  <div class="ck-people">
+    {% for p in links %}
+    <div class="pn-card ck-p{% if not p.obj.is_active %} off{% endif %}">
+      <div class="ck-p-h">
+        <span class="pn-avatar" style="background:var(--pn-primary-soft);color:var(--pn-primary)">{{ p.obj.name|slice:":1" }}</span>
+        <b>{{ p.obj.name }}</b>
+        {% if not p.obj.is_active %}<span class="pn-badge bad">موقوف</span>{% endif %}
+        <span class="pn-spacer"></span>
+        <span class="pn-muted" style="font-size:12.5px">{% if p.obj.last_used_at %}آخر استعمال {{ p.obj.last_used_at|timesince }}{% else %}لم يُستعمل بعد{% endif %}</span>
+      </div>
+      <div class="pn-row" style="gap:6px">
+        <span class="pn-badge pri">دقّق في الجولة {{ p.done }}</span>
+        <span class="pn-badge ok">أظهر {{ p.ok }}</span>
+        <span class="pn-badge">أخفى {{ p.hide }}</span>
+      </div>
+      <div class="ck-url"><input class="pn-input" value="{{ p.url }}" readonly onclick="this.select()">
+        <button type="button" class="pn-btn" data-copy="{{ p.url }}">{% pn_icon 'link' 15 %} نسخ</button></div>
+      <div class="pn-row">
+        <a class="pn-btn pn-btn-wa" href="{{ p.wa }}" target="_blank" rel="noopener">{% pn_icon 'wa' 16 %} إرسال بواتساب</a>
+        <a class="pn-btn pn-btn-primary" href="{{ p.url }}" target="_blank" rel="noopener">{% pn_icon 'cards' 16 %} فتح البطاقات</a>
+      </div>
+      <div class="pn-row">
+        <form method="post" action="{% url 'admin:store_stockchecklink_regen' p.obj.pk %}" onsubmit="return confirm('إنشاء رابط جديد؟ الرابط الحالي سيتوقف عن العمل.')" style="margin:0;flex:1">
+          {% csrf_token %}<button class="pn-btn pn-btn-sm pn-btn-ghost pn-btn-block" type="submit">{% pn_icon 'sync' 14 %} رابط جديد</button></form>
+        <form method="post" action="{% url 'admin:store_stockchecklink_toggle' p.obj.pk %}" style="margin:0;flex:1">
+          {% csrf_token %}<button class="pn-btn pn-btn-sm pn-btn-ghost pn-btn-block" type="submit">{% if p.obj.is_active %}{% pn_icon 'x' 14 %} إيقاف الرابط{% else %}{% pn_icon 'check' 14 %} تفعيل{% endif %}</button></form>
+      </div>
+    </div>
+    {% endfor %}
+    <div class="pn-card">
+      <div class="pn-card-h"><h2>إضافة شخص</h2></div>
+      <form method="post" action="{% url 'admin:store_stockchecklink_add_person' %}" class="ck-add">
+        {% csrf_token %}
+        <input class="pn-input" name="name" placeholder="الاسم، مثلاً: مهند" maxlength="60" required>
+        <button class="pn-btn pn-btn-primary" type="submit">{% pn_icon 'plus' 15 %} إنشاء رابط</button>
+      </form>
+      <div class="pn-card-b ck-how" style="padding-top:0">
+        • البطاقات مرتّبة بأرقام الحافظات، ويمكن من ⚙ اختيار المخفية فقط أو التي سعرها غير مؤكَّد أو بلا صورة، والبدء من حافظة معيّنة.<br>
+        • كل بطاقة تُحجز 20 دقيقة لمن فتحها، فلا يدقّق اثنان المنتج نفسه.<br>
+        • تعديل السعر في البطاقة يحفظه سعراً يدوياً مقفلاً لا تغيّره إعادة التسعير.
+      </div>
+    </div>
+  </div>
+
+  {% if price_rows %}
+  <div class="pn-card" style="margin-top:16px">
+    <div class="pn-card-h"><h2>أسعار تغيّرت في هذه الجولة ({{ price_rows|length }})</h2><span class="pn-muted" style="font-size:12.5px">عدّلها في برنامج الأوفلاين أيضاً</span></div>
+    <div class="ck-scroll">
+      <table class="ck-tbl">
+        <thead><tr><th>الحافظة</th><th>المنتج</th><th>كان</th><th>صار</th><th>من</th><th>متى</th></tr></thead>
+        <tbody>
+          {% for c in price_rows %}
+          <tr>
+            <td>{% if c.product.sku %}<span class="pn-sku">{{ c.product.sku }}</span>{% endif %}</td>
+            <td><a href="{% url 'admin:store_product_change' c.product_id %}">{{ c.product.name|truncatechars:60 }}</a></td>
+            <td class="n pn-muted" style="text-decoration:line-through">{{ c.old_sell|pn_iqd }}</td>
+            <td class="n"><b>{{ c.new_sell|pn_iqd }}</b></td>
+            <td>{{ c.link.name|default:"—" }}</td>
+            <td class="n pn-muted">{{ c.created_at|date:"m/d H:i" }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+  {% endif %}
+
+  <div class="pn-card" style="margin-top:16px">
+    <div class="pn-card-h"><h2>آخر التقليبات</h2></div>
+    {% if recent %}
+    <div class="ck-scroll">
+      <table class="ck-tbl">
+        <thead><tr><th>متى</th><th>من</th><th>الحافظة</th><th>المنتج</th><th>القرار</th><th>السعر</th></tr></thead>
+        <tbody>
+          {% for c in recent %}
+          <tr{% if c.undone %} style="opacity:.5"{% endif %}>
+            <td class="n pn-muted">{{ c.created_at|date:"m/d H:i" }}</td>
+            <td>{{ c.link.name|default:"—" }}</td>
+            <td>{% if c.product.sku %}<span class="pn-sku">{{ c.product.sku }}</span>{% endif %}</td>
+            <td><a href="{% url 'admin:store_product_change' c.product_id %}">{{ c.product.name|truncatechars:55 }}</a>{% if c.new_name %} <span class="pn-badge info">اسم جديد</span>{% endif %}</td>
+            <td>{% if c.undone %}<span class="pn-badge">تراجع</span>{% elif c.action == 'ok' %}<span class="pn-badge ok">ظاهر ✓</span>{% else %}<span class="pn-badge bad">مخفي</span>{% endif %}</td>
+            <td class="n">{% if c.price_changed %}{{ c.old_sell|pn_iqd }} ← <b>{{ c.new_sell|pn_iqd }}</b>{% else %}{{ c.new_sell|pn_iqd }}{% endif %}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <div class="pn-empty">لا تقليبات بعد — أنشئ رابطاً وابدأ.</div>
+    {% endif %}
+  </div>
+</div>
+<script>
+  document.querySelectorAll('[data-copy]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      var u = b.dataset.copy;
+      if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(u).then(function () { pnToast('نُسخ الرابط ✓', 'ok'); });
+      else prompt('انسخ الرابط:', u);
+    });
+  });
+</script>
+{% endblock %}

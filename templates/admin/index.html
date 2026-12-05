@@ -136,6 +136,13 @@
             <div class="pn-progress"><span style="width:{{ dash.pricing.visible_pct }}%;background:var(--pn-primary)"></span></div>
             <div class="db-legend"><a href="{{ dash.pricing.ws }}?f=visible"><i style="background:var(--pn-primary)"></i>ظاهرة {{ dash.pricing.visible }}</a><a href="{{ dash.pricing.ws }}?f=hidden"><i style="background:var(--pn-surface-3)"></i>مخفية {{ dash.pricing.hidden }}</a></div>
           </div>
+          {% if dash.check %}
+          <div>
+            <div class="db-bar-l"><span>تدقيق بالتقليب (الجولة الحالية)</span><span>{{ dash.check.done }} من {{ dash.check.total }} ({{ dash.check.pct }}%)</span></div>
+            <div class="pn-progress"><span style="width:{{ dash.check.pct }}%;background:var(--pn-accent)"></span></div>
+            <div class="db-legend"><a href="{{ dash.check.url }}"><i style="background:var(--pn-accent)"></i>روابط التدقيق والأسعار التي تغيّرت ←</a></div>
+          </div>
+          {% endif %}
         </div>
       </div>
 

@@ -44,6 +44,9 @@ from .models import (
     SaleReservation,
     SiteSection,
     SiteSettings,
+    StockCheck,
+    StockCheckClaim,
+    StockCheckLink,
     TeamMember,
 )
 
@@ -75,7 +78,7 @@ _default_get_app_list = admin.site.get_app_list
 # تصنيف قوائم لوحة التحكم في مجموعات عربية مرتّبة (أسماء كلاسات النماذج)
 _ADMIN_GROUPS = [
     ('المبيعات والزبائن', ['Order', 'ChatThread', 'SaleReservation', 'Customer']),
-    ('المنتجات والمخزون', ['ProductReview', 'Product', 'Category', 'StockMove']),
+    ('المنتجات والمخزون', ['ProductReview', 'StockCheckLink', 'Product', 'Category', 'StockMove']),
     ('تفاعل الزبائن', ['Review', 'PushSubscription', 'PhoneOTP']),
     ('المحتوى التعليمي', ['Course', 'CourseRegistration', 'CourseReview', 'EducationalVideo', 'DownloadableFile']),
     ('مشاريع التخرّج', ['GraduationProject', 'ProjectHelpRequest']),
@@ -227,6 +230,14 @@ def _dashboard_context(request):
     for o in recent:
         o.badge = _ORDER_BADGE.get(o.status, 'mute')
 
+    try:
+        from . import stock_check
+        check = stock_check.progress()
+        check['url'] = reverse('admin:store_stockchecklink_changelist')
+    except Exception:
+        logger.exception('stock check progress failed')
+        check = None
+
     def pct(a, b):
         return round(100.0 * a / b, 1) if b else 0
 
@@ -243,6 +254,7 @@ def _dashboard_context(request):
              'value': _fmt_iqd(inv_sell), 'unit': 'د.ع', 'hint': f'شراء {_fmt_iqd(inv_buy)} · ربح متوقّع {_fmt_iqd(inv_sell - inv_buy)}'},
         ],
         'attention': attention,
+        'check': check,
         'recent_orders': recent,
         'low_stock': low_stock,
         'pricing': {
@@ -1791,3 +1803,87 @@ class SaleReservationAdmin(admin.ModelAdmin):
     list_filter = ('status', 'created_at')
     search_fields = ('full_name', 'phone', 'uuid')
     readonly_fields = ('uuid', 'created_at')
+
+
+# ======================= تدقيق المنتجات بالتقليب =======================
+
+@admin.register(StockCheckLink)
+class StockCheckLinkAdmin(admin.ModelAdmin):
+    """لوحة التدقيق: رابط لكل شخص، تقدّم الجولة، والأسعار التي تغيّرت لنقلها للبرنامج."""
+
+    def get_urls(self):
+        wrap = self.admin_site.admin_view
+        return [
+            path('add-person/', wrap(self.add_person), name='store_stockchecklink_add_person'),
+            path('new-round/', wrap(self.new_round), name='store_stockchecklink_new_round'),
+            path('<int:pk>/regen/', wrap(self.regen), name='store_stockchecklink_regen'),
+            path('<int:pk>/toggle/', wrap(self.toggle), name='store_stockchecklink_toggle'),
+        ] + super().get_urls()
+
+    def changelist_view(self, request, extra_context=None):
+        if not self.has_view_or_change_permission(request):
+            from django.core.exceptions import PermissionDenied
+            raise PermissionDenied
+        from urllib.parse import quote
+
+        from . import stock_check
+        pr = stock_check.progress()
+        since = pr['since']
+        checks = stock_check.round_checks(since)
+        links = []
+        for link in StockCheckLink.objects.all():
+            url = request.build_absolute_uri(reverse('stock_check', args=[link.token]))
+            mine = checks.filter(link=link)
+            text = (f'رابط تدقيق منتجات المحل ({link.name}):\n{url}\n\n'
+                    'افتحه من الهاتف: اسحب البطاقة يميناً إذا المنتج موجود وسعره صحيح (يظهر في الموقع)، '
+                    'ويساراً لإخفائه. تقدر تعدّل السعر والاسم وتلتقط صورة قبل السحب.')
+            links.append({'obj': link, 'url': url, 'done': mine.count(), 'ok': mine.filter(action='ok').count(),
+                          'hide': mine.filter(action='hide').count(), 'wa': 'https://wa.me/?text=' + quote(text)})
+        price_rows = [c for c in checks.select_related('product', 'link').order_by('-created_at') if c.price_changed][:200]
+        recent = list(StockCheck.objects.select_related('product', 'link').order_by('-created_at')[:40])
+        context = dict(self.admin_site.each_context(request))
+        context.update({'title': 'تدقيق المنتجات بالتقليب', 'opts': self.model._meta, 'pr': pr, 'links': links,
+                        'price_rows': price_rows, 'recent': recent})
+        return TemplateResponse(request, 'admin/store/stockchecklink/board.html', context)
+
+    def _back(self):
+        from django.http import HttpResponseRedirect
+        return HttpResponseRedirect(reverse('admin:store_stockchecklink_changelist'))
+
+    def add_person(self, request):
+        from django.contrib import messages
+        name = (request.POST.get('name') or '').strip()[:60]
+        if request.method == 'POST' and name and self.has_add_permission(request):
+            from . import stock_check
+            stock_check.round_start()
+            link = StockCheckLink.objects.create(name=name)
+            self.log_addition(request, link, 'رابط تدقيق جديد')
+            messages.success(request, f'أُنشئ رابط «{name}» — انسخه أو أرسله بواتساب.')
+        return self._back()
+
+    def new_round(self, request):
+        from django.contrib import messages
+        from django.utils import timezone as _tz
+        if request.method == 'POST' and self.has_change_permission(request):
+            SiteSettings.objects.filter(pk=SiteSettings.load().pk).update(check_round_at=_tz.now())
+            StockCheckClaim.objects.all().delete()
+            messages.success(request, 'بدأت جولة تدقيق جديدة — عادت كل المنتجات للبطاقات.')
+        return self._back()
+
+    def regen(self, request, pk):
+        from django.contrib import messages
+        link = StockCheckLink.objects.filter(pk=pk).first()
+        if request.method == 'POST' and link and self.has_change_permission(request, link):
+            link.token = StockCheckLink.new_token()
+            link.save(update_fields=['token'])
+            self.log_change(request, link, 'رابط جديد (القديم أُبطل)')
+            messages.success(request, f'رابط جديد لـ«{link.name}» — الرابط القديم لم يعد يعمل.')
+        return self._back()
+
+    def toggle(self, request, pk):
+        link = StockCheckLink.objects.filter(pk=pk).first()
+        if request.method == 'POST' and link and self.has_change_permission(request, link):
+            link.is_active = not link.is_active
+            link.save(update_fields=['is_active'])
+            self.log_change(request, link, 'تفعيل' if link.is_active else 'إيقاف')
+        return self._back()
