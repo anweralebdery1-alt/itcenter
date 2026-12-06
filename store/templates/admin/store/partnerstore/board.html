@@ -1,0 +1,110 @@
+{% extends "admin/base_site.html" %}
+{% load panel_tags %}
+{% block title %}الربط مع المتاجر الشريكة | لوحة الإدارة{% endblock %}
+{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">الرئيسية</a> › الربط مع المتاجر الشريكة</div>{% endblock %}
+{% block content_title %}{% endblock %}
+{% block extrastyle %}{{ block.super }}
+<style>
+  .pt-sum { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
+  .pt-list { display: grid; gap: 14px; margin-top: 16px; }
+  .pt-card { padding: 16px 18px; display: grid; gap: 12px; }
+  .pt-h { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .pt-h b { font-size: 18px; }
+  .pt-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 10px 16px; }
+  .pt-f label { display: block; font-size: 12px; font-weight: 800; color: var(--pn-muted); margin-bottom: 4px; }
+  .pt-sec { display: flex; gap: 6px; }
+  .pt-sec input { flex: 1; min-width: 0; direction: ltr; font-family: ui-monospace, Consolas, monospace !important; font-size: 12.5px !important; background: var(--pn-surface-2) !important; }
+  .pt-acts { display: flex; flex-wrap: wrap; gap: 8px; }
+  .pt-acts form { margin: 0; }
+  .pt-err { background: var(--pn-danger-soft); color: var(--pn-danger); border-radius: 10px; padding: 9px 12px; font-size: 13px; font-weight: 700; direction: ltr; text-align: left; overflow-wrap: anywhere; }
+  .pt-how { font-size: 13.5px; color: var(--pn-muted); line-height: 1.9; }
+  .pt-how code { direction: ltr; display: inline-block; background: var(--pn-surface-2); padding: 1px 6px; border-radius: 6px; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div id="content-main">
+  <div class="pn-page-head">
+    <div><h1>الربط مع المتاجر الشريكة</h1>
+      <p>المتجر الشريك يعرض منتجاتنا بأسعارنا وصورنا، ونُشعره خلال دقيقة بكل تغيير (سعر، توفر، صورة، إخفاء).</p></div>
+    <div class="pn-row">
+      <a class="pn-btn" href="{{ docs_url }}" target="_blank">{% pn_icon 'external' 16 %} توثيق الربط للمطوّر</a>
+      <form method="post" action="{% url 'admin:store_partnerstore_sync_now' %}" style="margin:0">{% csrf_token %}
+        <button class="pn-btn pn-btn-primary" type="submit">{% pn_icon 'sync' 16 %} مزامنة الآن</button></form>
+      <a class="pn-btn" href="{% url 'admin:store_partnerstore_add' %}">{% pn_icon 'plus' 16 %} متجر شريك</a>
+    </div>
+  </div>
+
+  <div class="pt-sum">
+    <div class="pn-kpi"><div class="l">منتجات منشورة للشركاء</div><div class="v">{{ published }}</div><div class="h">الظاهرة في متجرنا ولها سعر</div></div>
+    <div class="pn-kpi"><div class="l">رقم آخر تغيير</div><div class="v">{{ latest }}</div><div class="h">{% if last_change %}{{ last_change|timesince }} مضت{% else %}—{% endif %}</div></div>
+    <div class="pn-kpi"><div class="l">المتاجر المتصلة</div><div class="v">{{ rows|length }}</div><div class="h">التحديث تلقائي كل دقيقة</div></div>
+  </div>
+
+  <div class="pt-list">
+    {% for r in rows %}{% with p=r.obj %}
+    <div class="pn-card pt-card">
+      <div class="pt-h">
+        <b>{{ p.name }}</b>
+        {% if not p.is_active %}<span class="pn-badge bad">موقوف</span>
+        {% elif not p.webhook_url %}<span class="pn-badge warn">بلا رابط إشعارات — يسحب بنفسه فقط</span>
+        {% elif r.in_sync %}<span class="pn-badge ok">✓ متزامن</span>
+        {% elif p.fail_count %}<span class="pn-badge bad">تعذّر الإشعار ({{ p.fail_count }} محاولة)</span>
+        {% else %}<span class="pn-badge pri">بانتظار الإرسال: {{ r.pending }}</span>{% endif %}
+        {% if p.discount_pct %}<span class="pn-badge">خصم الشريك {{ p.discount_pct }}٪</span>{% endif %}
+        <span class="pn-spacer"></span>
+        <a class="pn-btn pn-btn-sm" href="{% url 'admin:store_partnerstore_change' p.pk %}">{% pn_icon 'edit' 14 %} تعديل</a>
+      </div>
+      <div class="pt-grid">
+        <div class="pt-f"><label>مفتاح الربط (API key) — يضعه الشريك في موقعه</label>
+          <div class="pt-sec"><input class="pn-input" type="password" value="{{ p.api_key }}" readonly data-secret>
+            <button type="button" class="pn-btn pn-btn-sm" data-show>إظهار</button><button type="button" class="pn-btn pn-btn-sm" data-copy="{{ p.api_key }}">نسخ</button></div></div>
+        <div class="pt-f"><label>سر توقيع الإشعارات (Webhook secret)</label>
+          <div class="pt-sec"><input class="pn-input" type="password" value="{{ p.webhook_secret }}" readonly data-secret>
+            <button type="button" class="pn-btn pn-btn-sm" data-show>إظهار</button><button type="button" class="pn-btn pn-btn-sm" data-copy="{{ p.webhook_secret }}">نسخ</button></div></div>
+        <div class="pt-f"><label>رابط استلام الإشعارات في موقعه</label>
+          <div style="direction:ltr;text-align:left;font-size:13.5px;overflow-wrap:anywhere">{{ p.webhook_url|default:"— لم يُحدَّد —" }}</div></div>
+        <div class="pt-f"><label>الحالة</label>
+          <div style="font-size:13.5px;line-height:1.8">
+            استلم حتى التغيير رقم <b>{{ p.last_delivered_version }}</b> من {{ latest }}<br>
+            آخر إشعار ناجح: {% if p.last_delivery_at %}{{ p.last_delivery_at|timesince }} مضت{% else %}—{% endif %} ·
+            آخر سحب منه: {% if p.last_pull_at %}{{ p.last_pull_at|timesince }} مضت{% else %}—{% endif %}
+          </div></div>
+      </div>
+      {% if p.last_error %}<div class="pt-err">{{ p.last_error }}</div>{% endif %}
+      <div class="pt-acts">
+        <form method="post" action="{% url 'admin:store_partnerstore_action' p.pk %}">{% csrf_token %}<input type="hidden" name="act" value="ping">
+          <button class="pn-btn pn-btn-sm" type="submit">{% pn_icon 'bell' 14 %} إشعار تجريبي</button></form>
+        <form method="post" action="{% url 'admin:store_partnerstore_action' p.pk %}" onsubmit="return confirm('إعادة إرسال الكتالوج كاملاً لهذا المتجر؟')">{% csrf_token %}<input type="hidden" name="act" value="resend">
+          <button class="pn-btn pn-btn-sm" type="submit">{% pn_icon 'sync' 14 %} إعادة إرسال الكل</button></form>
+        <form method="post" action="{% url 'admin:store_partnerstore_action' p.pk %}" onsubmit="return confirm('مفتاح جديد يوقف المفتاح الحالي فوراً. متابعة؟')">{% csrf_token %}<input type="hidden" name="act" value="regen_key">
+          <button class="pn-btn pn-btn-sm pn-btn-ghost" type="submit">مفتاح جديد</button></form>
+        <form method="post" action="{% url 'admin:store_partnerstore_action' p.pk %}" onsubmit="return confirm('سر توقيع جديد؟ يجب تحديثه في موقع الشريك.')">{% csrf_token %}<input type="hidden" name="act" value="regen_secret">
+          <button class="pn-btn pn-btn-sm pn-btn-ghost" type="submit">سر جديد</button></form>
+      </div>
+    </div>
+    {% endwith %}{% empty %}
+    <div class="pn-card pn-empty">لا متاجر شريكة بعد — أضف متجراً لتحصل على مفتاح ربط له.</div>
+    {% endfor %}
+  </div>
+
+  <div class="pn-card pn-card-b pt-how" style="margin-top:16px">
+    <b>كيف يعمل:</b><br>
+    • الشريك يسحب الكتالوج من <code>{{ api_base }}products/?since_version=0</code> بمفتاحه، ثم يحفظ آخر رقم تغيير ويطلب ما بعده فقط.<br>
+    • وكل دقيقة نرسل لرابطه ما تغيّر (منتج جديد، سعر، كمية، صورة، إخفاء) موقَّعاً بالسر، ونعيد المحاولة تلقائياً إن تعطّل موقعه.<br>
+    • المنتج الذي نخفيه أو نحذفه يصله بعلامة <code>active: false</code> فيخفيه عنده.
+  </div>
+</div>
+<script>
+  document.querySelectorAll('[data-show]').forEach(function (b) {
+    b.addEventListener('click', function () { var i = b.parentNode.querySelector('[data-secret]'); i.type = i.type === 'password' ? 'text' : 'password'; });
+  });
+  document.querySelectorAll('[data-copy]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      var v = b.dataset.copy;
+      if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(v).then(function () { pnToast('نُسخ ✓', 'ok'); });
+      else prompt('انسخ:', v);
+    });
+  });
+</script>
+{% endblock %}

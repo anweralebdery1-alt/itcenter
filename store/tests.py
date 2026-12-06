@@ -1460,3 +1460,101 @@ class HiddenProductPreviewTests(TestCase):
         self.p.save()
         r = self.client.get(f'/product/{self.p.pk}/', HTTP_HOST='localhost')
         self.assertNotContains(r, 'مخفي عن الزبائن')
+
+
+@override_settings(STATICFILES_STORAGE='django.contrib.staticfiles.storage.StaticFilesStorage')
+class PartnerFeedTests(TestCase):
+    """الربط مع المتاجر الشريكة: إصدارات التغيير، السحب بالمفتاح، والإشعار الموقَّع."""
+
+    def setUp(self):
+        from .models import PartnerStore
+        self.partner = PartnerStore.objects.create(name='شمس العراق', webhook_url='https://partner.test/hook/')
+        self.a = Product.objects.create(name='Uno | أردوينو', sku='1', buy_price=5000, sell_price=8000,
+                                        quantity=4, reviewed=True)
+        self.b = Product.objects.create(name='مخفي', sku='2', sell_price=3000, quantity=1, reviewed=False)
+
+    def _get(self, url, key=None, **params):
+        headers = {'HTTP_AUTHORIZATION': f'Bearer {key or self.partner.api_key}'}
+        return self.client.get(url, params, HTTP_HOST='localhost', **headers)
+
+    def test_versions_follow_changes(self):
+        from . import partner_feed
+        self.assertEqual(partner_feed.refresh_feed(), 1)          # المخفي لا يُنشر
+        self.assertEqual(partner_feed.refresh_feed(), 0)          # لا تغيير
+        v1 = partner_feed.latest_version()
+        Product.objects.filter(pk=self.a.pk).update(sell_price=9000)   # تحديث بلا save() يُلتقط أيضاً
+        self.assertEqual(partner_feed.refresh_feed(), 1)
+        self.assertGreater(partner_feed.latest_version(), v1)
+        Product.objects.filter(pk=self.b.pk).update(reviewed=True)
+        Product.objects.filter(pk=self.a.pk).update(reviewed=False)
+        self.assertEqual(partner_feed.refresh_feed(), 2)
+        from .models import PartnerFeedItem
+        self.assertFalse(PartnerFeedItem.objects.get(product_uuid=str(self.a.uuid)).active)
+
+    def test_pull_api_needs_key_and_hides_buy_price(self):
+        from . import partner_feed
+        partner_feed.refresh_feed()
+        self.assertEqual(self.client.get('/api/partner/v1/products/', HTTP_HOST='localhost').status_code, 401)
+        self.assertEqual(self._get('/api/partner/v1/products/', key='wrong').status_code, 401)
+        data = self._get('/api/partner/v1/products/', since_version=0).json()
+        self.assertEqual(data['count'], 1)
+        p = data['products'][0]
+        self.assertEqual((p['id'], p['price'], p['partner_price'], p['active']), (str(self.a.uuid), 8000, 8000, True))
+        self.assertNotIn('buy_price', p)
+        self.assertEqual(p['url'], f'https://itcenterstore.com/product/{self.a.pk}/')
+        again = self._get('/api/partner/v1/products/', since_version=data['latest_version']).json()
+        self.assertEqual(again['products'], [])
+        self.assertEqual(self._get('/api/partner/v1/status/').json()['products_published'], 1)
+        self.partner.discount_pct = 10
+        self.partner.save()
+        p = self._get(f'/api/partner/v1/products/{self.a.uuid}/').json()['product']
+        self.assertEqual(p['partner_price'], 7250)                # 7200 مقرّباً لأعلى 250
+
+    def test_webhook_is_signed_and_retried(self):
+        from unittest import mock
+
+        from . import partner_feed
+        partner_feed.refresh_feed()
+        sent = {}
+
+        def ok_post(url, data=None, headers=None, timeout=None):
+            sent.update(url=url, body=data, headers=headers)
+            return mock.Mock(status_code=200, text='ok')
+        with mock.patch('requests.post', side_effect=ok_post):
+            n, err = partner_feed.deliver(self.partner)
+        self.assertEqual((n, err), (1, ''))
+        ts = sent['headers']['X-ITC-Timestamp']
+        expected = partner_feed.sign(self.partner.webhook_secret, ts, sent['body'])
+        self.assertEqual(sent['headers']['X-ITC-Signature'], 'sha256=' + expected)
+        body = json.loads(sent['body'])
+        self.assertEqual(body['products'][0]['id'], str(self.a.uuid))
+        self.partner.refresh_from_db()
+        self.assertEqual(self.partner.last_delivered_version, partner_feed.latest_version())
+        # تغيير جديد + موقع الشريك معطّل → يُحفظ الخطأ ولا يتقدّم الإصدار
+        Product.objects.filter(pk=self.a.pk).update(quantity=0)
+        partner_feed.refresh_feed()
+        with mock.patch('requests.post', return_value=mock.Mock(status_code=500, text='down')):
+            n, err = partner_feed.deliver(self.partner)
+        self.assertEqual(n, 0)
+        self.partner.refresh_from_db()
+        self.assertEqual(self.partner.fail_count, 1)
+        self.assertLess(self.partner.last_delivered_version, partner_feed.latest_version())
+        # قبل انتهاء مهلة التباطؤ لا نعيد المحاولة
+        with mock.patch('requests.post') as post:
+            partner_feed.deliver(self.partner)
+            post.assert_not_called()
+
+    def test_admin_board_and_command(self):
+        from unittest import mock
+
+        from django.contrib.auth.models import User
+        from django.core.management import call_command
+        with mock.patch('requests.post', return_value=mock.Mock(status_code=200, text='ok')):
+            call_command('partner_sync')
+        self.partner.refresh_from_db()
+        self.assertGreater(self.partner.last_delivered_version, 0)
+        self.client.force_login(User.objects.create_superuser('pt', 'p@x.com', 'pw-12345678'))
+        r = self.client.get(reverse('admin:store_partnerstore_changelist'))
+        self.assertContains(r, 'شمس العراق')
+        self.assertContains(r, '✓ متزامن')
+        self.assertEqual(self.client.get('/api/partner/v1/docs/', HTTP_HOST='localhost').status_code, 200)

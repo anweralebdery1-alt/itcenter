@@ -73,7 +73,7 @@ MODEL_ICONS = {
     'EducationalVideo': 'video', 'DownloadableFile': 'download',
     'GraduationProject': 'briefcase', 'ProjectHelpRequest': 'help',
     'SiteSettings': 'settings', 'SiteSection': 'layout', 'TeamMember': 'user',
-    'PosDevice': 'monitor', 'PosEvent': 'sync', 'AppRelease': 'cloud', 'MobilePosProfile': 'phone',
+    'PosDevice': 'monitor', 'PosEvent': 'sync', 'AppRelease': 'cloud', 'MobilePosProfile': 'phone', 'PartnerStore': 'link',
     'User': 'user', 'Group': 'shield',
 }
 

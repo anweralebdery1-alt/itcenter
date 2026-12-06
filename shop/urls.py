@@ -4,7 +4,7 @@ from django.contrib import admin
 from django.contrib.sitemaps.views import sitemap
 from django.urls import include, path
 
-from store import chat, mobile_pos, stock_check, views
+from store import chat, mobile_pos, partner_feed, stock_check, views
 from store.sitemaps import SITEMAPS
 
 
@@ -64,6 +64,12 @@ urlpatterns = [
     path('pos/api/projects/', mobile_pos.api_projects, name='mobile_pos_projects'),
     path('pos/api/projects/save/', mobile_pos.api_project_save, name='mobile_pos_project_save'),
     path('pos/api/projects/payment/', mobile_pos.api_project_payment, name='mobile_pos_project_payment'),
+    # الربط مع المتاجر الشريكة (كتالوج + إشعارات فورية) — بمفتاح لكل متجر
+    path('api/partner/v1/status/', partner_feed.api_status, name='partner_api_status'),
+    path('api/partner/v1/products/', partner_feed.api_products, name='partner_api_products'),
+    path('api/partner/v1/products/<uuid:product_uuid>/', partner_feed.api_product, name='partner_api_product'),
+    path('api/partner/v1/categories/', partner_feed.api_categories, name='partner_api_categories'),
+    path('api/partner/v1/docs/', partner_feed.api_docs, name='partner_api_docs'),
     path('api/', include('store.api_urls')),
 ]
 

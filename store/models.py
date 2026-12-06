@@ -1380,3 +1380,57 @@ class StockCheckClaim(models.Model):
     product = models.OneToOneField(Product, on_delete=models.CASCADE, related_name='check_claim')
     link = models.ForeignKey(StockCheckLink, on_delete=models.CASCADE)
     until = models.DateTimeField()
+
+
+class PartnerStore(models.Model):
+    """متجر/موقع شريك يعرض منتجاتنا (مثل شمس العراق): يسحب الكتالوج بمفتاحه،
+    ونُشعره فوراً (webhook موقَّع) بكل تغيير في الأسعار والصور والتوفر."""
+    name = models.CharField(max_length=120, verbose_name='اسم المتجر الشريك')
+    api_key = models.CharField(max_length=64, unique=True, editable=False, verbose_name='مفتاح الربط')
+    webhook_url = models.URLField(blank=True, verbose_name='رابط استلام الإشعارات (Webhook)',
+                                  help_text='عنوان في موقع الشريك نرسل إليه التغييرات فور حدوثها. فارغ = يسحب بنفسه فقط.')
+    webhook_secret = models.CharField(max_length=64, editable=False, verbose_name='سر توقيع الإشعارات')
+    discount_pct = models.FloatField(default=0, verbose_name='خصم الشريك %',
+                                     help_text='سعر الشريك = سعر بيعنا × (1 − الخصم%)، مقرّباً. 0 = نفس سعرنا.')
+    is_active = models.BooleanField(default=True, verbose_name='فعّال')
+    created_at = models.DateTimeField(auto_now_add=True)
+    last_pull_at = models.DateTimeField(null=True, blank=True, editable=False, verbose_name='آخر سحب')
+    last_delivered_version = models.BigIntegerField(default=0, editable=False)
+    last_delivery_at = models.DateTimeField(null=True, blank=True, editable=False, verbose_name='آخر إشعار ناجح')
+    last_attempt_at = models.DateTimeField(null=True, blank=True, editable=False)
+    last_error = models.TextField(blank=True, editable=False, verbose_name='آخر خطأ')
+    fail_count = models.PositiveIntegerField(default=0, editable=False)
+
+    class Meta:
+        ordering = ('created_at',)
+        verbose_name = 'متجر شريك'
+        verbose_name_plural = 'الربط مع المتاجر الشريكة'
+
+    def __str__(self):
+        return self.name
+
+    @staticmethod
+    def new_secret():
+        import secrets
+        return secrets.token_urlsafe(32)
+
+    def save(self, *args, **kwargs):
+        if not self.api_key:
+            self.api_key = 'itc_' + self.new_secret()[:40]
+        if not self.webhook_secret:
+            self.webhook_secret = self.new_secret()
+        super().save(*args, **kwargs)
+
+
+class PartnerFeedItem(models.Model):
+    """حالة كل منتج في كتالوج الشركاء: بصمة بياناته الظاهرة ورقم آخر تغيير (يزداد دائماً).
+    الشريك يطلب «كل ما تغيّر بعد الرقم N» فلا يفوته شيء حتى لو تعطّل موقعه."""
+    product = models.ForeignKey(Product, null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
+    product_uuid = models.CharField(max_length=64, unique=True)
+    version = models.BigIntegerField(db_index=True)
+    digest = models.CharField(max_length=64)
+    active = models.BooleanField(default=True)
+    changed_at = models.DateTimeField()
+
+    class Meta:
+        ordering = ('version',)

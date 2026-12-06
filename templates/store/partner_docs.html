@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>توثيق ربط المتاجر الشريكة — مركز آي تي</title>
+<style>
+  body { font-family: Tahoma, "Segoe UI", sans-serif; background: #f3f5f9; color: #142033; margin: 0; padding: 24px 14px 60px; line-height: 1.8; }
+  main { max-width: 900px; margin: 0 auto; background: #fff; border-radius: 16px; padding: 24px 28px; box-shadow: 0 6px 24px rgba(16,24,40,.08); }
+  h1 { margin: 0 0 6px; font-size: 24px; color: #0B4EA2; } h2 { margin: 28px 0 8px; font-size: 18px; border-bottom: 2px solid #e3e8ef; padding-bottom: 4px; }
+  code, pre { font-family: ui-monospace, Consolas, monospace; direction: ltr; text-align: left; }
+  code { background: #eef2f7; padding: 1px 6px; border-radius: 5px; font-size: 13px; }
+  pre { background: #0f172a; color: #e2e8f0; padding: 14px 16px; border-radius: 12px; overflow-x: auto; font-size: 12.5px; line-height: 1.6; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; } td, th { border-bottom: 1px solid #e3e8ef; padding: 7px 8px; text-align: start; vertical-align: top; }
+  th { background: #f6f8fb; } td:first-child { direction: ltr; text-align: left; white-space: nowrap; font-family: ui-monospace, Consolas, monospace; font-size: 13px; }
+  .note { background: #fff7e6; border: 1px solid #f5d08a; border-radius: 10px; padding: 10px 14px; }
+</style>
+</head>
+<body><main>
+<h1>ربط المتاجر الشريكة بكتالوج مركز آي تي</h1>
+<p>يعرض المتجر الشريك منتجاتنا (الأسماء، الأوصاف، الأسعار، التوفر، الصور، التصنيفات) ويبقى متزامناً معنا تلقائياً بطريقتين معاً:
+<b>إشعار فوري</b> منّا لكل تغيير (webhook)، و<b>سحب احتياطي</b> منه بين حين وآخر. كل تغيير يأخذ رقم إصدار يزداد دائماً، فلا يضيع شيء.</p>
+
+<h2>1) المصادقة</h2>
+<p>لكل متجر شريك <b>مفتاح ربط</b> و<b>سر توقيع</b> تعطيه إياهما إدارة مركز آي تي. يُرسل المفتاح في كل طلب:</p>
+<pre>Authorization: Bearer &lt;API_KEY&gt;</pre>
+
+<h2>2) نقاط السحب (GET)</h2>
+<table>
+  <tr><th>المسار</th><th>الوظيفة</th></tr>
+  <tr><td>{{ site }}/api/partner/v1/status/</td><td>فحص الاتصال: اسم الشريك، رقم آخر إصدار، عدد المنتجات المنشورة.</td></tr>
+  <tr><td>{{ site }}/api/partner/v1/products/?since_version=N&amp;limit={{ limit }}</td><td>كل ما تغيّر بعد الإصدار N بترتيب الإصدار (حتى {{ limit }} في الصفحة). أول مرة: <code>since_version=0</code> = الكتالوج كاملاً. كرّر بـ <code>next_since_version</code> ما دام <code>more=true</code>.</td></tr>
+  <tr><td>{{ site }}/api/partner/v1/products/&lt;id&gt;/</td><td>منتج واحد بمعرّفه.</td></tr>
+  <tr><td>{{ site }}/api/partner/v1/categories/</td><td>شجرة التصنيفات (للعلم؛ مسار التصنيف موجود داخل كل منتج أيضاً).</td></tr>
+</table>
+<pre>{
+  "ok": true, "latest_version": 1532, "more": false, "next_since_version": 1532, "count": 2,
+  "products": [
+    {"id": "ee4bac48-3883-435a-b21b-398cd24efd70", "number": 547, "sku": "23",
+     "name": "Raspberry Pi Zero 2 W | راسبيري باي زيرو 2W", "description": "…", "specifications": {"المعالج": "…"},
+     "category": {"id": 12, "name": "راسبيري باي", "path": ["الإلكترونيات", "راسبيري باي"]},
+     "price": 250000, "partner_price": 250000, "currency": "IQD", "available": true, "quantity": 3,
+     "images": ["{{ site }}/media/products/pz.jpg"], "images_hash": "3f1c…", "thumbnail": "{{ site }}/media/products/thumbs/pz.jpg",
+     "url": "{{ site }}/product/547/", "version": 1531, "changed_at": "2026-12-06T10:00:00Z", "active": true},
+    {"id": "d7ea8c3e-…", "version": 1532, "changed_at": "…", "active": false}
+  ]
+}</pre>
+
+<h2>3) حقول المنتج</h2>
+<table>
+  <tr><th>الحقل</th><th>المعنى</th></tr>
+  <tr><td>id</td><td>المعرّف الثابت للمنتج (UUID) — <b>احفظه عندك</b> وطابق به دائماً.</td></tr>
+  <tr><td>number / url</td><td>رقم المنتج ورابطه في موقعنا (<code>/product/&lt;number&gt;/</code>) — لمطابقة ما استوردته سابقاً بالرابط.</td></tr>
+  <tr><td>price</td><td>سعر البيع عندنا (دينار).</td></tr>
+  <tr><td>partner_price</td><td>سعرك أنت (بعد خصم الشريك إن وُجد). هو السعر المقترح للعرض.</td></tr>
+  <tr><td>available / quantity</td><td>متوفر أم لا، والكمية الحالية في مخزننا.</td></tr>
+  <tr><td>images / images_hash</td><td>روابط الصور (الأولى رئيسية). نزّل الصور من جديد فقط إذا تغيّر <code>images_hash</code>.</td></tr>
+  <tr><td>active</td><td><code>false</code> = أُخفي أو حُذف عندنا → أخفِه عندك (يأتي بالمعرّف والإصدار فقط).</td></tr>
+  <tr><td>version</td><td>رقم التغيير. احفظ أكبر رقم طبّقته، واطلب ما بعده.</td></tr>
+</table>
+
+<h2>4) الإشعار الفوري (Webhook)</h2>
+<p>يعطي الشريك إدارةَ مركز آي تي رابطاً في موقعه (مثل <code>https://example.com/api/itc/webhook/</code>). خلال دقيقة من أي تغيير نرسل إليه:</p>
+<pre>POST &lt;webhook_url&gt;
+Content-Type: application/json
+X-ITC-Event: products.changed        (أو ping للتجربة)
+X-ITC-Timestamp: 1765000000
+X-ITC-Signature: sha256=&lt;hex&gt;
+
+{"event": "products.changed", "source": "itcenterstore", "api": "v1",
+ "version": 1532, "latest_version": 1532, "more": false, "products": [ …نفس شكل المنتجات أعلاه… ]}</pre>
+<ul>
+  <li><b>تحقّق من التوقيع</b> قبل أي شيء: <code>HMAC-SHA256(secret, timestamp + "." + raw_body)</code> بالهيكس، وقارنه بثبات زمني، وارفض طابعاً زمنياً أقدم من 5 دقائق.</li>
+  <li>طبّق المنتجات بترتيبها، ثم أعد <code>200</code> بسرعة. أي رد غير 2xx نعتبره فشلاً ونعيد الإرسال لاحقاً (تباطؤ: 2، 4، 8 … دقائق حتى ساعة).</li>
+  <li>الدفعة حتى {{ batch }} منتج؛ إن كان <code>more=true</code> تصلك الدفعات التالية تباعاً.</li>
+  <li>الإرسال قد يتكرر — اجعل التطبيق آمناً للتكرار: لا تطبّق منتجاً إصداره أقل من أو يساوي ما عندك له.</li>
+</ul>
+<pre># Python / Django — التحقق من التوقيع
+import hashlib, hmac, time
+def verify(request, secret):
+    ts = request.headers.get("X-ITC-Timestamp", "")
+    sig = request.headers.get("X-ITC-Signature", "").removeprefix("sha256=")
+    if not ts.isdigit() or abs(time.time() - int(ts)) &gt; 300:
+        return False
+    expected = hmac.new(secret.encode(), ts.encode() + b"." + request.body, hashlib.sha256).hexdigest()
+    return hmac.compare_digest(expected, sig)</pre>
+
+<h2>5) خطوات الربط المقترحة للشريك</h2>
+<ol>
+  <li>احفظ <code>ITC_API_KEY</code> و<code>ITC_WEBHOOK_SECRET</code> في إعدادات موقعك (لا في الكود).</li>
+  <li>أضف لمنتجاتك حقلاً لمعرّفنا (<code>id</code>) وحقلاً لآخر إصدار طبّقته، وحقلاً لـ <code>images_hash</code>.</li>
+  <li>مزامنة أولى: اسحب من <code>since_version=0</code> حتى <code>more=false</code>، وطابق منتجاتك القديمة بالرابط <code>url</code> ثم بالاسم.</li>
+  <li>اعمل نقطة استلام الإشعارات (بلا CSRF، بتحقق التوقيع)، وأعطِ رابطها لإدارة مركز آي تي.</li>
+  <li>اسحب احتياطياً كل 15 دقيقة من آخر إصدار محفوظ — يغطي أي إشعار فاتك.</li>
+</ol>
+<p class="note">لا تحتوي هذه الصفحة أي مفتاح أو سر. يحصل كل شريك على مفتاحه من إدارة مركز آي تي.</p>
+</main></body>
+</html>

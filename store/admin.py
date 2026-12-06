@@ -43,6 +43,8 @@ from .models import (
     Review,
     SaleReservation,
     SiteSection,
+    PartnerFeedItem,
+    PartnerStore,
     SiteSettings,
     StockCheck,
     StockCheckClaim,
@@ -83,7 +85,7 @@ _ADMIN_GROUPS = [
     ('المحتوى التعليمي', ['Course', 'CourseRegistration', 'CourseReview', 'EducationalVideo', 'DownloadableFile']),
     ('مشاريع التخرّج', ['GraduationProject', 'ProjectHelpRequest']),
     ('واجهة الموقع', ['SiteSettings', 'SiteSection', 'TeamMember']),
-    ('البرنامج والمزامنة', ['MobilePosProfile', 'PosDevice', 'PosEvent', 'AppRelease']),
+    ('البرنامج والمزامنة', ['MobilePosProfile', 'PosDevice', 'PosEvent', 'AppRelease', 'PartnerStore']),
     ('المستخدمون والصلاحيات', ['User', 'Group']),
 ]
 
@@ -1921,4 +1923,89 @@ class StockCheckLinkAdmin(admin.ModelAdmin):
             link.is_active = not link.is_active
             link.save(update_fields=['is_active'])
             self.log_change(request, link, 'تفعيل' if link.is_active else 'إيقاف')
+        return self._back()
+
+
+# ======================= الربط مع المتاجر الشريكة =======================
+
+@admin.register(PartnerStore)
+class PartnerStoreAdmin(admin.ModelAdmin):
+    """لوحة الربط: لكل متجر شريك مفتاح سحب وسر توقيع ورابط إشعارات، وحالة التسليم."""
+    fields = ('name', 'webhook_url', 'discount_pct', 'is_active')
+
+    def get_urls(self):
+        wrap = self.admin_site.admin_view
+        return [
+            path('sync-now/', wrap(self.sync_now), name='store_partnerstore_sync_now'),
+            path('<int:pk>/action/', wrap(self.partner_action), name='store_partnerstore_action'),
+        ] + super().get_urls()
+
+    def changelist_view(self, request, extra_context=None):
+        if not self.has_view_or_change_permission(request):
+            from django.core.exceptions import PermissionDenied
+            raise PermissionDenied
+        from . import partner_feed
+        latest = partner_feed.latest_version()
+        rows = []
+        for p in PartnerStore.objects.all():
+            pending = PartnerFeedItem.objects.filter(version__gt=p.last_delivered_version).count() if p.webhook_url else 0
+            rows.append({'obj': p, 'pending': pending, 'in_sync': bool(p.webhook_url) and pending == 0 and not p.fail_count})
+        context = dict(self.admin_site.each_context(request))
+        context.update({
+            'title': 'الربط مع المتاجر الشريكة', 'opts': self.model._meta, 'rows': rows, 'latest': latest,
+            'published': PartnerFeedItem.objects.filter(active=True).count(),
+            'last_change': PartnerFeedItem.objects.order_by('-version').values_list('changed_at', flat=True).first(),
+            'docs_url': request.build_absolute_uri(reverse('partner_api_docs')),
+            'api_base': request.build_absolute_uri('/api/partner/v1/'),
+        })
+        return TemplateResponse(request, 'admin/store/partnerstore/board.html', context)
+
+    def _back(self):
+        from django.http import HttpResponseRedirect
+        return HttpResponseRedirect(reverse('admin:store_partnerstore_changelist'))
+
+    def sync_now(self, request):
+        from django.contrib import messages
+
+        from . import partner_feed
+        if request.method == 'POST' and self.has_change_permission(request):
+            changed, report = partner_feed.sync_all(force=True)
+            parts = [f'تغيّر {changed} منتجاً']
+            parts += [f'{name}: أُرسل {n}' + (f' (خطأ: {err})' if err else '') for name, n, err in report]
+            messages.info(request, ' — '.join(parts))
+        return self._back()
+
+    def partner_action(self, request, pk):
+        from django.contrib import messages
+
+        from . import partner_feed
+        p = PartnerStore.objects.filter(pk=pk).first()
+        if request.method != 'POST' or not p or not self.has_change_permission(request, p):
+            return self._back()
+        act = request.POST.get('act')
+        if act == 'ping':
+            if not p.webhook_url:
+                messages.warning(request, 'اكتب رابط استلام الإشعارات أولاً.')
+            else:
+                try:
+                    partner_feed.send_ping(p)
+                    messages.success(request, f'وصل الإشعار التجريبي إلى «{p.name}» ✓')
+                except Exception as exc:
+                    messages.error(request, f'لم يصل الإشعار التجريبي: {exc}')
+        elif act == 'resend':
+            PartnerStore.objects.filter(pk=p.pk).update(last_delivered_version=0, fail_count=0)
+            p.refresh_from_db()
+            n, err = partner_feed.deliver(p, force=True)
+            (messages.error if err else messages.success)(
+                request, f'أُعيد إرسال الكتالوج: {n} منتج' + (f' — توقف بخطأ: {err}' if err else ''))
+        elif act == 'regen_key':
+            p.api_key = ''
+            p.save()
+            self.log_change(request, p, 'مفتاح ربط جديد')
+            messages.success(request, 'مفتاح ربط جديد — المفتاح القديم لم يعد يعمل، حدّثه في موقع الشريك.')
+        elif act == 'regen_secret':
+            p.webhook_secret = ''
+            p.save()
+            self.log_change(request, p, 'سر توقيع جديد')
+            messages.success(request, 'سر توقيع جديد — حدّثه في موقع الشريك.')
         return self._back()
