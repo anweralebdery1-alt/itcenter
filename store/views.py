@@ -4,7 +4,7 @@ import re
 import secrets
 from django.conf import settings
 from django.contrib.auth.models import User
-from django.http import HttpResponse, JsonResponse
+from django.http import Http404, HttpResponse, JsonResponse
 from django.utils import timezone
 
 
@@ -389,13 +389,29 @@ def home(request):
     return render(request, 'store/home.html', context)
 
 
+def _can_preview_hidden(request):
+    """معاينة منتج مخفي: للمدير المسجّل، أو لصاحب رابط تدقيق فعّال (?chk=الرمز)."""
+    if request.user.is_authenticated and request.user.is_staff:
+        return True
+    token = (request.GET.get('chk') or '').strip()
+    if token:
+        from .models import StockCheckLink
+        return StockCheckLink.objects.filter(token=token, is_active=True).exists()
+    return False
+
+
 def product_detail(request, pk):
-    product = get_object_or_404(
-        Product.objects.storefront().prefetch_related('gallery_images'),
-        pk=pk,
-    )
-    _remember_product(request, product.id)
-    Product.objects.filter(pk=product.pk).update(views_count=F('views_count') + 1)
+    preview = False
+    product = Product.objects.storefront().prefetch_related('gallery_images').filter(pk=pk).first()
+    if product is None and _can_preview_hidden(request):
+        product = get_object_or_404(
+            Product.objects.filter(deleted_at__isnull=True).prefetch_related('gallery_images'), pk=pk)
+        preview = True
+    if product is None:
+        raise Http404
+    if not preview:
+        _remember_product(request, product.id)
+        Product.objects.filter(pk=product.pk).update(views_count=F('views_count') + 1)
     if product.category:
         # المشابه: إخوته في التصنيف نفسه، ثم أبناء عمومته تحت الأب إن قلّوا
         family = [product.category_id]
@@ -430,8 +446,12 @@ def product_detail(request, pk):
         'has_purchased': has_purchased,
         'already_reviewed': already_reviewed,
         'customer_name': customer_name,
+        'preview_hidden': preview,
     })
-    return render(request, 'store/product_detail.html', context)
+    response = render(request, 'store/product_detail.html', context)
+    if preview:
+        response['X-Robots-Tag'] = 'noindex, nofollow'
+    return response
 
 
 def _customer_has_purchased(phone, product):

@@ -79,7 +79,7 @@
 
   function linksHtml(r) {
     var q = encodeURIComponent(r.eng || r.name || '');
-    var out = [];
+    var out = ['<a href="/product/' + r.id + '/" target="_blank" rel="noopener">' + icon('ext', 13) + 'كيف يبدو في الموقع</a>'];
     function a(url, t) { return '<a href="' + esc(url) + '" target="_blank" rel="noopener">' + icon('ext', 13) + t + '</a>'; }
     function find(url, t) { return '<a class="find" href="' + esc(url) + '" target="_blank" rel="noopener">' + icon('search', 13) + t + '</a>'; }
     out.push(r.alibaba ? a(r.alibaba, 'علي بابا') : find('https://www.alibaba.com/trade/search?SearchText=' + q, 'ابحث في علي بابا'));

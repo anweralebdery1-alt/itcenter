@@ -1432,3 +1432,31 @@ class DeliveryAndAddressTests(TestCase):
         self.assertContains(r, 'addr-areas')
         self.assertContains(r, 'أقرب نقطة دالة')
         self.assertEqual(r.context['fee_map']['النجف'], 4000)
+
+
+class HiddenProductPreviewTests(TestCase):
+    """زر «كيف يبدو في الموقع»: المخفي يُعرض لصاحب رابط التدقيق أو المدير فقط، ولا يُحسب مشاهدة."""
+
+    def setUp(self):
+        from .models import StockCheckLink
+        self.link = StockCheckLink.objects.create(name='انور')
+        self.p = Product.objects.create(name='منتج مخفي للمعاينة', sku='77', sell_price=5000, reviewed=False)
+
+    def test_hidden_product_needs_a_check_link_or_staff(self):
+        url = f'/product/{self.p.pk}/'
+        self.assertEqual(self.client.get(url, HTTP_HOST='localhost').status_code, 404)
+        self.assertEqual(self.client.get(url, {'chk': 'wrong'}, HTTP_HOST='localhost').status_code, 404)
+        r = self.client.get(url, {'chk': self.link.token}, HTTP_HOST='localhost')
+        self.assertContains(r, 'مخفي عن الزبائن')
+        self.assertEqual(r['X-Robots-Tag'], 'noindex, nofollow')
+        self.p.refresh_from_db()
+        self.assertEqual(self.p.views_count, 0)
+        self.link.is_active = False
+        self.link.save()
+        self.assertEqual(self.client.get(url, {'chk': self.link.token}, HTTP_HOST='localhost').status_code, 404)
+
+    def test_visible_product_has_no_preview_banner(self):
+        self.p.reviewed = True
+        self.p.save()
+        r = self.client.get(f'/product/{self.p.pk}/', HTTP_HOST='localhost')
+        self.assertNotContains(r, 'مخفي عن الزبائن')

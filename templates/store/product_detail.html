@@ -190,6 +190,9 @@
 
 {% block content %}
 <main class="container-wide">
+  {% if preview_hidden %}
+  <div style="margin:14px 0 0;padding:11px 14px;border-radius:12px;background:#fff3e0;color:#9a4a00;font-weight:800;border:1px solid #f5c98a">👁 معاينة: هذا المنتج <u>مخفي عن الزبائن</u> — هكذا سيبدو عند إظهاره.</div>
+  {% endif %}
   <nav class="breadcrumbs" aria-label="مسار التنقّل">
     <a href="/">الرئيسية</a> <span>›</span>
     {% if product.category %}<a href="/?view=electronics&category={{ product.category.id }}">{{ product.category.name }}</a> <span>›</span>{% endif %}
