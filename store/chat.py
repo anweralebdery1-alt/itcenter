@@ -8,6 +8,10 @@
 
 import json
 import logging
+import re
+
+from django.conf import settings
+from django.db import transaction
 from datetime import timedelta
 
 from django.contrib.admin.views.decorators import staff_member_required
@@ -29,10 +33,21 @@ AUTO_REPLY = ('أهلاً بك 👋 وصلتنا رسالتك، وسيرد عل�
 
 
 def _msg_json(m):
+    text = m.text
+    product_url = None
+    course_url = None
+    if settings.PILOT_CHAT_ENABLED and m.sender == 'admin' and m.admin_user_id is None:
+        body, sep, link = text.rpartition('\n')
+        if sep and re.fullmatch(r'/product/[1-9][0-9]*/', link):
+            text, product_url = body, link
+        elif sep and re.fullmatch(r'/courses/(?:[1-9][0-9]*/)?', link):
+            text, course_url = body, link
     return {
         'id': m.id,
         'from': m.sender,
-        'text': m.text,
+        'text': text,
+        'product_url': product_url,
+        'course_url': course_url,
         'at': timezone.localtime(m.created_at).strftime('%H:%M'),
         'date': timezone.localtime(m.created_at).strftime('%Y-%m-%d'),
         'auto': m.sender == 'admin' and m.admin_user_id is None,
@@ -83,6 +98,8 @@ def chat_send(request):
         data = json.loads(request.body.decode('utf-8') or '{}')
     except (ValueError, UnicodeDecodeError):
         data = request.POST
+    if not hasattr(data, 'get'):
+        return JsonResponse({'status': 'error', 'error': 'invalid payload'}, status=400)
     text = _clean(data.get('text'), MAX_TEXT)
     name = _clean(data.get('name'), 120)
     phone = _clean(data.get('phone'), 50)
@@ -129,6 +146,11 @@ def chat_send(request):
         return JsonResponse({'status': 'error', 'error': 'أرسلت رسائل كثيرة بسرعة، انتظر قليلاً'},
                             status=429)
 
+    if settings.PILOT_CHAT_ENABLED:
+        from .pilot_chat import record_message
+        out = record_message(thread.pk, text, page)
+        return JsonResponse({'status': 'ok', 'messages': [_msg_json(m) for m in out]})
+
     was_unread = thread.admin_unread
     msg = ChatMessage.objects.create(thread=thread, sender='customer', text=text)
     ChatThread.objects.filter(pk=thread.pk).update(
@@ -159,6 +181,7 @@ def _thread_json(t, last=None):
         'page': t.last_page,
         'unread': t.admin_unread,
         'closed': t.is_closed,
+        'needs_support': settings.PILOT_CHAT_ENABLED and not t.is_closed and t.support_state == 'waiting',
         'last': (last.text[:80] if last else ''),
         'last_from': (last.sender if last else ''),
         'at': timezone.localtime(t.last_message_at).strftime('%m-%d %H:%M'),
@@ -168,10 +191,14 @@ def _thread_json(t, last=None):
 @staff_member_required
 @require_GET
 def admin_threads(request):
+    if not request.user.has_perm('store.view_chatthread'):
+        return JsonResponse({'status': 'error', 'error': 'forbidden'}, status=403)
     show = request.GET.get('show', 'open')
     qs = ChatThread.objects.all()
     if show == 'open':
         qs = qs.filter(is_closed=False)
+    if settings.PILOT_CHAT_ENABLED and show == 'waiting':
+        qs = qs.filter(is_closed=False, support_state='waiting')
     q = _clean(request.GET.get('q'), 60)
     if q:
         from django.db.models import Q
@@ -184,12 +211,15 @@ def admin_threads(request):
         'status': 'ok',
         'threads': [_thread_json(t, lasts.get(t.pk)) for t in threads],
         'unread_total': sum(ChatThread.objects.filter(admin_unread__gt=0).values_list('admin_unread', flat=True)),
+        'waiting_total': ChatThread.objects.filter(is_closed=False, support_state='waiting').count() if settings.PILOT_CHAT_ENABLED else 0,
     })
 
 
 @staff_member_required
 @require_GET
 def admin_messages(request, pk):
+    if not request.user.has_perm('store.view_chatthread'):
+        return JsonResponse({'status': 'error', 'error': 'forbidden'}, status=403)
     thread = ChatThread.objects.filter(pk=pk).first()
     if not thread:
         return JsonResponse({'status': 'error', 'error': 'not found'}, status=404)
@@ -202,15 +232,23 @@ def admin_messages(request, pk):
 
 @staff_member_required
 @require_POST
+@transaction.atomic
 def admin_reply(request, pk):
-    thread = ChatThread.objects.filter(pk=pk).first()
+    if not request.user.has_perm('store.change_chatthread'):
+        return JsonResponse({'status': 'error', 'error': 'forbidden'}, status=403)
+    thread = ChatThread.objects.select_for_update().filter(pk=pk).first()
     if not thread:
         return JsonResponse({'status': 'error', 'error': 'not found'}, status=404)
     try:
         data = json.loads(request.body.decode('utf-8') or '{}')
     except (ValueError, UnicodeDecodeError):
         data = request.POST
+    if not hasattr(data, 'get'):
+        return JsonResponse({'status': 'error', 'error': 'invalid payload'}, status=400)
     action = data.get('action')
+    if settings.PILOT_CHAT_ENABLED and action == 'claim':
+        ChatThread.objects.filter(pk=pk).update(support_state='human', is_closed=False, admin_unread=0)
+        return JsonResponse({'status': 'ok'})
     if action in ('close', 'reopen'):
         ChatThread.objects.filter(pk=pk).update(is_closed=(action == 'close'))
         return JsonResponse({'status': 'ok'})
@@ -219,7 +257,8 @@ def admin_reply(request, pk):
         return JsonResponse({'status': 'error', 'error': 'empty'}, status=400)
     msg = ChatMessage.objects.create(thread=thread, sender='admin', text=text,
                                      admin_user=request.user)
+    updates = {'support_state': 'human'} if settings.PILOT_CHAT_ENABLED else {}
     ChatThread.objects.filter(pk=pk).update(
         customer_unread=F('customer_unread') + 1, admin_unread=0,
-        last_message_at=msg.created_at, is_closed=False)
+        last_message_at=msg.created_at, is_closed=False, **updates)
     return JsonResponse({'status': 'ok', 'messages': [_msg_json(msg)]})

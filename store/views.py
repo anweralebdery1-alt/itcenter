@@ -297,6 +297,7 @@ def _base_context(request):
         'sections': SiteSection.objects.filter(is_active=True),
         # الدردشة: إن كان للزائر محادثة نستطلع الردود بهدوء ونُظهر شارة على الزر
         'chat_has_thread': bool(request.session.get('chat_thread_id')),
+        'pilot_chat_enabled': settings.PILOT_CHAT_ENABLED,
     }
 
 
@@ -328,8 +329,6 @@ def home(request):
     sort = request.GET.get('sort', 'featured')
     products_qs = Product.objects.storefront().select_related('category')
 
-    if search:
-        products_qs = products_qs.filter(Q(name__icontains=search) | Q(sku__icontains=search) | Q(description__icontains=search))
     if category_id:
         # اختيار تصنيف يعرض منتجاته ومنتجات كل ما تحته مهما تعمّقت الفروع
         selected_cat = Category.objects.filter(id=category_id).first()
@@ -338,7 +337,17 @@ def home(request):
         else:
             products_qs = products_qs.filter(category_id=category_id)
 
-    if sort == 'price_low':
+    ranked = None
+    if search:
+        from .local_search import rank
+        rank_qs = products_qs.filter(is_offer=True) if sort == 'offers' else products_qs
+        ranked = rank(search, rank_qs, per, sort)
+        products_qs = products_qs.filter(Q(name__icontains=search) | Q(sku__icontains=search) | Q(description__icontains=search))
+
+    related_products = False
+    if ranked is not None:
+        products, related_products = ranked
+    elif sort == 'price_low':
         products = list(products_qs.order_by('sell_price')[:per])
     elif sort == 'price_high':
         products = list(products_qs.order_by('-sell_price')[:per])
@@ -368,6 +377,7 @@ def home(request):
     context = _base_context(request)
     context.update({
         'products': products,
+        'related_products': related_products,
         'search_videos': search_videos,
         'search_courses': search_courses,
         'per': per,
@@ -787,22 +797,54 @@ self.addEventListener('notificationclick', function (e) {
     return HttpResponse(js, content_type='application/javascript')
 
 
-def push_page(request):
+SUPPORT_PUSH_LABEL = 'itcenter-support:'
+
+def _can_subscribe_support(user):
+    return (user.is_active and user.is_staff and
+            (user.has_perm('store.view_chatthread') or user.has_perm('store.change_chatthread')))
+
+
+def _support_push_endpoint(endpoint):
+    from urllib.parse import urlsplit
+    if not isinstance(endpoint, str) or len(endpoint) > 2048:
+        return False
+    try:
+        url = urlsplit(endpoint)
+        host = url.hostname or ''
+        return (url.scheme == 'https' and url.netloc == host and
+                (host == 'push.apple.com' or host.endswith('.push.apple.com') or
+                 host == 'fcm.googleapis.com' or host == 'updates.push.services.mozilla.com') and
+                bool(url.path) and not url.fragment)
+    except ValueError:
+        return False
+
+
+@ensure_csrf_cookie
+def push_page(request, support=False):
     """صفحة تفعيل الإشعارات — للأدمن (staff) فقط."""
     from django.contrib.auth.views import redirect_to_login
     if not request.user.is_authenticated or not request.user.is_staff:
         return redirect_to_login(request.get_full_path(), login_url='/admin/login/')
-    context = _base_context(request)
+    if support and not _can_subscribe_support(request.user):
+        return HttpResponse(status=403)
+    if support:
+        from django.contrib import admin
+        context = admin.site.each_context(request)
+    else:
+        context = _base_context(request)
     context.update({
+        'push_base': 'admin/base_site.html' if support else 'store/base.html',
+        'title': 'إشعارات الدعم' if support else 'إشعارات الطلبات',
+        'support_push': support,
         'vapid_public_key': getattr(settings, 'VAPID_PUBLIC_KEY', ''),
         'push_ready': bool(getattr(settings, 'VAPID_PUBLIC_KEY', '')),
-        'subs_count': PushSubscription.objects.count(),
+        'subs_count': PushSubscription.objects.exclude(label__startswith=SUPPORT_PUSH_LABEL).count(),
     })
     return render(request, 'store/push.html', context)
 
 
 @require_POST
-def push_subscribe(request):
+def push_subscribe(request, support=False):
     """يحفظ اشتراك الإشعارات (للأدمن فقط)."""
     if not request.user.is_authenticated or not request.user.is_staff:
         return JsonResponse({'status': 'forbidden'}, status=403)
@@ -815,15 +857,23 @@ def push_subscribe(request):
         auth = keys['auth']
     except (ValueError, KeyError, TypeError):
         return JsonResponse({'status': 'bad_request'}, status=400)
+    label = (request.user.get_username() or '')[:120]
+    if support:
+        if not _can_subscribe_support(request.user):
+            return JsonResponse({'status': 'forbidden'}, status=403)
+        if (not _support_push_endpoint(endpoint) or
+            not all(isinstance(k, str) and 1 <= len(k) <= 255 for k in (p256dh, auth))):
+            return JsonResponse({'status': 'bad_request'}, status=400)
+        label = SUPPORT_PUSH_LABEL + str(request.user.pk)
+    elif label.startswith(SUPPORT_PUSH_LABEL):
+        label = 'device:' + label[:110]
     PushSubscription.objects.update_or_create(
-        endpoint=endpoint,
-        defaults={'p256dh': p256dh, 'auth': auth,
-                  'label': (request.user.get_username() or '')[:120]},
+        endpoint=endpoint, defaults={'p256dh': p256dh, 'auth': auth, 'label': label},
     )
     return JsonResponse({'status': 'ok'})
 
 
-def send_admin_push(title, body, url='/admin/'):
+def send_admin_push(title, body, url='/admin/', *, support_only=False):
     """يرسل إشعاراً لكل أجهزة الأدمن المشتركة. آمن: لا يرفع استثناءً للمتصل."""
     private_pem = getattr(settings, 'VAPID_PRIVATE_PEM', '')
     if not private_pem:
@@ -840,7 +890,20 @@ def send_admin_push(title, body, url='/admin/'):
     import json
     claims = {'sub': getattr(settings, 'VAPID_SUBJECT', 'mailto:admin@example.com')}
     payload = json.dumps({'title': title, 'body': body, 'url': url})
-    for sub in PushSubscription.objects.all():
+    subscriptions = PushSubscription.objects.all()
+    if support_only:
+        from django.contrib.auth import get_user_model
+        subscriptions = subscriptions.filter(label__startswith=SUPPORT_PUSH_LABEL)
+    else:
+        subscriptions = subscriptions.exclude(label__startswith=SUPPORT_PUSH_LABEL)
+    for sub in subscriptions:
+        if support_only:
+            recipient_id = sub.label[len(SUPPORT_PUSH_LABEL):]
+            if not recipient_id.isascii() or not recipient_id.isdigit() or not _support_push_endpoint(sub.endpoint):
+                continue
+            recipient = get_user_model().objects.filter(pk=recipient_id).first()
+            if not recipient or not _can_subscribe_support(recipient):
+                continue
         try:
             webpush(
                 subscription_info={'endpoint': sub.endpoint,
@@ -848,6 +911,7 @@ def send_admin_push(title, body, url='/admin/'):
                 data=payload,
                 vapid_private_key=vapid,
                 vapid_claims=dict(claims),
+                timeout=3,
             )
         except Exception as e:
             # اشتراك منتهٍ (404/410) → نحذفه

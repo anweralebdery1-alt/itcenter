@@ -175,3 +175,11 @@ if VAPID_PRIVATE_KEY_B64:
     except Exception:
         VAPID_PRIVATE_PEM = ""
         VAPID_PUBLIC_KEY = ""
+
+# Opt-in local search; unset variables keep the existing search.
+PILOT_SEARCH_MODEL = os.getenv("PILOT_SEARCH_MODEL", "")
+PILOT_SEARCH_INDEX = os.getenv("PILOT_SEARCH_INDEX", "")
+PILOT_SEARCH_ENABLED = env_bool("PILOT_SEARCH_ENABLED", False)
+
+PILOT_CHAT_ENABLED = env_bool("PILOT_CHAT_ENABLED", False)
+PILOT_CHAT_WEB_PUSH = env_bool("PILOT_CHAT_WEB_PUSH", True)

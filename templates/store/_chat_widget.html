@@ -3,7 +3,7 @@
   نافذة التواصل العائمة: دردشة مباشرة مع المتجر + واتساب كبديل.
   أي عنصر عليه data-chat-open يفتحها، و data-chat-context يربط السؤال بمنتج/طلب.
 {% endcomment %}
-<div id="chat-widget" data-has-thread="{{ chat_has_thread|yesno:'1,0' }}"
+<div id="chat-widget" data-pilot-chat="{{ pilot_chat_enabled|yesno:'1,0' }}" data-has-thread="{{ chat_has_thread|yesno:'1,0' }}"
      data-wa="{{ settings.whatsapp_intl }}" data-fee="{{ settings.delivery_fee|default:0|floatformat:0 }}" data-fee-text="{{ settings.delivery_fee_text }}"
      data-csrf="{{ csrf_token }}" data-state-url="{% url 'chat_state' %}" data-send-url="{% url 'chat_send' %}">
   <button type="button" class="chat-fab" aria-label="تواصل معنا" aria-expanded="false">
@@ -18,13 +18,15 @@
       <div class="chat-avatar">IT</div>
       <div class="chat-title">
         <strong>{{ settings.site_name|default:"مركز آي تي" }}</strong>
-        <span><i class="dot"></i> نرد عليك هنا عادةً خلال دقائق</span>
+        <span><i class="dot"></i> {% if pilot_chat_enabled %}بوت مركز آي تي الذكي{% else %}نرد عليك هنا عادةً خلال دقائق{% endif %}</span>
       </div>
       <button type="button" class="chat-x" aria-label="إغلاق">✕</button>
     </header>
 
     <div class="chat-body" aria-live="polite">
-      <div class="chat-msg them welcome">أهلاً بك في {{ settings.site_name|default:"المتجر" }} 👋<br>اكتب سؤالك عن أي منتج أو طلب وسنرد عليك هنا، أو اختر من الأسئلة السريعة.</div>
+      {% if pilot_chat_enabled %}
+      <div class="chat-msg them welcome">هلا بيكم! معكم <strong>بوت مركز آي تي الذكي</strong>. تفضّلوا، شنو استفساركم؟<br><small>للحديث مباشرةً ويا موظف الدعم، أرسل الرمز <bdi dir="ltr">#</bdi>.</small></div>
+      {% else %}<div class="chat-msg them welcome">أهلاً بك في {{ settings.site_name|default:"المتجر" }} 👋<br>اكتب سؤالك عن أي منتج أو طلب وسنرد عليك هنا، أو اختر من الأسئلة السريعة.</div>{% endif %}
     </div>
 
     <div class="chat-ctx" hidden><span></span><button type="button" aria-label="إزالة">✕</button></div>
@@ -34,6 +36,7 @@
       <button type="button" data-chip="delivery">🚚 أجور التوصيل</button>
       <button type="button" data-chip="order">📦 حالة طلبي</button>
       <button type="button" data-chip="project">🛠️ مساعدة بمشروع</button>
+      {% if pilot_chat_enabled %}<button type="button" data-chip="support">💬 أريد موظف</button>{% endif %}
       <button type="button" data-chip="price">💰 أريد سعر جملة</button>
     </div>
 
@@ -215,6 +218,26 @@
     var el = document.createElement('div');
     el.className = 'chat-msg ' + (who === 'me' ? 'me' : 'them') + (opts.bot ? ' bot' : '');
     el.innerHTML = (opts.html ? text : linkify(text)) + (opts.at ? '<span class="t">' + opts.at + '</span>' : '');
+    if (opts.bot && opts.product && /^\/product\/[1-9][0-9]*\/$/.test(opts.product)) {
+      var a = document.createElement('a');
+      a.href = opts.product;
+      a.textContent = 'افتح صفحة القطعة';
+      el.appendChild(document.createElement('br'));
+      el.appendChild(a);
+    }
+    if (opts.bot && opts.course && /^\/courses\/(?:[1-9][0-9]*\/)?$/.test(opts.course)) {
+      var courseLink = document.createElement('a');
+      courseLink.href = opts.course;
+      courseLink.textContent = 'افتح صفحة الدورة';
+      el.appendChild(document.createElement('br'));
+      el.appendChild(courseLink);
+    }
+    if (root.dataset.pilotChat === '1' && opts.replyIdentity) {
+      var identity = document.createElement('strong');
+      identity.className = 'chat-reply-identity';
+      identity.textContent = opts.replyIdentity === 'bot' ? 'بوت مركز آي تي الذكي' : 'فريق المتجر';
+      el.insertBefore(identity, el.firstChild);
+    }
     body.appendChild(el); scrollDown();
     return el;
   }
@@ -239,7 +262,7 @@
     (list || []).forEach(function (m) {
       if (m.id <= lastId) return;
       lastId = m.id;
-      addMsg(m.text, m.from === 'customer' ? 'me' : 'them', { at: m.at, date: m.date, bot: m.auto });
+      addMsg(m.text, m.from === 'customer' ? 'me' : 'them', { at: m.at, date: m.date, bot: m.auto, product: m.product_url, course: m.course_url, replyIdentity: m.from === 'admin' ? (m.auto ? 'bot' : 'staff') : null });
     });
   }
 
@@ -352,13 +375,16 @@
 
   // أسئلة سريعة: بعضها يُجاب فوراً، وبعضها يُرسل للمتجر
   var chipActions = {
+    support: function () { send('أريد الدعم'); },
     delivery: function () {
+      if (root.dataset.pilotChat === '1') { send('كم أجور التوصيل؟'); return; }
       addMsg('كم أجور التوصيل؟', 'me');
       showTyping().then(function () {
         addMsg('🚚 أجور التوصيل ' + (root.dataset.feeText || (fmt(fee) + ' د.ع لكل المحافظات')) + '، والدفع عند الاستلام.\nتظهر الأجور في ملخص السلة حسب محافظتك قبل تأكيد الطلب.', 'them', { bot: true });
       });
     },
     order: function () {
+      if (root.dataset.pilotChat === '1') { send('أريد معرفة حالة طلبي'); return; }
       addMsg('أريد معرفة حالة طلبي', 'me');
       showTyping().then(function () {
         addMsg('📦 تجد كل طلباتك وحالتها في <a href="/account/">صفحة حسابي</a>.\nإذا عندك سؤال عن طلب معيّن اكتب رقمه هنا وسنرد عليك.', 'them', { bot: true, html: true });

@@ -3,12 +3,14 @@ from django.conf.urls.static import static
 from django.contrib import admin
 from django.contrib.sitemaps.views import sitemap
 from django.urls import include, path
+from django.views.generic import RedirectView
 
 from store import chat, mobile_pos, partner_feed, stock_check, views
 from store.sitemaps import SITEMAPS
 
 
 urlpatterns = [
+    path('admin/support-notifications/', views.push_page, {'support': True}, name='support_push_page'),
     path('admin/', admin.site.urls),
     path('sitemap.xml', sitemap, {'sitemaps': SITEMAPS}, name='django.contrib.sitemaps.views.sitemap'),
     path('robots.txt', views.robots_txt, name='robots_txt'),
@@ -16,6 +18,9 @@ urlpatterns = [
     path('sw.js', views.service_worker, name='service_worker'),
     path('push-sw.js', views.push_sw, name='push_sw'),
     path('push/', views.push_page, name='push_page'),
+    path('push/support/', RedirectView.as_view(pattern_name='support_push_page', permanent=False)),
+    path('push/support/push-sw.js', views.push_sw, name='support_push_sw'),
+    path('push/support/subscribe/', views.push_subscribe, {'support': True}, name='support_push_subscribe'),
     path('push/subscribe/', views.push_subscribe, name='push_subscribe'),
     path('app/', views.install_app, name='install_app'),
     path('', views.home, name='home'),

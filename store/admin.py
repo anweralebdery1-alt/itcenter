@@ -85,6 +85,7 @@ _ADMIN_GROUPS = [
     ('المحتوى التعليمي', ['Course', 'CourseRegistration', 'CourseReview', 'EducationalVideo', 'DownloadableFile']),
     ('مشاريع التخرّج', ['GraduationProject', 'ProjectHelpRequest']),
     ('واجهة الموقع', ['SiteSettings', 'SiteSection', 'TeamMember']),
+    ('الإعدادات', ['SupportPushSettings']),
     ('البرنامج والمزامنة', ['MobilePosProfile', 'PosDevice', 'PosEvent', 'AppRelease', 'PartnerStore']),
     ('المستخدمون والصلاحيات', ['User', 'Group']),
 ]
@@ -109,6 +110,14 @@ def _get_app_list_grouped(request, app_label=None):
             if name in _ADMIN_NAV_NAMES:
                 model['name'] = _ADMIN_NAV_NAMES[name]
             models_by_name[name] = model
+    user = request.user
+    if (user.is_active and user.is_staff and
+            (user.has_perm('store.view_chatthread') or user.has_perm('store.change_chatthread'))):
+        models_by_name['SupportPushSettings'] = {
+            'name': 'إشعارات الدعم', 'object_name': 'SupportPushSettings',
+            'admin_url': reverse('support_push_page'), 'add_url': None,
+            'perms': {'view': True}, 'view_only': True, 'pn_badge': 0,
+        }
     grouped, used = [], set()
     for idx, (title, names) in enumerate(_ADMIN_GROUPS):
         models = [models_by_name[n] for n in names if n in models_by_name]

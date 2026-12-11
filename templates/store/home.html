@@ -335,6 +335,7 @@
   </div>
 
   <div class="product-grid">
+    {% if related_products %}<div class="col-12"><p class="text-muted small">بعض النتائج قطع قريبة من طلبك وليست مطابقة للاسم.</p></div>{% endif %}
     {% for p in products %}
       <div class="product-card">
         <a href="{% url 'product_detail' p.id %}">

@@ -70,11 +70,13 @@
 </style>
 {% endblock %}
 {% block content %}
+<div style="margin:0 0 12px"><a class="button" href="{% url 'support_push_page' %}" style="display:inline-block;padding:8px 14px;border-radius:6px">🔔 إشعارات الدعم</a></div>
+
 <div class="inbox" id="inbox" data-open="{{ open_thread }}" data-wa="{{ wa_intl }}">
   <aside class="ib-side">
     <div class="ib-tools">
       <input type="search" id="ib-q" placeholder="🔎 بحث بالاسم أو الرقم أو النص">
-      <select id="ib-show"><option value="open">المفتوحة</option><option value="all">الكل</option></select>
+      <select id="ib-show"><option value="open">المفتوحة</option><option value="waiting">ينتظرون الدعم</option><option value="all">الكل</option></select>
     </div>
     <div class="ib-list" id="ib-list"><div class="ib-empty">جارٍ التحميل…</div></div>
   </aside>
@@ -85,6 +87,7 @@
       <div class="who"><strong id="ib-who"></strong><span id="ib-meta"></span></div>
       <a class="wa" id="ib-wa" target="_blank" rel="noopener" hidden>واتساب</a>
       <a id="ib-call" hidden>📞 اتصال</a>
+      <button type="button" id="ib-claim" hidden>استلام المحادثة</button>
       <button type="button" id="ib-close">✔ إنهاء المحادثة</button>
     </div>
     <div class="ib-msgs" id="ib-msgs" hidden></div>
@@ -114,7 +117,7 @@
     if (!threads.length) { list.innerHTML = '<div class="ib-empty">لا توجد محادثات بعد</div>'; return; }
     list.innerHTML = threads.map(function (t) {
       return '<button type="button" class="ib-item' + (t.unread ? ' unread' : '') + (current === t.id ? ' active' : '') + '" data-id="' + t.id + '">' +
-        '<div class="ib-row"><span class="ib-name">' + esc(t.name) + (t.closed ? ' ✔' : '') + '</span>' +
+        '<div class="ib-row"><span class="ib-name">' + esc(t.name) + (t.closed ? ' ✔' : '') + (t.needs_support ? ' · ينتظر الدعم' : '') + '</span>' +
         (t.unread ? '<span class="ib-badge">' + t.unread + '</span>' : '') + '<span class="ib-at">' + esc(t.at) + '</span></div>' +
         '<div class="ib-last">' + (t.last_from === 'admin' ? '↩ ' : '') + esc(t.last) + '</div></button>';
     }).join('');
@@ -125,7 +128,7 @@
       .then(function (r) { return r.json(); }).then(function (d) {
         if (d.status !== 'ok') return;
         threads = d.threads; renderThreads();
-        document.title = (d.unread_total ? '(' + d.unread_total + ') ' : '') + 'المحادثات';
+        document.title = d.waiting_total ? '(' + d.waiting_total + ') ينتظرون الدعم' : (d.unread_total ? '(' + d.unread_total + ') ' : '') + 'المحادثات';
       }).catch(function () {});
   }
   function scheduleThreads() { clearTimeout(threadsTimer); threadsTimer = setTimeout(function () { loadThreads().then(scheduleThreads); }, 6000); }

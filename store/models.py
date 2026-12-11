@@ -1287,6 +1287,9 @@ class ChatThread(models.Model):
     admin_unread = models.PositiveIntegerField(default=0, verbose_name='غير مقروءة')
     customer_unread = models.PositiveIntegerField(default=0)
     is_closed = models.BooleanField(default=False, verbose_name='مغلقة')
+    support_state = models.CharField(max_length=8, choices=[('bot', 'آلي'), ('waiting', 'ينتظر الدعم'), ('human', 'بيد الموظف')], default='bot', db_index=True)
+    bot_clarified = models.BooleanField(default=False)
+    bot_product = models.ForeignKey(Product, null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
     created_at = models.DateTimeField(auto_now_add=True)
     last_message_at = models.DateTimeField(default=timezone.now, db_index=True, verbose_name='آخر رسالة')
 

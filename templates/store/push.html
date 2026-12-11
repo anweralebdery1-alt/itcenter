@@ -1,33 +1,32 @@
-{% extends 'store/base.html' %}
-{% block title %}إشعارات الأدمن | {{ settings.site_name }}{% endblock %}
-{% block extra_css %}
-<style>
-  .push-wrap { max-width: 620px; margin: 26px auto; }
-  .push-card { background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 24px; text-align: center; }
-  .push-ico { font-size: 46px; }
-  .push-card h1 { font-size: 22px; font-weight: 900; margin: 10px 0; }
-  .push-card p { color: var(--muted); }
-  #enableBtn { background: linear-gradient(135deg, var(--orange), var(--orange-dark)); color: #fff; border: 0; border-radius: 999px; padding: 14px 34px; font-weight: 900; font-size: 16px; cursor: pointer; margin-top: 14px; }
-  #enableBtn:disabled { opacity: .6; }
-  .push-status { margin-top: 14px; font-weight: 700; }
-  .push-ok { color: #166534; }
-  .push-err { color: #b91c1c; }
-  .push-note { background: #fff7ed; border: 1px dashed #fdba74; color: #9a3412; border-radius: 12px; padding: 14px; margin-top: 18px; font-size: 13px; text-align: start; line-height: 1.9; }
-  .push-count { margin-top: 12px; color: var(--muted); font-size: 13px; }
-</style>
-{% endblock %}
+{% extends push_base %}
+{% block title %}{{ title }} | مركز آي تي{% endblock %}
 {% block content %}
+<style>
+.push-wrap { max-width: 580px; margin: 20px auto; padding: 0 4px; }
+.push-card { background: #fff; color: #152536; border: 1px solid #9babbb; border-radius: 12px; padding: 18px; text-align: start; }
+.push-card h1 { color: #152536; font-size: 22px; font-weight: 800; margin: 0 0 12px; }
+.push-card p, .push-count { color: #26394d; font-size: 16px; line-height: 1.65; }
+.push-ico { font-size: 28px; margin-bottom: 8px; }
+#enableBtn { display: block; box-sizing: border-box; width: 100%; min-height: 48px; padding: 12px; border: 2px solid #174d76; border-radius: 8px; background: #174d76; color: #fff; font: 700 16px system-ui; cursor: pointer; touch-action: manipulation; }
+#enableBtn:focus-visible { outline: 3px solid #152536; outline-offset: 3px; }
+#enableBtn:disabled { background: #33566e; color: #fff; cursor: wait; }
+.push-status { margin-top: 12px; padding: 10px; border-radius: 6px; background: #edf3f8; color: #152536; font: 700 15px system-ui; }
+.push-status.push-ok { background: #e4f5ec; color: #124e2b; }
+.push-status.push-err { background: #fce8e6; color: #791d18; }
+.push-note { background: #fff4dc; border: 1px solid #c98532; color: #5e3510; margin-top: 16px; padding: 10px; border-radius: 6px; font-size: 14px; line-height: 1.7; }
+</style>
 <main class="container-wide">
+  {% if support_push %}<p><a href="{% url 'admin:index' %}">الرجوع إلى لوحة الإدارة</a></p>{% endif %}
   <div class="push-wrap">
     <div class="push-card">
       <div class="push-ico">🔔</div>
-      <h1>إشعارات الطلبات الجديدة</h1>
-      <p>فعّل الإشعارات على هذا الجهاز لتصلك رسالة فوريّة بكل طلب جديد حتى والتطبيق مغلق.</p>
+      <h1>{% if support_push %}إشعارات دعم مركز آي تي{% else %}إشعارات الطلبات الجديدة{% endif %}</h1>
+      <p>{% if support_push %}فعّل الإشعارات على هذا الجهاز حتى يوصلك تنبيه من تتحوّل محادثة لموظف الدعم.{% else %}فعّل الإشعارات على هذا الجهاز لتصلك رسالة فوريّة بكل طلب جديد حتى والتطبيق مغلق.{% endif %}</p>
 
       {% if push_ready %}
         <button type="button" id="enableBtn">تفعيل الإشعارات على هذا الجهاز</button>
-        <div class="push-status" id="status"></div>
-        <div class="push-count">الأجهزة المفعّلة حالياً: {{ subs_count }}</div>
+        <div class="push-status" id="pushStatus" role="status" aria-live="polite">اضغط الزر الأزرق لتسجيل هذا الجهاز.</div>
+        {% if not support_push %}<div class="push-count">الأجهزة المفعّلة حالياً: {{ subs_count }}</div>{% endif %}
       {% else %}
         <div class="push-status push-err">لم يتم إعداد مفاتيح VAPID على الخادم بعد. (شغّل <code>python manage.py vapid_keys</code> وضع الناتج في متغيّر البيئة.)</div>
       {% endif %}
@@ -38,10 +37,9 @@
     </div>
   </div>
 </main>
-{% endblock %}
-{% block extra_js %}
 {% if push_ready %}
 <script>
+(function () {
   var VAPID_PUBLIC = "{{ vapid_public_key }}";
 
   function b64ToUint8(base64) {
@@ -54,34 +52,51 @@
   function getCookie(n) { var v = document.cookie.match('(^|;)\\s*' + n + '\\s*=\\s*([^;]+)'); return v ? v.pop() : ''; }
 
   var btn = document.getElementById('enableBtn');
-  var status = document.getElementById('status');
-  function setStatus(msg, ok) { status.textContent = msg; status.className = 'push-status ' + (ok ? 'push-ok' : 'push-err'); }
+  var statusBox = document.getElementById('pushStatus');
+  function setStatus(msg, ok) { statusBox.textContent = msg; statusBox.className = 'push-status' + (ok === true ? ' push-ok' : ok === false ? ' push-err' : ''); }
 
   btn.addEventListener('click', async function () {
     btn.disabled = true;
+    setStatus('جاري تفعيل الإشعارات…');
     try {
-      if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
+      if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {
         setStatus('هذا الجهاز/المتصفّح لا يدعم الإشعارات. على الآيفون: احفظ الموقع على الشاشة الرئيسية وافتحه من الأيقونة.', false);
         btn.disabled = false; return;
       }
-      var reg = await navigator.serviceWorker.register('/push-sw.js');
-      var perm = await Notification.requestPermission();
-      if (perm !== 'granted') { setStatus('لم تُمنح صلاحية الإشعارات.', false); btn.disabled = false; return; }
-      var sub = await reg.pushManager.subscribe({
+      var perm = Notification.permission;
+      if (perm === 'default') { perm = await Notification.requestPermission(); }
+      if (perm !== 'granted') { setStatus(perm === 'denied' ? 'الإشعارات مرفوضة لهذا التطبيق. افتح إعدادات الآيفون ← الإشعارات ← تطبيق المتجر واسمح بالإشعارات.' : 'لم يتم السماح بعد. اضغط الزر ثم اختر سماح.', false); btn.disabled = false; return; }
+      setStatus('تم السماح. جاري تسجيل جهازك في المتجر…');
+      var reg = await navigator.serviceWorker.register('{% if support_push %}{% url 'support_push_sw' %}{% else %}{% url 'push_sw' %}{% endif %}');
+      if (!reg.active || reg.active.state !== 'activated') {
+        await new Promise(function (resolve, reject) {
+          var worker = reg.installing || reg.waiting || reg.active;
+          if (!worker) { reject(new Error('أعد فتح الصفحة وحاول مرة ثانية.')); return; }
+          var timer = setTimeout(function () { reject(new Error('أعد فتح الصفحة وحاول مرة ثانية.')); }, 8000);
+          function check() {
+            if (worker.state === 'activated') { clearTimeout(timer); resolve(); }
+            if (worker.state === 'redundant') { clearTimeout(timer); reject(new Error('تعذّر تشغيل الإشعارات.')); }
+          }
+          worker.addEventListener('statechange', check);
+          check();
+        });
+      }
+      var sub = await reg.pushManager.getSubscription() || await reg.pushManager.subscribe({
         userVisibleOnly: true,
         applicationServerKey: b64ToUint8(VAPID_PUBLIC)
       });
-      var res = await fetch('/push/subscribe/', {
+      var res = await fetch('{% if support_push %}{% url 'support_push_subscribe' %}{% else %}{% url 'push_subscribe' %}{% endif %}', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCookie('csrftoken') },
         body: JSON.stringify(sub), credentials: 'same-origin'
       });
-      if (res.ok) { setStatus('✅ تم تفعيل الإشعارات على هذا الجهاز.', true); }
+      if (res.ok) { setStatus('تم تفعيل الإشعارات على هذا الجهاز.', true); btn.textContent = 'الإشعارات مفعّلة'; }
       else { setStatus('تعذّر حفظ الاشتراك (' + res.status + ').', false); btn.disabled = false; }
     } catch (e) {
       setStatus('خطأ: ' + e.message, false); btn.disabled = false;
     }
   });
+})();
 </script>
 {% endif %}
 {% endblock %}
