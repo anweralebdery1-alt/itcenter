@@ -59,6 +59,7 @@ urlpatterns = [
     path('check/<str:token>/photo/', stock_check.check_photo, name='stock_check_photo'),
     path('chat/state/', chat.chat_state, name='chat_state'),
     path('chat/send/', chat.chat_send, name='chat_send'),
+    path('chat/mode/', chat.chat_mode, name='chat_mode'),
     # البيع من الهاتف (أنور ومهند) — يكتب أحداث البرنامج نفسها
     path('pos/', mobile_pos.pos_home, name='mobile_pos'),
     path('pos/manifest.webmanifest', mobile_pos.pos_manifest, name='mobile_pos_manifest'),

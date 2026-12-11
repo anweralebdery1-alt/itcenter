@@ -197,6 +197,13 @@ class SiteSettings(ImageCompressMixin, models.Model):
     delivery_fees_by_province = models.TextField(
         default='النجف = 4000', blank=True, verbose_name='أجور توصيل خاصة لمحافظات',
         help_text='سطر لكل محافظة بالشكل: النجف = 4000 — المحافظات غير المذكورة تأخذ الأجور العامة أعلاه.')
+    # بوت الدردشة: متى يعود للرد إن انشغل الموظف
+    bot_wait_minutes = models.PositiveIntegerField(
+        default=10, verbose_name='يعود البوت للرد بعد (دقيقة) إن لم يرد الموظف',
+        help_text='حين يطلب الزبون موظفاً ولا يرد أحد خلال هذه المدة، يرجع البوت يجيبه (وتبقى المحادثة بانتظاركم).')
+    bot_staff_idle_minutes = models.PositiveIntegerField(
+        default=30, verbose_name='يعود البوت بعد آخر رد للموظف بـ (دقيقة)',
+        help_text='بعد أن يرد الموظف، يسكت البوت. إن عاد الزبون يسأل بعد هذه المدة من آخر رد للموظف يجيبه البوت.')
     # بداية جولة «تدقيق المنتجات بالتقليب» الحالية: ما قُلّب قبلها يعود للتدقيق
     check_round_at = models.DateTimeField(null=True, blank=True, editable=False,
                                           verbose_name='بداية جولة التدقيق')
@@ -1290,6 +1297,9 @@ class ChatThread(models.Model):
     support_state = models.CharField(max_length=8, choices=[('bot', 'آلي'), ('waiting', 'ينتظر الدعم'), ('human', 'بيد الموظف')], default='bot', db_index=True)
     bot_clarified = models.BooleanField(default=False)
     bot_product = models.ForeignKey(Product, null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
+    # متى ولماذا حُوّلت للموظف: customer = طلبه الزبون (يسكت البوت مدة)، bot = لم يفهم البوت (يبقى يساعد)
+    handoff_at = models.DateTimeField(null=True, blank=True)
+    handoff_by = models.CharField(max_length=10, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     last_message_at = models.DateTimeField(default=timezone.now, db_index=True, verbose_name='آخر رسالة')
 

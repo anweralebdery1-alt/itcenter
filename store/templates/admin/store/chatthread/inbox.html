@@ -5,6 +5,8 @@
 <style>
   #content { padding-bottom: 0; }
   .inbox [hidden] { display: none !important; }
+  .ib-state { font-size: 12px; font-weight: 800; padding: 4px 10px; border-radius: 999px; background: var(--darkened-bg, #eef2f7); white-space: nowrap; }
+  .ib-state.waiting { background: #fff3e0; color: #b45309; } .ib-state.human { background: #e8f0fb; color: #0B4EA2; } .ib-state.bot { background: #e5f6ea; color: #17803d; }
   .inbox { display: grid; grid-template-columns: 320px 1fr; height: calc(100vh - 170px); min-height: 480px;
     border: 1px solid var(--hairline-color, #e6e9ee); border-radius: 14px; overflow: hidden; background: var(--body-bg, #fff); }
   .ib-side { border-left: 1px solid var(--hairline-color, #e6e9ee); display: flex; flex-direction: column; min-height: 0; }
@@ -87,7 +89,9 @@
       <div class="who"><strong id="ib-who"></strong><span id="ib-meta"></span></div>
       <a class="wa" id="ib-wa" target="_blank" rel="noopener" hidden>واتساب</a>
       <a id="ib-call" hidden>📞 اتصال</a>
-      <button type="button" id="ib-claim" hidden>استلام المحادثة</button>
+      <span id="ib-state" class="ib-state" hidden></span>
+      <button type="button" id="ib-claim" hidden>👤 استلام المحادثة</button>
+      <button type="button" id="ib-tobot" hidden>🤖 إرجاع للبوت</button>
       <button type="button" id="ib-close">✔ إنهاء المحادثة</button>
     </div>
     <div class="ib-msgs" id="ib-msgs" hidden></div>
@@ -151,6 +155,13 @@
     } else { el('ib-wa').hidden = true; el('ib-call').hidden = true; }
     el('ib-close').textContent = t.closed ? '↺ إعادة فتح' : '✔ إنهاء المحادثة';
     el('ib-close').dataset.closed = t.closed ? '1' : '0';
+    var st = t.state || '';
+    var labels = { bot: '🤖 البوت يجيب', waiting: '⏳ ينتظر موظفاً', human: '👤 بيد الموظف' };
+    el('ib-state').hidden = !st || t.closed;
+    el('ib-state').textContent = labels[st] || '';
+    el('ib-state').className = 'ib-state ' + st;
+    el('ib-claim').hidden = !st || st === 'human' || t.closed;
+    el('ib-tobot').hidden = !st || st === 'bot' || t.closed;
   }
   function loadMsgs(initial) {
     if (!current) return Promise.resolve();
@@ -215,6 +226,12 @@
   form.querySelector('button[type=submit]').addEventListener('pointerdown', function (e) { if (document.activeElement === ta) e.preventDefault(); });
   ta.addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); reply(ta.value); } });
   el('ib-quick').addEventListener('click', function (e) { var b = e.target.closest('[data-q]'); if (b) { ta.value = b.dataset.q; ta.focus(); } });
+  el('ib-claim').addEventListener('click', function () {
+    post({ action: 'claim' }).then(function () { loadMsgs(false); loadThreads(); });
+  });
+  el('ib-tobot').addEventListener('click', function () {
+    post({ action: 'to_bot' }).then(function () { loadMsgs(false); loadThreads(); });
+  });
   el('ib-close').addEventListener('click', function () {
     var closed = this.dataset.closed === '1';
     post({ action: closed ? 'reopen' : 'close' }).then(function () { loadMsgs(false); loadThreads(); });

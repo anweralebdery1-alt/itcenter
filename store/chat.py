@@ -84,12 +84,39 @@ def chat_state(request):
     if request.GET.get('open') == '1' and thread.customer_unread:
         ChatThread.objects.filter(pk=thread.pk).update(customer_unread=0)
         thread.customer_unread = 0
-    return JsonResponse({
+    data = {
         'status': 'ok', 'thread': True,
         'messages': [_msg_json(m) for m in msgs],
         'unread': thread.customer_unread,
         'has_contact': bool(thread.phone),
-    })
+    }
+    if settings.PILOT_CHAT_ENABLED:
+        from .pilot_chat import public_mode
+        data['mode'] = public_mode(thread)
+    return JsonResponse(data)
+
+
+@require_POST
+def chat_mode(request):
+    """زر الزبون في نافذة الدردشة: 🤖 البوت / 👤 موظف."""
+    if not settings.PILOT_CHAT_ENABLED:
+        return JsonResponse({'status': 'error', 'error': 'disabled'}, status=404)
+    try:
+        data = json.loads(request.body.decode('utf-8') or '{}')
+    except (ValueError, UnicodeDecodeError):
+        data = {}
+    mode = data.get('mode') if hasattr(data, 'get') else None
+    if mode not in ('bot', 'human'):
+        return JsonResponse({'status': 'error', 'error': 'mode'}, status=400)
+    thread = _session_thread(request)
+    if thread is None:
+        if mode == 'bot':
+            return JsonResponse({'status': 'ok', 'mode': 'bot', 'messages': []})
+        return JsonResponse({'status': 'error', 'error': 'اكتب رسالتك أولاً ثم اطلب الموظف'}, status=400)
+    from .pilot_chat import public_mode, switch_mode
+    out = switch_mode(thread.pk, mode)
+    thread.refresh_from_db()
+    return JsonResponse({'status': 'ok', 'mode': public_mode(thread), 'messages': [_msg_json(m) for m in out]})
 
 
 @require_POST
@@ -148,8 +175,10 @@ def chat_send(request):
 
     if settings.PILOT_CHAT_ENABLED:
         from .pilot_chat import record_message
+        from .pilot_chat import public_mode
         out = record_message(thread.pk, text, page)
-        return JsonResponse({'status': 'ok', 'messages': [_msg_json(m) for m in out]})
+        thread.refresh_from_db()
+        return JsonResponse({'status': 'ok', 'mode': public_mode(thread), 'messages': [_msg_json(m) for m in out]})
 
     was_unread = thread.admin_unread
     msg = ChatMessage.objects.create(thread=thread, sender='customer', text=text)
@@ -182,6 +211,7 @@ def _thread_json(t, last=None):
         'unread': t.admin_unread,
         'closed': t.is_closed,
         'needs_support': settings.PILOT_CHAT_ENABLED and not t.is_closed and t.support_state == 'waiting',
+        'state': t.support_state if settings.PILOT_CHAT_ENABLED else '',
         'last': (last.text[:80] if last else ''),
         'last_from': (last.sender if last else ''),
         'at': timezone.localtime(t.last_message_at).strftime('%m-%d %H:%M'),
@@ -248,6 +278,10 @@ def admin_reply(request, pk):
     action = data.get('action')
     if settings.PILOT_CHAT_ENABLED and action == 'claim':
         ChatThread.objects.filter(pk=pk).update(support_state='human', is_closed=False, admin_unread=0)
+        return JsonResponse({'status': 'ok'})
+    if settings.PILOT_CHAT_ENABLED and action == 'to_bot':
+        ChatThread.objects.filter(pk=pk).update(support_state='bot', handoff_at=None, handoff_by='',
+                                                bot_clarified=False, admin_unread=0)
         return JsonResponse({'status': 'ok'})
     if action in ('close', 'reopen'):
         ChatThread.objects.filter(pk=pk).update(is_closed=(action == 'close'))

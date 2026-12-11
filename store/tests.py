@@ -5,7 +5,7 @@ from html import unescape
 
 from django.core.exceptions import ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.test import TestCase, override_settings
+from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 from PIL import Image
 
@@ -1558,3 +1558,90 @@ class PartnerFeedTests(TestCase):
         self.assertContains(r, 'شمس العراق')
         self.assertContains(r, '✓ متزامن')
         self.assertEqual(self.client.get('/api/partner/v1/docs/', HTTP_HOST='localhost').status_code, 200)
+
+
+@override_settings(PILOT_CHAT_ENABLED=True, PILOT_CHAT_WEB_PUSH=False, PILOT_SEARCH_ENABLED=False)
+class BotHandoffTests(TestCase):
+    """البوت والموظف: الزر، الرجوع التلقائي بعد مدة، والمحادثة المغلقة."""
+
+    def setUp(self):
+        Product.objects.create(name='DHT11 Temperature Sensor | حساس حرارة ورطوبة DHT11', sku='40',
+                               sell_price=3000, quantity=5, reviewed=True)
+
+    def _send(self, text):
+        return self.client.post('/chat/send/', data=json.dumps({'text': text, 'page': '/'}),
+                                content_type='application/json', HTTP_HOST='localhost').json()
+
+    def _mode(self, mode):
+        return self.client.post('/chat/mode/', data=json.dumps({'mode': mode}),
+                                content_type='application/json', HTTP_HOST='localhost').json()
+
+    def _thread(self):
+        from .models import ChatThread
+        return ChatThread.objects.get()
+
+    def test_button_switches_and_bot_stays_quiet_until_timeout(self):
+        from datetime import timedelta
+
+        from django.utils import timezone
+
+        from .models import ChatThread
+        r = self._send('السلام عليكم')
+        self.assertEqual(r['mode'], 'bot')
+        self.assertEqual(len(r['messages']), 2)
+        r = self._mode('human')
+        self.assertEqual(r['mode'], 'human')
+        self.assertEqual(self._thread().support_state, 'waiting')
+        r = self._send('هلا')                                   # الموظف لم يرد بعد، والمدة لم تنتهِ
+        self.assertEqual(len(r['messages']), 1)
+        ChatThread.objects.update(handoff_at=timezone.now() - timedelta(minutes=11))
+        r = self._send('هلا')                                   # مرّت 10 دقائق بلا رد → يعود البوت
+        self.assertEqual(len(r['messages']), 2)
+        self.assertIn('موظف الدعم ما رد بعد', r['messages'][1]['text'])
+        self.assertEqual(self._thread().support_state, 'waiting')   # يبقى مُعلَّماً للموظف
+        r = self._mode('bot')
+        self.assertEqual(r['mode'], 'bot')
+        self.assertEqual(self._thread().support_state, 'bot')
+
+    def test_bot_keeps_helping_when_it_was_the_one_that_handed_off(self):
+        self._send('عندي مشكلة بالطلب')                         # تحويل من البوت (شكوى)
+        t = self._thread()
+        self.assertEqual((t.support_state, t.handoff_by), ('waiting', 'bot'))
+        r = self._send('هلا')
+        self.assertEqual(len(r['messages']), 2)                # البوت يبقى يجيب
+        self.assertEqual(r['mode'], 'bot')
+
+    def test_staff_reply_silences_bot_then_it_returns_after_idle(self):
+        from datetime import timedelta
+
+        from django.contrib.auth.models import User
+        from django.utils import timezone
+
+        from .models import ChatMessage, ChatThread
+        self._send('هلا')
+        t = self._thread()
+        boss = User.objects.create_superuser('sup', 's@x.com', 'pw-12345678')
+        staff = Client()
+        staff.force_login(boss)
+        staff.post(reverse('admin:store_chat_reply', args=[t.pk]), data=json.dumps({'text': 'أهلاً، كيف أساعدك؟'}),
+                   content_type='application/json')
+        self.assertEqual(self._thread().support_state, 'human')
+        self.assertEqual(len(self._send('شكراً')['messages']), 1)   # الموظف حاضر → البوت ساكت
+        ChatMessage.objects.filter(admin_user__isnull=False).update(created_at=timezone.now() - timedelta(minutes=31))
+        self.assertEqual(len(self._send('هلا')['messages']), 2)     # مرّت 30 دقيقة → يعود البوت
+        # الموظف يعيدها للبوت من صندوق المحادثات
+        ChatThread.objects.update(support_state='human')
+        staff.post(reverse('admin:store_chat_reply', args=[t.pk]), data=json.dumps({'action': 'to_bot'}),
+                   content_type='application/json')
+        self.assertEqual(self._thread().support_state, 'bot')
+
+    def test_closed_thread_restarts_with_the_bot_and_hash_requests_staff(self):
+        from .models import ChatThread
+        self._send('هلا')
+        ChatThread.objects.update(is_closed=True, support_state='human')
+        r = self._send('هلا')
+        self.assertEqual(len(r['messages']), 2)
+        self.assertEqual(self._thread().support_state, 'bot')
+        r = self._send('#')
+        self.assertEqual(r['mode'], 'human')
+        self.assertIn('حوّلتك لموظف الدعم', r['messages'][1]['text'])

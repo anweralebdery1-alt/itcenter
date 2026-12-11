@@ -252,29 +252,97 @@ def _signal(thread_id):
     )
 
 
+# ------------------------------------------------------------ البوت والموظف
+# الحالات: bot = البوت يجيب · waiting = حُوّلت للموظف ولم يرد بعد · human = الموظف يرد.
+# التحويل نوعان (handoff_by):
+#   customer — الزبون طلب موظفاً: يسكت البوت حتى يرد الموظف، أو تمرّ «مدة الانتظار» فيعود يساعد.
+#   bot      — البوت لم يفهم أو السؤال يحتاج موظفاً: يُبلَّغ الموظف لكن البوت يبقى يجيب ما يقدر عليه.
+
+EXPLICIT_HUMAN = re.compile(r'(?:^|\s)(?:موظف|بشري|انسان|اريد الدعم|الدعم الفني|كلمني|اكلم|احجي ويا|احچي ويا|ابي اكلم|تواصل مع)(?:\s|$)')
+RESUMED_NOTE = 'موظف الدعم ما رد بعد — لحد ما يتوفر أحاول أساعدك 🤖 (تگدر ترجع للموظف من زر «👤 موظف»).'
+TO_HUMAN = 'تمام، حوّلتك لموظف الدعم 👤 — يرد عليك هنا أول ما يتوفر. إذا تحب ترجع للبوت اضغط «🤖 البوت».'
+TO_BOT = 'رجعت وياك 🤖 تفضّل اسأل عن أي قطعة، سعرها، توفرها أو التوصيل.'
+
+
+def explicit_human(question):
+    raw = question.strip()
+    if raw in {'#', '＃', '♯'}:
+        return True
+    return bool(EXPLICIT_HUMAN.search(' ' + normalize(raw) + ' '))
+
+
+def _last_staff_at(thread):
+    return (ChatMessage.objects.filter(thread=thread, sender='admin', admin_user__isnull=False)
+            .order_by('-id').values_list('created_at', flat=True).first())
+
+
+def bot_turn(thread, now, conf):
+    """هل يجيب البوت على رسالة الزبون الآن؟ يرجع (نعم/لا، ملاحظة تسبق الجواب)."""
+    from datetime import timedelta
+    state = thread.support_state
+    if state == 'bot':
+        return True, ''
+    if state == 'waiting':
+        if thread.handoff_by != 'customer' or not thread.handoff_at:
+            return True, ''
+        if now - thread.handoff_at >= timedelta(minutes=conf.bot_wait_minutes or 0):
+            return True, RESUMED_NOTE
+        return False, ''
+    # human: الموظف رد — نسكت ما دام حاضراً
+    last = _last_staff_at(thread)
+    if last is None or now - last >= timedelta(minutes=conf.bot_staff_idle_minutes or 0):
+        return True, ''
+    return False, ''
+
+
+def public_mode(thread):
+    """ما يراه الزبون على الزر: bot أو human."""
+    if thread.support_state == 'human' or (thread.support_state == 'waiting' and thread.handoff_by == 'customer'):
+        return 'human'
+    return 'bot'
+
 
 @transaction.atomic
 def record_message(thread_id, question, page=''):
+    from django.utils import timezone
+
+    from .models import SiteSettings
     # Locks the thread on PostgreSQL so a staff reply and bot reply cannot race.
     thread = ChatThread.objects.select_for_update().get(pk=thread_id)
+    now = timezone.now()
+    conf = SiteSettings.load()
     message = ChatMessage.objects.create(thread=thread, sender='customer', text=question)
     messages = [message]
-    mode = thread.support_state
     updates = {'last_message_at': message.created_at, 'is_closed': False}
     if thread.is_closed:
-        mode = 'waiting'
-        updates.update(support_state=mode, bot_product_id=None, bot_clarified=False)
-        transaction.on_commit(lambda: _signal(thread_id))
-        message_out = ChatMessage.objects.create(thread=thread, sender='admin', text=TRANSFER)
-        messages.append(message_out)
-    elif mode == 'bot':
-        text, mode, product_id, clarified = _choose(thread, question, page)
-        updates.update(support_state=mode, bot_product_id=product_id, bot_clarified=clarified)
-        message_out = ChatMessage.objects.create(thread=thread, sender='admin', text=text)
-        messages.append(message_out)
-        if mode == 'waiting':
-            transaction.on_commit(lambda: _signal(thread_id))
-    if mode in ('waiting', 'human'):
+        # محادثة أُنهيت ثم عاد الزبون: تبدأ من جديد مع البوت
+        thread.support_state, thread.handoff_by, thread.handoff_at = 'bot', '', None
+        thread.bot_product_id, thread.bot_clarified = None, False
+        updates.update(support_state='bot', handoff_by='', handoff_at=None, bot_product_id=None, bot_clarified=False)
+    state = thread.support_state
+    answer, note = bot_turn(thread, now, conf)
+    if answer:
+        text, new_state, product_id, clarified = _choose(thread, question, page)
+        if new_state == 'waiting':
+            by = 'customer' if explicit_human(question) else 'bot'
+            if state != 'waiting' or by == 'customer':
+                updates.update(handoff_at=now, handoff_by=by)
+                transaction.on_commit(lambda: _signal(thread_id))
+            if by == 'customer':
+                text = TO_HUMAN
+            final = 'waiting'
+        else:
+            # الموظف ما زال مطالَباً بالرد إن كان الزبون قد طلبه — نُبقي العلامة
+            final = 'waiting' if state == 'waiting' else 'bot'
+            if note:
+                updates['handoff_by'] = 'bot'     # عاد البوت يساعد؛ الموظف يبقى مُبلَّغاً
+        if note:
+            text = note + '\n' + text
+        updates.update(support_state=final, bot_product_id=product_id, bot_clarified=clarified)
+        messages.append(ChatMessage.objects.create(thread=thread, sender='admin', text=text))
+    else:
+        final = state
+    if final in ('waiting', 'human'):
         updates['admin_unread'] = F('admin_unread') + 1
     if len(messages) == 2:
         updates['last_message_at'] = messages[-1].created_at
@@ -282,3 +350,25 @@ def record_message(thread_id, question, page=''):
     return messages
 
 
+@transaction.atomic
+def switch_mode(thread_id, mode):
+    """زر الزبون: human = أريد موظفاً، bot = أرجع للبوت. يرجع رسائل التأكيد."""
+    from django.utils import timezone
+    thread = ChatThread.objects.select_for_update().get(pk=thread_id)
+    now = timezone.now()
+    if mode == 'human':
+        if public_mode(thread) == 'human':
+            return []
+        msg = ChatMessage.objects.create(thread=thread, sender='admin', text=TO_HUMAN)
+        ChatThread.objects.filter(pk=thread_id).update(
+            support_state='waiting', handoff_at=now, handoff_by='customer', is_closed=False,
+            admin_unread=F('admin_unread') + 1, last_message_at=msg.created_at)
+        transaction.on_commit(lambda: _signal(thread_id))
+        return [msg]
+    if public_mode(thread) == 'bot' and thread.support_state == 'bot':
+        return []
+    msg = ChatMessage.objects.create(thread=thread, sender='admin', text=TO_BOT)
+    ChatThread.objects.filter(pk=thread_id).update(
+        support_state='bot', handoff_at=None, handoff_by='', bot_clarified=False, is_closed=False,
+        last_message_at=msg.created_at)
+    return [msg]
