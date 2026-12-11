@@ -1300,6 +1300,8 @@ class ChatThread(models.Model):
     # متى ولماذا حُوّلت للموظف: customer = طلبه الزبون (يسكت البوت مدة)، bot = لم يفهم البوت (يبقى يساعد)
     handoff_at = models.DateTimeField(null=True, blank=True)
     handoff_by = models.CharField(max_length=10, blank=True)
+    # آخر قائمة اقترحها البوت (أرقام المنتجات) — يختار الزبون منها برقمها 1، 2، 3…
+    bot_choices = models.CharField(max_length=120, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     last_message_at = models.DateTimeField(default=timezone.now, db_index=True, verbose_name='آخر رسالة')
 

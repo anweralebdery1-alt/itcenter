@@ -180,6 +180,8 @@ if VAPID_PRIVATE_KEY_B64:
 PILOT_SEARCH_MODEL = os.getenv("PILOT_SEARCH_MODEL", "")
 PILOT_SEARCH_INDEX = os.getenv("PILOT_SEARCH_INDEX", "")
 PILOT_SEARCH_ENABLED = env_bool("PILOT_SEARCH_ENABLED", False)
+# مقبس خدمة النموذج المشتركة (store/embed_server.py) — فارغ = تحميل النموذج داخل العملية
+PILOT_EMBED_SOCKET = os.getenv("PILOT_EMBED_SOCKET", "")
 
 PILOT_CHAT_ENABLED = env_bool("PILOT_CHAT_ENABLED", False)
 PILOT_CHAT_WEB_PUSH = env_bool("PILOT_CHAT_WEB_PUSH", True)

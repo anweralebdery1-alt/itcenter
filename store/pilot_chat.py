@@ -6,11 +6,12 @@ from django.db import transaction
 from django.db.models import F, Q
 from django.urls import reverse
 
-from .local_search import normalize, rank
+from .local_search import keyword_search, normalize, rank
 from .models import ChatMessage, ChatThread, Course, Product
 
-TRANSFER = 'حوّلت رسالتك لفريق الدعم. يردّون عليك هنا أول ما يتوفرون.'
-CLARIFY = 'تگدر تكتب اسم القطعة أو رقمها، أو تگلي شنو تريد تسوي بيها؟'
+TRANSFER = 'بلّغت فريق الدعم وراح يردّون عليك هنا أول ما يتوفرون. وبالأثناء تگدر تسألني عن أي قطعة 🤖'
+CLARIFY = ('ما گدرت أعرف القطعة من كلامك 🤔 اكتب اسمها (عربي أو إنكليزي) أو رقم الموديل مثل DHT11 أو HC-SR04، '
+           'أو گلي شنو تريد تسوي بيها، أو اضغط «👤 موظف».')
 STOP = re.compile(r'\b(موظف|بشري|انسان|الدعم|دعم|مشكلة|مشكله|شكوى|استرجاع|استبدال|الغاء|ضمان|طلباتي|طلبي)\b')
 TECH = re.compile(r'\b(?:يصلح|توافق|يتوافق|التركيب|تحترق|يحترق|فولتية|فولتيه|شلون اربط|شلون اوصل|شلون اشبك|الربط|(?:ت|ي)شتغل (?:ويه|ويا|مع|على))\b')
 SHIPPING = re.compile(r'\b(?:التوصيل|التوصيله|توصيل|توصلون|يصل الطلب|الشحن|تشحنون)\b')
@@ -20,6 +21,9 @@ GREET = {'السلام عليكم','سلام عليكم','هلا','هلو','مر
 YES = {'نعم','اي','اي نعم','صح','صحيح','هذا هو','هي نفسها','تمام هاي'}
 FOLLOW_WORDS = set('زين تمام اي نعم اوكي ها هاي هذي هذا هو هي وهو وهي بعد بعده بعدها اكو بعدكم هسه هسا حاليا اليوم شكد كم بكم السعر سعر سعرها سعره سعرهم متوفر متوفره متوفرة متوافر متوافره موجود موجودة موجوده موجودين عندكم منها منه المبلغ'.split())
 PRICE_STOCK = set('شكد كم بكم السعر سعر سعرها سعره سعرهم المبلغ متوفر متوفره متوفرة متوافر متوافره موجود موجودة موجوده موجودين اكو'.split())
+PROJECT = re.compile(r'(?:^|\s)(?:مشروع|مشاريع|مشروعي|مشروعنا|تخرج|التخرج)(?:\s|$)')
+PROJECT_HELP = ('نساعدك بمشروعك 👍 بلّغت فريقنا الفني حتى يتواصل وياك بخصوص القطع والتنفيذ. '
+                'وتگدر تشوف مشاريع التخرج اللي ننفذها وتطلب مساعدة من هنا:\n/graduation-projects/')
 NO_MORE = re.compile(r'\b(?:ما اعرف|ما ادري|ما عندي اسم ثاني|ما عندي رقم ثاني|بس هذا الرقم)\b')
 ASCII_CODE = re.compile(r'(?<![A-Za-z0-9-])[A-Za-z0-9]+(?:[-_][A-Za-z0-9]+)*(?![A-Za-z0-9-])')
 PROVINCES = {
@@ -57,6 +61,58 @@ def _facts(p):
     price = p.sell_price
     price_text = f'السعر المعروض بالموقع {price:,.0f} د.ع.' if price and math.isfinite(price) and price > 0 else 'السعر مو معروض هسّه. اكتب «أريد الدعم» حتى يتأكد الموظف.'
     return f'{_label(p)}: {_stock(p)}. {price_text}\n{p.get_absolute_url()}'
+
+
+def _present(thread, items):
+    """قطعة واحدة ← تفاصيلها. أكثر ← قائمة مرقّمة بالسعر والتوفر يختار منها الزبون برقمها."""
+    if len(items) == 1:
+        return _facts(items[0]), 'bot', items[0].pk, False
+    items = items[:4]
+    thread._new_choices = ','.join(str(p.pk) for p in items)
+    lines = [f'{i}) {_short_facts(p)}' for i, p in enumerate(items, 1)]
+    return 'لگيت هاي القطع:\n' + '\n'.join(lines) + '\nاكتب رقم القطعة حتى أعطيك تفاصيلها ورابطها.', 'bot', None, True
+
+
+def _excerpt(p):
+    desc = re.sub(r'\s+', ' ', p.description or '').strip()
+    if desc:
+        return desc[:230] + ('…' if len(desc) > 230 else '')
+    specs = p.specifications if isinstance(p.specifications, dict) else {}
+    return '؛ '.join(f'{k}: {v}' for k, v in list(specs.items())[:4])
+
+
+def _find(query, raw=''):
+    """أقرب القطع لكلام الزبون: الاسم/الرمز بالضبط، ثم الكلمات والمرادفات، ثم البحث بالمعنى."""
+    first = list(_public().filter(Q(name__iexact=query) | Q(sku__iexact=query)).order_by('name', 'pk')[:4])
+    if first:
+        return first
+    found = keyword_search(query, _public(), 6)
+    if found:
+        full = [p for p, ok in found if ok]
+        return full or [p for p, _ in found]
+    ranked = rank(query, _public(), 4, 'featured')
+    return ranked[0] if ranked else []
+
+
+def _tech_answer(raw, q, thread):
+    """سؤال فني عن قطعة («يشتغل مع…»، «فولتيته؟»): نجيب من وصفها ومواصفاتها بدل التحويل فوراً."""
+    query = TECH.sub(' ', QUERY_SUFFIX.sub('', QUERY_PREFIX.sub('', q))).strip()
+    items = []
+    groups = _model_mentions(raw, q)
+    if len(groups) == 1 and len(groups[0][1]) == 1:
+        items = groups[0][1]
+    elif query:
+        items = _find(query)[:1]
+    if not items and thread.bot_product_id:
+        items = list(_public().filter(pk=thread.bot_product_id)[:1])
+    if not items:
+        return None
+    p = items[0]
+    excerpt = _excerpt(p)
+    text = (f'{_label(p)}: {_stock(p)}، ' + (f'{p.sell_price:,.0f} د.ع.' if p.sell_price else 'السعر مو معروض هسّه.') +
+            (f'\n{excerpt}' if excerpt else '') +
+            '\nللتوافق وطريقة الربط بالتفصيل اضغط «👤 موظف» ويرد عليك فني.\n' + p.get_absolute_url())
+    return text, 'bot', p.pk, False
 
 
 def _past_question(thread):
@@ -164,10 +220,19 @@ def _choose(thread,question,page=''):
     q=normalize(raw)
     if raw.strip() in {'#','＃','♯'}:
         return TRANSFER,'waiting',None,False
+    pick = raw.strip()
+    if getattr(thread, 'bot_choices', '') and pick.isdigit() and 1 <= int(pick) <= 6:
+        ids = [int(x) for x in thread.bot_choices.split(',') if x.isdigit()]
+        if int(pick) <= len(ids):
+            p = _public().filter(pk=ids[int(pick) - 1]).first()
+            if p:
+                return _facts(p), 'bot', p.pk, False
     if re.search(r'\b(?:بالجملة|بالجمله|الجملة|الجمله|جملة|جمله|المخزون|مخزون|مخزونكم|كمية|كميه|الكمية|الكميه|كم قطعة|كم قطعه|شكد قطعة|شكد باقي|كم باقي)\b|(?<![-\w])[0-9]{1,6}\s*(?:قطعة|قطعه|قطع|حبة|حبه|حبات|بيس)\b', q):
         return 'حوّلت استفسارك لفريق الدعم حتى يتابعون وياك تفاصيل الطلب.','waiting',None,False
-    if STOP.search(q) or TECH.search(q):
+    if STOP.search(q):
         return TRANSFER,'waiting',None,False
+    if TECH.search(q):
+        return _tech_answer(raw, q, thread) or (TRANSFER, 'waiting', None, False)
     if q in GREET:
         return 'هلا بيك! آني مساعد المتجر الآلي. شنو تدور عليه؟','bot',thread.bot_product_id,thread.bot_clarified
     previous=normalize(_past_question(thread)) if thread.bot_clarified or any(normalize(n) in q for n in PROVINCES) else ''
@@ -203,6 +268,9 @@ def _choose(thread,question,page=''):
             p=groups[0][1][0]
             return _facts(p),'bot',p.pk,False
         if len(groups)==1 and not groups[0][1]:
+            alt = _find(QUERY_SUFFIX.sub('',QUERY_PREFIX.sub('',q)).strip())
+            if alt:
+                return _present(thread, alt)
             if thread.bot_clarified:
                 return TRANSFER,'waiting',None,False
             return f'ما لگيت الموديل {groups[0][0]} بالمتجر. راجعلي الكود أو اكتب اسم القطعة.','bot',None,True
@@ -222,18 +290,15 @@ def _choose(thread,question,page=''):
             p=_public().filter(name__icontains='photoresistor').filter(name__icontains='LDR').order_by('pk').first()
             if p and not thread.bot_clarified:
                 return f'أقرب قطعة لهالشي هي المقاومة الضوئية LDR. تقصد هاي؟\n{p.get_absolute_url()}','bot',p.pk,True
-        first=list(_public().filter(Q(name__iexact=query)|Q(sku__iexact=query)).order_by('name','pk')[:4])
-        ranked=rank(query,_public(),4,'featured') if not first else (first,False)
-        if ranked:
-            items,related=ranked
-            if len(items)==1 and not related:
-                return _facts(items[0]),'bot',items[0].pk,False
-            if len(items)==1 and not thread.bot_clarified:
-                p=items[0]
-                return f'أقرب قطعة لكلامك هي {_label(p)}. تقصد هاي القطعة؟\n{p.get_absolute_url()}','bot',p.pk,True
-            if len(items)>1 and not thread.bot_clarified:
-                choices='، '.join(_label(p) for p in items[:3])
-                return f'لگيت أكثر من قطعة: {choices}. شنو الموديل اللي تقصده؟','bot',None,True
+        if PROJECT.search(' '+q+' '):
+            parts=re.sub(r'(?:^|\s)(?:مشروع|مشاريع|مشروعي|مشروعنا|تخرج|التخرج|لمشروع|بمشروع)(?=\s|$)',' ',query).strip()
+            items=_find(parts, raw) if parts else []
+            if not items:
+                return PROJECT_HELP,'waiting',None,False
+        else:
+            items=_find(query, raw)
+        if items:
+            return _present(thread, items)
     if thread.bot_clarified:
         return TRANSFER,'waiting',None,False
     return CLARIFY,'bot',None,True
@@ -338,7 +403,8 @@ def record_message(thread_id, question, page=''):
                 updates['handoff_by'] = 'bot'     # عاد البوت يساعد؛ الموظف يبقى مُبلَّغاً
         if note:
             text = note + '\n' + text
-        updates.update(support_state=final, bot_product_id=product_id, bot_clarified=clarified)
+        updates.update(support_state=final, bot_product_id=product_id, bot_clarified=clarified,
+                       bot_choices=getattr(thread, '_new_choices', ''))
         messages.append(ChatMessage.objects.create(thread=thread, sender='admin', text=text))
     else:
         final = state

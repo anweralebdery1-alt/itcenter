@@ -1645,3 +1645,47 @@ class BotHandoffTests(TestCase):
         r = self._send('#')
         self.assertEqual(r['mode'], 'human')
         self.assertIn('حوّلتك لموظف الدعم', r['messages'][1]['text'])
+
+
+@override_settings(PILOT_CHAT_ENABLED=True, PILOT_CHAT_WEB_PUSH=False, PILOT_SEARCH_ENABLED=False)
+class BotUnderstandingTests(TestCase):
+    """البحث بالكلمات والمرادفات والأخطاء الإملائية، والقائمة المرقّمة، والسؤال الفني."""
+
+    def setUp(self):
+        mk = lambda name, sku, price, qty=5, desc='': Product.objects.create(
+            name=name, sku=sku, sell_price=price, quantity=qty, reviewed=True, description=desc)
+        self.dht = mk('DHT11 Temperature Sensor | حساس حرارة ورطوبة DHT11', '40', 3500)
+        self.servo = mk('SG90 Servo Motor | محرك سيرفو صغير SG90', '41', 2250,
+                        desc='محرك سيرفو بزاوية 180 درجة ويعمل بجهد 4.8–6V')
+        self.lcd = mk('LCD 16×2 Green 5V | شاشة LCD ‏16×2 خضراء 5V', '42', 2750)
+        self.pump = mk('Mini Submersible Pump | مضخة ماء غاطسة صغيرة', '43', 3750)
+        self.box = mk('Arduino Uno case | علبة اردوينو اونو', '44', 2000)
+        self.uno = mk('arduino uno | اردوينو اونو', '45', 11750)
+
+    def _ask(self, text):
+        return self.client.post('/chat/send/', data=json.dumps({'text': text, 'page': '/'}),
+                                content_type='application/json', HTTP_HOST='localhost').json()['messages'][-1]['text']
+
+    def test_synonyms_typos_and_iraqi_names(self):
+        self.assertIn('DHT11', self._ask('عندكم حساس حرارة؟'))
+        self.assertIn('DHT11', self._ask('حساص حراره'))
+        self.assertIn('SG90', self._ask('ابي سيرفو'))
+        self.assertIn('16×2', self._ask('عندكم شاشة 16x2'))
+        self.assertIn('مضخة', self._ask('اريد ماطور ماي'))
+
+    def test_main_product_before_accessory_and_pick_by_number(self):
+        reply = self._ask('شكد سعر الاردوينو اونو')
+        self.assertLess(reply.index('اردوينو اونو:'), reply.index('علبة'))
+        self.assertIn('11,750', self._ask('1'))
+
+    def test_technical_question_answers_from_product_data(self):
+        from .models import ChatThread
+        reply = self._ask('هل يصلح سيرفو SG90 مع اردوينو')
+        self.assertIn('4.8–6V', reply)
+        self.assertEqual(ChatThread.objects.get().support_state, 'bot')
+
+    def test_project_request_reaches_the_team(self):
+        from .models import ChatThread
+        self.assertIn('/graduation-projects/', self._ask('احتاج مساعدة بمشروع تخرج'))
+        t = ChatThread.objects.get()
+        self.assertEqual((t.support_state, t.handoff_by), ('waiting', 'bot'))
