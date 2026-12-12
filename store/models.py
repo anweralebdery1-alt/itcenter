@@ -1364,7 +1364,7 @@ class StockCheckLink(models.Model):
 
 class StockCheck(models.Model):
     """كل تقليبة بطاقة، مع القيم السابقة للتراجع وللإحصاء."""
-    ACTIONS = [('ok', 'مؤكَّد وظاهر'), ('hide', 'مخفي')]
+    ACTIONS = [('ok', 'مؤكَّد وظاهر'), ('hide', 'مخفي'), ('grey', 'للتأكيد بالمحل')]
     link = models.ForeignKey(StockCheckLink, null=True, blank=True, on_delete=models.SET_NULL, related_name='checks')
     product = models.ForeignKey(Product, on_delete=models.CASCADE, related_name='stock_checks')
     action = models.CharField(max_length=10, choices=ACTIONS)
@@ -1375,6 +1375,8 @@ class StockCheck(models.Model):
     new_sell = models.FloatField(null=True, blank=True)
     old_name = models.CharField(max_length=300, blank=True)
     old_verified_by = models.CharField(max_length=60, blank=True)
+    # القائمة الرمادية: سبب التأجيل (والسعر المقترح في new_sell إن كُتب) — لا يتغيّر المنتج نفسه
+    note = models.CharField(max_length=200, blank=True)
     old_verified_at = models.DateTimeField(null=True, blank=True)
     new_name = models.CharField(max_length=300, blank=True)
     undone = models.BooleanField(default=False)

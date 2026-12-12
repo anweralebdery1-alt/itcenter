@@ -46,6 +46,7 @@
         <span class="pn-badge ok">أُكِّد وظهر {{ pr.ok }}</span>
         <span class="pn-badge">أُخفي {{ pr.hidden }}</span>
         <span class="pn-badge warn">أسعار تغيّرت {{ pr.prices }}</span>
+        <span class="pn-badge" style="background:#eceef1;color:#4b5563">⏳ للتأكيد بالمحل {{ pr.grey }}</span>
       </div>
     </div>
     <form method="post" action="{% url 'admin:store_stockchecklink_new_round' %}" onsubmit="return confirm('بدء جولة جديدة؟ كل المنتجات ستعود للبطاقات لتُدقَّق من جديد (لا يتغيّر شيء في المنتجات نفسها).')">
@@ -75,6 +76,7 @@
         <a class="pn-btn pn-btn-wa" href="{{ p.wa }}" target="_blank" rel="noopener">{% pn_icon 'wa' 16 %} إرسال بواتساب</a>
         <a class="pn-btn pn-btn-primary" href="{{ p.url }}" target="_blank" rel="noopener">{% pn_icon 'cards' 16 %} فتح البطاقات</a>
       </div>
+      {% if pr.grey %}<a class="pn-btn pn-btn-sm" href="{{ p.grey_url }}" target="_blank" rel="noopener">⏳ فتح القائمة الرمادية بالبطاقات ({{ pr.grey }})</a>{% endif %}
       <div class="pn-row">
         <form method="post" action="{% url 'admin:store_stockchecklink_regen' p.obj.pk %}" onsubmit="return confirm('إنشاء رابط جديد؟ الرابط الحالي سيتوقف عن العمل.')" style="margin:0;flex:1">
           {% csrf_token %}<button class="pn-btn pn-btn-sm pn-btn-ghost pn-btn-block" type="submit">{% pn_icon 'sync' 14 %} رابط جديد</button></form>
@@ -96,6 +98,32 @@
         • تعديل السعر في البطاقة يحفظه سعراً يدوياً مقفلاً لا تغيّره إعادة التسعير.
       </div>
     </div>
+  </div>
+
+  <div class="pn-card" style="margin-top:16px">
+    <div class="pn-card-h"><h2>⏳ القائمة الرمادية — للتأكيد بالمحل ({{ grey_rows|length }})</h2>
+      <span class="pn-muted" style="font-size:12.5px">مرتّبة بالحافظة · افتحها بالبطاقات من زر كل شخص وأكّد كل قطعة بيمين أو يسار</span></div>
+    {% if grey_rows %}
+    <div class="ck-scroll">
+      <table class="ck-tbl">
+        <thead><tr><th>الحافظة</th><th>المنتج</th><th>السبب</th><th>سعر مقترح</th><th>من</th><th>متى</th></tr></thead>
+        <tbody>
+          {% for c in grey_rows %}
+          <tr>
+            <td>{% if c.product.sku %}<span class="pn-sku">{{ c.product.sku }}</span>{% endif %}</td>
+            <td><a href="{% url 'admin:store_product_change' c.product_id %}">{{ c.product.name|truncatechars:60 }}</a></td>
+            <td>{{ c.note|default:"—" }}</td>
+            <td class="n">{% if c.proposed %}{{ c.old_sell|pn_iqd }} ← <b>{{ c.proposed|pn_iqd }}</b>{% else %}—{% endif %}</td>
+            <td>{{ c.link.name|default:"—" }}</td>
+            <td class="n pn-muted">{{ c.created_at|date:"m/d H:i" }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <div class="pn-empty">لا شيء بانتظار التأكيد بالمحل.</div>
+    {% endif %}
   </div>
 
   {% if price_rows %}
@@ -134,7 +162,7 @@
             <td>{{ c.link.name|default:"—" }}</td>
             <td>{% if c.product.sku %}<span class="pn-sku">{{ c.product.sku }}</span>{% endif %}</td>
             <td><a href="{% url 'admin:store_product_change' c.product_id %}">{{ c.product.name|truncatechars:55 }}</a>{% if c.new_name %} <span class="pn-badge info">اسم جديد</span>{% endif %}</td>
-            <td>{% if c.undone %}<span class="pn-badge">تراجع</span>{% elif c.action == 'ok' %}<span class="pn-badge ok">ظاهر ✓</span>{% else %}<span class="pn-badge bad">مخفي</span>{% endif %}</td>
+            <td>{% if c.undone %}<span class="pn-badge">تراجع</span>{% elif c.action == 'ok' %}<span class="pn-badge ok">ظاهر ✓</span>{% elif c.action == 'grey' %}<span class="pn-badge" style="background:#eceef1;color:#4b5563">⏳ للمحل</span>{% else %}<span class="pn-badge bad">مخفي</span>{% endif %}</td>
             <td class="n">{% if c.price_changed %}{{ c.old_sell|pn_iqd }} ← <b>{{ c.new_sell|pn_iqd }}</b>{% else %}{{ c.new_sell|pn_iqd }}{% endif %}</td>
           </tr>
           {% endfor %}

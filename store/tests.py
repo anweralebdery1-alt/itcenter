@@ -1689,3 +1689,57 @@ class BotUnderstandingTests(TestCase):
         self.assertIn('/graduation-projects/', self._ask('احتاج مساعدة بمشروع تخرج'))
         t = ChatThread.objects.get()
         self.assertEqual((t.support_state, t.handoff_by), ('waiting', 'bot'))
+
+
+@override_settings(STATICFILES_STORAGE='django.contrib.staticfiles.storage.StaticFilesStorage')
+class GreyListTests(TestCase):
+    """القائمة الرمادية: تأجيل منتج للتأكيد بالمحل دون تغييره، ثم حسمه لاحقاً."""
+
+    def setUp(self):
+        from .models import StockCheckLink
+        self.link = StockCheckLink.objects.create(name='مهند')
+        self.p = Product.objects.create(name='حساس مجهول', sku='7', sell_price=4000, quantity=2, reviewed=False)
+        self.q = Product.objects.create(name='قطعة أخرى', sku='8', sell_price=1000, quantity=1, reviewed=False)
+
+    def _act(self, **data):
+        return self.client.post(f'/check/{self.link.token}/act/', data=json.dumps(data),
+                                content_type='application/json', HTTP_HOST='localhost').json()
+
+    def test_grey_keeps_product_and_moves_it_to_the_grey_list(self):
+        from . import stock_check
+        r = self._act(id=self.p.pk, action='grey', note='تأكيد السعر', sell='4,500')
+        self.assertEqual(r['grey'], 1)
+        self.p.refresh_from_db()
+        self.assertEqual((self.p.reviewed, self.p.sell_price, self.p.price_locked), (False, 4000, False))
+        # خرج من البطاقات العادية، وصار في القائمة الرمادية مع سببه والسعر المقترح
+        self.assertNotIn(self.p.pk, [x.pk for x in stock_check._pending(self.link)])
+        cards, _ = stock_check._batch(self.link, 'grey', '', [])
+        self.assertEqual([c['id'] for c in cards], [self.p.pk])
+        self.assertEqual(cards[0]['grey']['note'], 'تأكيد السعر')
+        self.assertEqual(cards[0]['grey']['proposed'], 4500)
+        # تأكيده لاحقاً بالمحل (يمين) يخرجه من القائمة الرمادية
+        r = self._act(id=self.p.pk, action='ok', sell=4500)
+        self.assertEqual(r['grey'], 0)
+        self.p.refresh_from_db()
+        self.assertTrue(self.p.reviewed)
+        self.assertEqual(self.p.sell_price, 4500)
+
+    def test_undo_grey_returns_the_card(self):
+        from . import stock_check
+        cid = self._act(id=self.q.pk, action='grey', note='')['cid']
+        r = self.client.post(f'/check/{self.link.token}/undo/', data=json.dumps({'cid': cid}),
+                             content_type='application/json', HTTP_HOST='localhost').json()
+        self.assertTrue(r['ok'])
+        self.assertEqual(r['grey'], 0)
+        self.assertIn(self.q.pk, [x.pk for x in stock_check._pending(self.link)])
+
+    def test_admin_sees_the_grey_list(self):
+        from django.contrib.auth.models import User
+        self._act(id=self.p.pk, action='grey', note='تأكيد وجودها بالحافظة')
+        self.client.force_login(User.objects.create_superuser('gr', 'g@x.com', 'pw-12345678'))
+        r = self.client.get(reverse('admin:store_stockchecklink_changelist'))
+        self.assertContains(r, 'تأكيد وجودها بالحافظة')
+        self.assertContains(r, '?mode=grey')
+        r = self.client.get(reverse('admin:store_productreview_changelist'), {'f': 'grey'})
+        self.assertEqual([row['id'] for row in r.context['rows']], [self.p.pk])
+        self.assertContains(self.client.get(reverse('admin:index')), 'منتجات بانتظار التأكيد بالمحل')

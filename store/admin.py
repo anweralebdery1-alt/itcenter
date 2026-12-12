@@ -228,6 +228,8 @@ def _dashboard_context(request):
          'url': ws + '?f=ready', 'hint': 'متوفرة ولها صورة وسعر مؤكَّد'},
         {'icon': 'package', 'tone': 'mute', 'count': out_visible, 'title': 'منتجات ظاهرة نافدة',
          'url': ws + '?f=out_visible'},
+        {'icon': 'cards', 'tone': 'warn', 'count': len(_grey_ids()), 'title': 'منتجات بانتظار التأكيد بالمحل',
+         'url': ws + '?f=grey', 'hint': 'القائمة الرمادية من تدقيق البطاقات'},
         {'icon': 'star', 'tone': 'info', 'count': reviews_pending, 'title': 'تقييمات تنتظر الاعتماد',
          'url': reverse('admin:store_review_changelist') + '?is_approved__exact=0'},
         {'icon': 'clipboard', 'tone': 'info', 'count': regs_pending, 'title': 'تسجيلات دورات معلّقة',
@@ -921,6 +923,14 @@ class ProductAdmin(admin.ModelAdmin):
 # صفحة عمل واحدة بدل جدول Django المزدحم: فلاتر بأعداد، بحث، وتعديل الاسم
 # والأسعار في مكانها مع حفظ فوري لكل منتج — بنفس منطق الحفظ القديم تماماً.
 
+def _grey_ids():
+    try:
+        from . import stock_check
+        return list(stock_check.grey_checks())
+    except Exception:
+        return []
+
+
 def _ws_filters():
     """(المفتاح، العنوان، الشرط، يظهر كتبويب؟)"""
     has_img = ~NO_IMAGE_Q
@@ -937,6 +947,7 @@ def _ws_filters():
         ('low', 'قليلة (١–٢)', Q(quantity__gt=0, quantity__lte=2), True),
         ('locked', 'سعر يدوي مقفل', Q(price_locked=True), True),
         ('attention', 'يحتاج انتباهاً', Q(needs_review=True), True),
+        ('grey', 'للتأكيد بالمحل', Q(pk__in=_grey_ids()), True),
         ('unverified_visible', 'ظاهرة بسعر غير مؤكَّد', Q(reviewed=True) & ~PRICED_Q, False),
         ('zero_visible', 'ظاهرة بلا سعر بيع', Q(reviewed=True, sell_price__lte=0), False),
         ('out_visible', 'ظاهرة ونافدة', Q(reviewed=True, quantity__lte=0), False),
@@ -1888,13 +1899,21 @@ class StockCheckLinkAdmin(admin.ModelAdmin):
             text = (f'رابط تدقيق منتجات المحل ({link.name}):\n{url}\n\n'
                     'افتحه من الهاتف: اسحب البطاقة يميناً إذا المنتج موجود وسعره صحيح (يظهر في الموقع)، '
                     'ويساراً لإخفائه. تقدر تعدّل السعر والاسم وتلتقط صورة قبل السحب.')
-            links.append({'obj': link, 'url': url, 'done': mine.count(), 'ok': mine.filter(action='ok').count(),
+            links.append({'obj': link, 'url': url, 'grey_url': url + '?mode=grey',
+                          'done': mine.count(), 'ok': mine.filter(action='ok').count(),
                           'hide': mine.filter(action='hide').count(), 'wa': 'https://wa.me/?text=' + quote(text)})
-        price_rows = [c for c in checks.select_related('product', 'link').order_by('-created_at') if c.price_changed][:200]
+        price_rows = [c for c in checks.filter(action='ok').select_related('product', 'link').order_by('-created_at')
+                      if c.price_changed][:200]
+        greys = stock_check.grey_checks(since)
+        grey_rows = sorted((c for c in greys.values()),
+                           key=lambda c: ((c.product.sku or '').rjust(12, '0'), c.product_id))
+        for c in grey_rows:
+            c.proposed = c.new_sell if (c.new_sell is not None and c.old_sell is not None
+                                        and abs(c.new_sell - c.old_sell) > 0.5) else None
         recent = list(StockCheck.objects.select_related('product', 'link').order_by('-created_at')[:40])
         context = dict(self.admin_site.each_context(request))
         context.update({'title': 'تدقيق المنتجات بالتقليب', 'opts': self.model._meta, 'pr': pr, 'links': links,
-                        'price_rows': price_rows, 'recent': recent})
+                        'price_rows': price_rows, 'recent': recent, 'grey_rows': grey_rows})
         return TemplateResponse(request, 'admin/store/stockchecklink/board.html', context)
 
     def _back(self):
