@@ -349,6 +349,9 @@ class SiteSettings(ImageCompressMixin, models.Model):
                 changed.append(p)
         if changed:
             Product.objects.bulk_update(changed, ['buy_price', 'sell_price'])
+            # الأسعار الجديدة تصل حاسبات الأوفلاين، مع إبقاء أسمائها هناك كما هي
+            from .pos_sync import push_products_to_offline
+            push_products_to_offline(changed, user_name='إعادة التسعير', keep_name=True)
         return len(changed)
 
 

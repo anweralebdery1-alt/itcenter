@@ -1743,3 +1743,74 @@ class GreyListTests(TestCase):
         r = self.client.get(reverse('admin:store_productreview_changelist'), {'f': 'grey'})
         self.assertEqual([row['id'] for row in r.context['rows']], [self.p.pk])
         self.assertContains(self.client.get(reverse('admin:index')), 'منتجات بانتظار التأكيد بالمحل')
+
+
+@override_settings(STATICFILES_STORAGE='django.contrib.staticfiles.storage.StaticFilesStorage')
+class OfflinePushTests(TestCase):
+    """تعديلات الموقع (التقليب/الإدارة/إعادة التسعير) تصل حاسبات الأوفلاين كحدث «product»."""
+
+    def setUp(self):
+        from .models import PosEvent, StockCheckLink
+        self.link = StockCheckLink.objects.create(name='انور')
+        self.p = Product.objects.create(name='Sweep-hands SW v2.0', sku='129', buy_price=2000, sell_price=0,
+                                        quantity=3, reviewed=False)
+        PosEvent.objects.create(uuid='e1', entity='product', entity_uuid=str(self.p.uuid), op='insert',
+                                device_id='pc-1', created_at='2026-10-01T10:00:00.000Z',
+                                payload={'uuid': str(self.p.uuid), 'name': 'Sweep-hands SW v2.0', 'sku': '129',
+                                         'buy_price': 2000, 'sell_price': 0, 'min_stock': 7,
+                                         'updated_at': '2026-10-01T10:00:00.000Z', 'deleted_at': None})
+
+    def _events(self):
+        from .models import PosEvent
+        return list(PosEvent.objects.filter(device_id='website', entity='product').order_by('seq'))
+
+    def _act(self, **data):
+        return self.client.post(f'/check/{self.link.token}/act/', data=json.dumps(data),
+                                content_type='application/json', HTTP_HOST='localhost').json()
+
+    def test_card_confirm_pushes_name_and_price_keeping_min_stock(self):
+        r = self._act(id=self.p.pk, action='ok', sell=5000, name='Hand Sweep Sensor Module')
+        ev = self._events()
+        self.assertEqual(len(ev), 1)
+        pl = ev[0].payload
+        self.assertEqual((pl['name'], pl['sell_price'], pl['buy_price'], pl['sku'], pl['min_stock']),
+                         ('Hand Sweep Sensor Module', 5000.0, 2000.0, '129', 7))
+        self.assertNotIn('quantity', pl)
+        self.assertEqual(ev[0].user_name, 'انور')
+        self.p.refresh_from_db()
+        self.assertEqual(self.p.pos_updated_at, pl['updated_at'])
+        # التراجع يعيد القيم القديمة للأوفلاين أيضاً
+        self.client.post(f'/check/{self.link.token}/undo/', data=json.dumps({'cid': r['cid']}),
+                         content_type='application/json', HTTP_HOST='localhost')
+        ev = self._events()
+        self.assertEqual(len(ev), 2)
+        self.assertEqual((ev[1].payload['name'], ev[1].payload['sell_price']), ('Sweep-hands SW v2.0', 0.0))
+
+    def test_nothing_sent_when_offline_already_matches_or_product_unknown(self):
+        from .pos_sync import push_products_to_offline
+        self.assertEqual(push_products_to_offline([self.p]), 0)
+        other = Product.objects.create(name='موقع فقط', sku='9', sell_price=1000, quantity=1)
+        self.assertEqual(push_products_to_offline([other]), 0)
+        self.assertEqual(self._events(), [])
+
+    def test_reprice_keeps_offline_name(self):
+        from .models import SiteSettings
+        Product.objects.filter(pk=self.p.pk).update(name='اسم محسّن آلياً', price_usd=2, price_locked=False)
+        SiteSettings.load().save()          # يعيد التسعير
+        ev = self._events()
+        self.assertEqual(len(ev), 1)
+        self.assertEqual(ev[0].payload['name'], 'Sweep-hands SW v2.0')
+        self.assertGreater(ev[0].payload['sell_price'], 0)
+
+    def test_command_preview_then_apply(self):
+        from django.core.management import call_command
+        Product.objects.filter(pk=self.p.pk).update(name='Hand Sweep Sensor', sell_price=5000, verified_by='مهند')
+        out = io.StringIO()
+        call_command('push_offline_products', stdout=out)
+        self.assertIn('تختلف عن الأوفلاين: 1', out.getvalue())
+        self.assertEqual(self._events(), [])
+        call_command('push_offline_products', '--apply', stdout=io.StringIO())
+        self.assertEqual(self._events()[0].payload['name'], 'Hand Sweep Sensor')
+        # تشغيل ثانٍ لا يكرر
+        call_command('push_offline_products', '--apply', stdout=io.StringIO())
+        self.assertEqual(len(self._events()), 1)

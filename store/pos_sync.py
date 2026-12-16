@@ -585,3 +585,88 @@ def record_online_order_moves(order):
     except Exception:
         logger.exception('failed to record stock moves for order %s', getattr(order, 'id', '?'))
     return created
+
+
+# ---------------------------------------------------------------------------
+# دفع تعديلات الموقع (الاسم/الحافظة/الأسعار) إلى حاسبات الأوفلاين
+# ---------------------------------------------------------------------------
+def offline_product_state(uuids=None):
+    """حالة المنتجات كما تعرفها حاسبات الأوفلاين: آخر حدث «product» لكل منتج
+    (+ تغييرات رقم الحافظة «product_sku») ← {uuid: payload}."""
+    qs = PosEvent.objects.filter(entity__in=('product', 'product_sku'))
+    if uuids is not None:
+        qs = qs.filter(entity_uuid__in=list(uuids))
+    state = {}
+    for uid, entity, op, payload in qs.order_by('seq').values_list('entity_uuid', 'entity', 'op', 'payload'):
+        payload = payload or {}
+        if entity == 'product':
+            if op == 'delete':
+                state.setdefault(uid, {})['deleted_at'] = payload.get('deleted_at') or 'deleted'
+            else:
+                state[uid] = dict(payload)
+        elif uid in state and 'sku' in payload:
+            state[uid]['sku'] = payload.get('sku') or ''
+    return state
+
+
+def _differs(a, b):
+    try:
+        return abs(float(a or 0) - float(b or 0)) > 0.5
+    except (TypeError, ValueError):
+        return True
+
+
+def push_products_to_offline(products, user_name='الموقع', keep_name=False, dry_run=False, report=None):
+    """يرسل اسم المنتج ورقم حافظته وسعري الشراء والبيع إلى حاسبات الأوفلاين كحدث
+    «product» من جهاز «website» — فقط للمنتجات الموجودة بالأوفلاين والتي تختلف عنه.
+
+    • الحد الأدنى للمخزون يُؤخذ من نسخة الأوفلاين نفسها (الحدث الكامل يكتب فوقه).
+    • الكمية لا تُرسل أبداً — المخزون يمشي بالحركات فقط.
+    • keep_name: يُبقي اسم الأوفلاين (لإعادة التسعير الآلي: لا نغيّر اسماً لم يؤكده إنسان).
+    dry_run + report (قائمة): يجمع (المنتج، نسخة الأوفلاين، الجديد) دون إرسال.
+    آمن: لا يُفشل الحفظ مهما حدث. يرجع عدد المنتجات المُرسلة."""
+    import uuid as uuid_module
+    try:
+        products = [p for p in products if p is not None and p.pk and p.deleted_at is None and p.uuid]
+        if not products:
+            return 0
+        state = offline_product_state(str(p.uuid) for p in products)
+        now = timezone.now()
+        ts = now.isoformat(timespec='milliseconds').replace('+00:00', 'Z')
+        sent = []
+        for p in products:
+            off = state.get(str(p.uuid))
+            if not off or off.get('deleted_at'):
+                continue        # غير موجود بالأوفلاين (أو محذوف هناك) → لا نُنشئه ولا نعيده
+            name = (off.get('name') if keep_name and off.get('name') else p.name) or 'بلا اسم'
+            payload = {
+                'uuid': str(p.uuid),
+                'name': str(name)[:300],
+                'sku': str(p.sku or '')[:100],
+                'buy_price': float(p.buy_price or 0),
+                'sell_price': float(p.sell_price or 0),
+                'min_stock': int(off.get('min_stock') or 0),
+                'updated_at': ts,
+                'deleted_at': None,
+            }
+            if (str(off.get('name') or '').strip() == payload['name'].strip()
+                    and str(off.get('sku') or '') == payload['sku']
+                    and not _differs(off.get('buy_price'), payload['buy_price'])
+                    and not _differs(off.get('sell_price'), payload['sell_price'])):
+                continue        # مطابق أصلاً
+            if report is not None:
+                report.append((p, off, payload))
+            if dry_run:
+                continue
+            PosEvent.objects.create(
+                uuid=str(uuid_module.uuid4()), entity='product', entity_uuid=str(p.uuid), op='update',
+                payload=payload, device_id='website', user_name=str(user_name or 'الموقع')[:100], created_at=ts)
+            sent.append(p.pk)
+            p.pos_updated_at = ts
+        if sent:
+            # حدث أقدم قادم من حاسبة لا يكتب فوق تعديل الموقع (الطابع نص بنفس صيغة الحاسبات)
+            Product.objects.filter(pk__in=sent).update(pos_updated_at=ts)
+        return len(sent)
+    except Exception:
+        logger.exception('push_products_to_offline failed')
+        return 0

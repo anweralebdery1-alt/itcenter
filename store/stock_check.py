@@ -315,6 +315,10 @@ def check_act(request, token):
         chk.save()
         StockCheckClaim.objects.filter(product=p).delete()
     StockCheckLink.objects.filter(pk=link.pk).update(last_used_at=timezone.now())
+    if action == 'ok':
+        # الاسم والسعر المؤكَّدان يصلان حاسبات الأوفلاين (إن اختلفا عنها)
+        from .pos_sync import push_products_to_offline
+        push_products_to_offline([p], user_name=link.name)
     pr = progress()
     return JsonResponse({'ok': True, 'cid': chk.pk, 'done': pr['done'], 'total': pr['total'], 'grey': pr['grey']})
 
@@ -354,6 +358,8 @@ def check_undo(request, token):
         chk.undone = True
         chk.save(update_fields=['undone'])
     _claim(link, [p])
+    from .pos_sync import push_products_to_offline
+    push_products_to_offline([p], user_name=link.name)
     pr = progress()
     grey = grey_checks().get(p.pk)
     return JsonResponse({'ok': True, 'card': _card(p, _cat_paths(), None, grey), 'done': pr['done'],

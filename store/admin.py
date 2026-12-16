@@ -13,6 +13,7 @@ from django.template.response import TemplateResponse
 from django.urls import path, reverse
 from django.utils.html import format_html
 from django.utils.safestring import mark_safe
+from .pos_sync import push_products_to_offline
 from .models import (
     MAX_PRODUCT_IMAGES,
     AppRelease,
@@ -824,6 +825,8 @@ class ProductAdmin(admin.ModelAdmin):
         _reconcile_price_fields(obj, form)
         super().save_model(request, obj, form, change)
         form.apply_images(obj)
+        if change:
+            push_products_to_offline([obj], user_name=_push_actor(request))
 
     list_display = ('image_preview', 'name', 'sku_col', 'buy_price', 'sell_price', 'competitor_price',
                     'price_flag', 'review_flag', 'quantity', 'category',
@@ -1031,6 +1034,11 @@ def _actor_name(user):
     return (user.first_name or user.get_username() or '')[:60]
 
 
+def _push_actor(request):
+    user = getattr(request, 'user', None)
+    return _actor_name(user) if user is not None and user.is_authenticated else 'الموقع'
+
+
 def _mark_verified(obj, user):
     from django.utils import timezone as _tz
     obj.verified_by = _actor_name(user)
@@ -1197,6 +1205,7 @@ class ProductReviewAdmin(admin.ModelAdmin):
         obj.save()
         if form.changed_data:
             self.log_change(request, obj, self.construct_change_message(request, form, None))
+            push_products_to_offline([obj], user_name=_push_actor(request))
         cat_paths = dict(_ws_category_choices()) if obj.category_id else {}
         return JsonResponse({'ok': True, 'changed': form.changed_data,
                              'row': _ws_row(obj, SiteSettings.load(), cat_paths)})
@@ -1251,6 +1260,7 @@ class ProductReviewAdmin(admin.ModelAdmin):
             obj.needs_review = False
         _reconcile_price_fields(obj, form)
         super().save_model(request, obj, form, change)
+        push_products_to_offline([obj], user_name=_push_actor(request))
 
     def get_queryset(self, request):
         qs = Product._default_manager.get_queryset().filter(deleted_at__isnull=True).annotate(
