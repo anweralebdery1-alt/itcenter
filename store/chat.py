@@ -193,8 +193,8 @@ def chat_send(request):
         try:
             from .views import send_admin_push
             who = updates.get('name') or thread.name or 'زائر'
-            send_admin_push(title=f'💬 رسالة من {who}', body=text[:120],
-                            url=f'/admin/store/chatthread/?t={thread.pk}')
+            send_admin_push(title=f'💬 رسالة من {who}', body=text[:120], support_only=True,
+                            url=f'/admin/store/chatthread/?t={thread.pk}', tag=f'chat-{thread.pk}')
         except Exception:
             logger.exception('chat push failed')
     return JsonResponse({'status': 'ok', 'messages': [_msg_json(m) for m in out]})

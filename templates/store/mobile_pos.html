@@ -111,6 +111,21 @@
   .seg { display:flex; gap:6px; margin:6px 0; }
   .seg button { flex:1; border:1px solid var(--bd); background:#fff; border-radius:9px; padding:8px; font:inherit; font-size:13px; }
   .seg button.on { background:var(--pri); color:#fff; border-color:var(--pri); }
+  /* نوافذ البيع: أكثر من وصل مفتوح بنفس الوقت (كتبويبات البرنامج) */
+  .carts { display:flex; gap:6px; overflow-x:auto; padding:2px 0 8px; scrollbar-width:none; }
+  .carts::-webkit-scrollbar { display:none; }
+  .ct { flex:none; display:flex; align-items:center; gap:5px; white-space:nowrap; border:1px solid var(--bd); background:#fff; border-radius:10px;
+        padding:6px 9px; font:inherit; font-size:13px; color:var(--tx); }
+  .ct.on { background:var(--pri); color:#fff; border-color:var(--pri); font-weight:bold; }
+  .ct.q { border-color:#f59e0b; } .ct.q.on { background:#b45309; border-color:#b45309; }
+  .ct.e { border-color:#7c3aed; } .ct.e.on { background:#6d28d9; border-color:#6d28d9; }
+  .ct .n { background:rgba(0,0,0,.12); border-radius:8px; padding:0 6px; font-size:12px; }
+  .ct .cx { opacity:.75; padding:0 2px; }
+  .ct.add { color:var(--ok); font-weight:bold; }
+  label.quote { background:#fff8e1; border:1px solid #f6d38a; border-radius:10px; padding:9px 10px; color:#92400e; margin:8px 0; }
+  .banner { border-radius:10px; padding:9px 11px; font-size:13px; margin-bottom:8px; line-height:1.6; }
+  .banner.e { background:#ede9fe; color:#4c1d95; }
+  .chip.q { background:#fff3e0; color:#b45309; font-weight:bold; }
 </style>
 </head>
 <body>
@@ -122,14 +137,15 @@
 <main>
   <!-- ============ البيع ============ -->
   <section class="tab on" id="t-sell">
-    <div class="search"><input id="q" type="search" placeholder="ابحث بالاسم أو رقم الحافظة (SKU)…" autocomplete="off"></div>
+    <div class="search"><div class="carts" id="carts"></div>
+      <input id="q" type="search" placeholder="ابحث بالاسم أو رقم الحافظة (SKU)…" autocomplete="off"></div>
     <div class="list" id="results"><div class="empty">جاري تحميل المنتجات…</div></div>
   </section>
 
   <!-- ============ الوصولات ============ -->
   <section class="tab" id="t-sales">
     <div class="search"><input id="sq" type="search" placeholder="ابحث برقم الوصل أو الزبون أو الهاتف أو مادة…" autocomplete="off"></div>
-    <div class="kpi"><span class="muted">مبيعات اليوم (كل الأجهزة)</span><b id="today">—</b></div>
+    <div class="kpi"><span class="muted">مبيعات اليوم (كل الأجهزة، بلا عروض الأسعار)</span><b id="today">—</b></div>
     <div class="list" id="sales"></div>
   </section>
 
@@ -144,7 +160,7 @@
 </main>
 
 <div class="cartbar" id="cartbar" style="display:none">
-  <button onclick="openCart()"><span>🧾 السلة: <span id="cc">0</span> قطعة</span><span id="ct">0</span></button>
+  <button onclick="openCart()"><span><span id="cc">0</span> قطعة</span><span id="ct">0</span></button>
 </div>
 
 <nav class="bottom">
@@ -155,11 +171,13 @@
 
 <!-- سلة البيع -->
 <div class="sheet" id="cart"><div class="panel">
-  <h3>🧾 وصل البيع <button class="x" onclick="closeSheet('cart')">✕</button></h3>
+  <h3><span id="cartTitle">🧾 وصل البيع</span> <button class="x" onclick="closeSheet('cart')">✕</button></h3>
+  <div class="banner e" id="editBanner" style="display:none"></div>
   <div class="saleinfo">
-    <div><span>رقم الوصل</span><b>{{ next_receipt }}</b></div>
+    <div><span>رقم الوصل</span><b id="cartNo">{{ next_receipt }}</b></div>
     <div><span>البائع</span><b>{{ profile.pos_username }}</b></div>
   </div>
+  <label class="chk quote"><input type="checkbox" id="quote" onchange="toggleQuote()"> 📝 عرض سعر — لا يؤثر على كميات المخزن</label>
   <label class="f">التاريخ والوقت</label><input id="sdate" type="datetime-local">
   <div class="thead"><span>ت</span><span>المنتج / SKU</span><span>المجموع</span></div>
   <div id="lines"></div>
@@ -173,8 +191,12 @@
     <div><span>الخصم</span><span id="sumD">0</span></div>
     <div class="net"><span>الصافي</span><span id="sumN">0</span></div>
   </div>
+  <div class="grid2" style="margin-bottom:8px">
+    <button class="btn ghost" onclick="undo()">↶ تراجع</button>
+    <button class="btn ghost" onclick="clearCart()">تفريغ السلة</button>
+  </div>
   <button class="btn ok" style="width:100%" id="sellBtn" onclick="doSell()">✔ إصدار الوصل</button>
-  <button class="btn ghost" style="width:100%;margin-top:8px" onclick="clearCart()">تفريغ السلة</button>
+  <button class="btn ghost" style="width:100%;margin-top:8px" onclick="closeCart()">✕ إغلاق هذه النافذة</button>
 </div></div>
 
 <!-- مشروع -->
@@ -278,36 +300,106 @@ function render() {
   rows = rows.slice(0, 60);
   if (!rows.length) { $('results').innerHTML = '<div class="empty">لا توجد نتائج</div>'; return; }
   $('results').innerHTML = rows.map(p => {
-    const left = p.q - (CART[p.u]?.q || 0);
-    return `<div class="prod ${left <= 0 ? 'out' : ''}">
+    const left = leftOf(p), quote = C().quote;
+    return `<div class="prod ${left <= 0 && !quote ? 'out' : ''}">
       ${p.i ? `<img loading="lazy" src="${esc(p.i)}" alt="">` : '<div class="noimg"></div>'}
       <div class="info"><div class="nm">${esc(p.n)}</div>
         <div class="meta">${p.s ? `<span class="chip sku">SKU ${esc(p.s)}</span>` : ''}
           <span class="price">${fmt(p.p)}</span>
           <span class="chip ${left <= 0 ? 'z' : ''}">متوفر ${left}</span></div></div>
-      <button class="add" ${left <= 0 ? 'disabled' : ''} onclick="addToCart('${p.u}')">＋</button></div>`;
+      <button class="add" ${left <= 0 && !quote ? 'disabled' : ''} onclick="addToCart('${p.u}')">＋</button></div>`;
   }).join('');
 }
 $('q').addEventListener('input', render);
 
+// ---------------- نوافذ البيع (أكثر من وصل مفتوح بنفس الوقت)
+// كل نافذة: مواد + مشتري + هاتف + خصم + تاريخ + عرض سعر + (وصل قيد التعديل) + سجل تراجع
+let CARTS = [], CUR = 0;
+const NEXT_NO = "{{ next_receipt|escapejs }}";
+function newCart(extra) {
+  return Object.assign({ id: Date.now() + Math.random(), lines: {}, buyer: '', phone: '', disc: '0',
+                         date: '', dateEdited: false, quote: false, edit: null, undo: [] }, extra || {});
+}
+const C = () => CARTS[CUR];
+function persist() {
+  try { localStorage.setItem('pos_carts', JSON.stringify({ carts: CARTS.map(c => Object.assign({}, c, { undo: c.undo.slice(-15) })), cur: CUR })); } catch (e) {}
+}
+function syncFields() {      // الحقول ← النافذة الحالية
+  const c = C(); if (!c) return;
+  c.buyer = $('buyer').value; c.phone = $('phone').value; c.disc = $('disc').value;
+  c.date = $('sdate').value; c.dateEdited = !!$('sdate').dataset.edited;
+}
+function loadFields() {      // النافذة الحالية ← الحقول
+  const c = C();
+  $('buyer').value = c.buyer || ''; $('phone').value = c.phone || ''; $('disc').value = c.disc || '0';
+  $('sdate').value = c.date || ''; if (c.dateEdited) $('sdate').dataset.edited = '1'; else delete $('sdate').dataset.edited;
+  $('quote').checked = !!c.quote;
+  CART = c.lines;
+}
+function cartLabel(c, i) {
+  if (c.edit) return '✏️ ' + c.edit.no;
+  return (c.quote ? '📝 عرض ' : '🧾 بيع ') + (i + 1);
+}
+function drawCarts() {
+  $('carts').innerHTML = CARTS.map((c, i) => {
+    const n = Object.values(c.lines).reduce((s, l) => s + l.q, 0);
+    return `<button class="ct ${i === CUR ? 'on' : ''} ${c.edit ? 'e' : c.quote ? 'q' : ''}" onclick="switchCart(${i})">${esc(cartLabel(c, i))}${n ? `<span class="n">${n}</span>` : ''}</button>`;
+  }).join('') + '<button class="ct add" onclick="addCart()">＋ بيع جديد</button>';
+}
+function switchCart(i) {
+  if (i === CUR) { if (Object.keys(CART).length) openCart(); return; }
+  syncFields(); CUR = i; loadFields(); saveCart(); render();
+}
+function addCart(extra) { syncFields(); CARTS.push(newCart(extra)); CUR = CARTS.length - 1; loadFields(); saveCart(); render(); }
+function closeCart() {
+  const c = C(), n = Object.keys(c.lines).length;
+  if ((n || c.edit) && !confirm(c.edit ? 'إغلاق تعديل الوصل ' + c.edit.no + ' بلا حفظ؟' : 'إغلاق هذه النافذة وحذف موادها؟')) return;
+  CARTS.splice(CUR, 1);
+  if (!CARTS.length) CARTS.push(newCart());
+  CUR = Math.min(CUR, CARTS.length - 1); loadFields(); saveCart(); render(); closeSheet('cart');
+}
+
+// المتوفر للبيع: عرض السعر لا يحجز شيئاً، وتعديل وصل يعيد حساب كمياته الأصلية
+function held(u) { const e = C().edit; return (e && !e.quote0) ? (e.orig[u] || 0) : 0; }
+function leftOf(p) { return p.q + held(p.u) - (CART[p.u]?.q || 0); }
+function pushUndo() { const c = C(); c.undo.push(JSON.stringify({ lines: c.lines, quote: c.quote })); if (c.undo.length > 40) c.undo.shift(); }
+function undo() {
+  const c = C(); if (!c.undo.length) { toast('لا يوجد تغيير للتراجع عنه'); return; }
+  const snap = JSON.parse(c.undo.pop()); c.lines = snap.lines; c.quote = snap.quote;
+  CART = c.lines; $('quote').checked = c.quote; saveCart(); render(); toast('↶ تم التراجع', 1200);
+}
+function toggleQuote() {
+  const c = C(); c.undo.push(JSON.stringify({ lines: c.lines, quote: !$('quote').checked }));
+  c.quote = $('quote').checked; saveCart(); render();
+}
+
 // ---------------- السلة
 function addToCart(u) {
   const p = PRODUCTS.find(x => x.u === u); if (!p) return;
-  const line = CART[u] || (CART[u] = { u, n: p.n, s: p.s, p: p.p, q: 0, max: p.q });
-  if (line.q >= p.q) { toast('لا توجد كمية أكثر من المتوفر (' + p.q + ')'); return; }
+  if (!C().quote && leftOf(p) <= 0) { toast('لا توجد كمية أكثر من المتوفر (' + (p.q + held(u)) + ')'); return; }
+  pushUndo();
+  const line = CART[u] || (CART[u] = { u, n: p.n, s: p.s, p: p.p, q: 0 });
   line.q++; saveCart(); render(); toast('أُضيف: ' + p.n.slice(0, 40), 1200);
 }
 function saveCart() {
+  const c = C();
   const lines = Object.values(CART).filter(l => l.q > 0);
-  CART = Object.fromEntries(lines.map(l => [l.u, l]));
+  CART = c.lines = Object.fromEntries(lines.map(l => [l.u, l]));
   const count = lines.reduce((s, l) => s + l.q, 0), total = lines.reduce((s, l) => s + l.q * l.p, 0);
-  $('cartbar').style.display = count ? 'block' : 'none';
-  $('cc').textContent = count; $('ct').textContent = fmt(total) + ' د.ع';
-  try { localStorage.setItem('pos_cart', JSON.stringify(CART)); } catch (e) {}
-  drawLines();
+  $('cartbar').style.display = (count || c.edit) ? 'block' : 'none';
+  $('cc').textContent = (CARTS.length > 1 || c.edit || c.quote ? cartLabel(c, CUR) : '🧾 السلة') + ': ' + count;
+  $('ct').textContent = fmt(total) + ' د.ع';
+  persist(); drawCarts(); drawLines();
 }
 function drawLines() {
-  const lines = Object.values(CART);
+  const c = C(), lines = Object.values(CART);
+  $('cartTitle').textContent = c.edit ? '✏️ تعديل ' + (c.edit.quote0 ? 'عرض السعر ' : 'الوصل ') + c.edit.no
+                                      : (c.quote ? '📝 عرض سعر' : '🧾 وصل البيع');
+  $('cartNo').textContent = c.edit ? c.edit.no : 'التالي ' + NEXT_NO;
+  $('editBanner').style.display = c.edit ? 'block' : 'none';
+  if (c.edit) $('editBanner').innerHTML = 'أضف من البحث، عدّل الكمية أو السعر، احذف عنصراً (↶ تراجع يعيده)، وغيّر المشتري والتاريخ والخصم.<br>' +
+    'المخزون يتحرك بالفرق فقط عند الحفظ.' + (c.edit.quote0 ? ' إلغاء «عرض سعر» يحوّله إلى بيع فتُخصم كمياته.' : '');
+  $('sellBtn').textContent = c.edit ? '💾 حفظ تعديل ' + (c.quote ? 'عرض السعر' : 'الوصل') : (c.quote ? '📝 إصدار عرض السعر' : '✔ إصدار الوصل');
   $('lines').innerHTML = lines.length ? lines.map((l, i) => `<div class="line"><div class="nm"><span class="seq">${i + 1}</span>${l.s ? `<span class="chip sku">SKU ${esc(l.s)}</span> ` : ''}${esc(l.n)}</div>
     <div class="row"><div class="qty"><button onclick="chg('${l.u}',-1)">−</button>
       <input value="${l.q}" inputmode="numeric" onchange="setQ('${l.u}',this.value)"><button onclick="chg('${l.u}',1)">＋</button></div>
@@ -320,35 +412,59 @@ function sums() {
   const t = Object.values(CART).reduce((s, l) => s + l.q * l.p, 0), d = num($('disc').value);
   $('sumT').textContent = fmt(t); $('sumD').textContent = fmt(d); $('sumN').textContent = fmt(t - d) + ' د.ع';
 }
-$('disc').addEventListener('input', sums);
+$('disc').addEventListener('input', () => { sums(); syncFields(); persist(); });
+['buyer', 'phone'].forEach(id => $(id).addEventListener('input', () => { syncFields(); persist(); }));
 function chg(u, d) { const l = CART[u]; setQ(u, l.q + d); }
 function setQ(u, v) {
   const l = CART[u]; const p = PRODUCTS.find(x => x.u === u); let q = Math.max(0, parseInt(v) || 0);
-  if (p && q > p.q) { q = p.q; toast('المتوفر ' + p.q + ' فقط'); }
-  l.q = q; saveCart(); render();
+  const max = p ? p.q + held(u) : Infinity;
+  if (!C().quote && q > max) { q = max; toast('المتوفر ' + max + ' فقط'); }
+  if (q === l.q) { drawLines(); return; }
+  pushUndo(); l.q = q; saveCart(); render();
 }
-function setP(u, v) { CART[u].p = num(v); saveCart(); }
+function setP(u, v) { pushUndo(); CART[u].p = num(v); saveCart(); }
 function nowLocal() { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
   return d.toISOString().slice(0, 16); }
 function openCart() { drawLines(); if (!$('sdate').dataset.edited) $('sdate').value = nowLocal();
   $('cart').classList.add('on'); }
-$('sdate').addEventListener('change', () => $('sdate').dataset.edited = '1');
+$('sdate').addEventListener('change', () => { $('sdate').dataset.edited = '1'; syncFields(); persist(); });
 function closeSheet(id) { $(id).classList.remove('on'); }
-function clearCart() { if (!confirm('تفريغ السلة؟')) return; CART = {}; saveCart(); render(); closeSheet('cart'); }
+function clearCart() { if (!confirm('تفريغ السلة؟')) return; pushUndo(); CART = C().lines = {}; saveCart(); render(); }
 
 async function doSell() {
+  syncFields();
+  const c = C();
   const items = Object.values(CART).map(l => ({ u: l.u, q: l.q, p: l.p }));
-  if (!items.length) return;
-  const net = items.reduce((s, l) => s + l.q * l.p, 0) - num($('disc').value);
-  if (!confirm('إصدار الوصل بصافي ' + fmt(net) + ' د.ع؟')) return;
+  if (!items.length) { toast('السلة فارغة'); return; }
+  const net = items.reduce((s, l) => s + l.q * l.p, 0) - num(c.disc);
+  const what = c.edit ? 'حفظ تعديل ' + c.edit.no + (c.quote !== c.edit.quote0 ? (c.quote ? ' (يتحول إلى عرض سعر)' : ' (يتحول إلى بيع وتُخصم الكميات)') : '')
+                      : (c.quote ? 'إصدار عرض سعر' : 'إصدار الوصل');
+  if (!confirm(what + ' بصافي ' + fmt(net) + ' د.ع؟')) return;
   $('sellBtn').disabled = true;
   try {
-    const d = await api('/pos/api/sale/', { items, buyer: $('buyer').value, phone: $('phone').value,
-                                            discount: num($('disc').value), date: $('sdate').value });
-    CART = {}; saveCart(); $('buyer').value = ''; $('phone').value = ''; $('disc').value = '0';
+    const body = { items, buyer: c.buyer, phone: c.phone, discount: num(c.disc), date: c.date || $('sdate').value, quote: c.quote };
+    if (c.edit) body.uuid = c.edit.uuid;
+    const d = await api(c.edit ? '/pos/api/sale/edit/' : '/pos/api/sale/', body);
+    CARTS.splice(CUR, 1);
+    if (!CARTS.length) CARTS.push(newCart());
+    CUR = Math.min(CUR, CARTS.length - 1); persist();
     location.href = '/pos/receipt/' + d.uuid + '/';
   } catch (e) { if (e.message !== 'login') alert(e.message); loadProducts(); }
   finally { $('sellBtn').disabled = false; }
+}
+
+// فتح وصل محفوظ للتعديل (/pos/?edit=<uuid>) كنافذة بيع جديدة
+async function openEdit(uuid) {
+  const found = CARTS.findIndex(c => c.edit && c.edit.uuid === uuid);
+  if (found >= 0) { switchCart(found); openCart(); return; }
+  try {
+    const d = await api('/pos/api/sale/' + encodeURIComponent(uuid) + '/'), s = d.sale;
+    const lines = {}, orig = {};
+    s.lines.forEach(l => { lines[l.u] = { u: l.u, n: l.n, s: l.s, p: l.p, q: l.q }; orig[l.u] = l.q; });
+    addCart({ lines, buyer: s.buyer, phone: s.phone, disc: String(s.discount || 0), date: s.date, dateEdited: true,
+              quote: s.quote, edit: { uuid: s.uuid, no: s.no, orig, quote0: s.quote } });
+    openCart();
+  } catch (e) { if (e.message !== 'login') alert(e.message); }
 }
 
 // ---------------- الوصولات
@@ -358,7 +474,7 @@ async function loadSales() {
     const d = await api('/pos/api/sales/?q=' + encodeURIComponent($('sq').value.trim()));
     $('today').textContent = d.today_total == null ? '—' : fmt(d.today_total) + ' د.ع';
     $('sales').innerHTML = d.sales.length ? d.sales.map(s => `<a class="card rc" href="/pos/receipt/${s.uuid}/">
-      <div><div class="no">${esc(s.no)} ${s.online ? '<span class="chip">طلب موقع</span>' : ''}</div>
+      <div><div class="no">${esc(s.no)} ${s.quote ? '<span class="chip q">📝 عرض سعر</span>' : ''} ${s.online ? '<span class="chip">طلب موقع</span>' : ''}</div>
       <div class="sub">${esc(s.buyer || 'بلا اسم')} ${s.phone ? '· ' + esc(s.phone) : ''}</div>
       <div class="sub">🕒 ${esc(s.date)} · ${s.count} قطعة</div>
       <div class="sub">🧑‍💼 البائع: ${esc(s.seller)}</div></div><div class="amt">${fmt(s.net)}</div></a>`).join('')
@@ -446,8 +562,19 @@ document.addEventListener('focusout', () => setTimeout(() => {
 }, 120));
 
 // ---------------- البدء
-try { CART = JSON.parse(localStorage.getItem('pos_cart') || '{}') || {}; } catch (e) { CART = {}; }
-loadProducts().then(saveCart);
+try {
+  const saved = JSON.parse(localStorage.getItem('pos_carts') || 'null');
+  if (saved && Array.isArray(saved.carts) && saved.carts.length) {
+    CARTS = saved.carts.map(c => newCart(c)); CUR = Math.min(saved.cur || 0, CARTS.length - 1);
+  } else {
+    const old = JSON.parse(localStorage.getItem('pos_cart') || '{}') || {};
+    CARTS = [newCart({ lines: old })]; localStorage.removeItem('pos_cart');
+  }
+} catch (e) { CARTS = [newCart()]; CUR = 0; }
+loadFields();
+const EDIT = new URLSearchParams(location.search).get('edit');
+if (EDIT) history.replaceState(null, '', '/pos/');
+loadProducts().then(() => { saveCart(); if (EDIT) openEdit(EDIT); });
 try { const t = sessionStorage.getItem('pos_tab'); if (t && t !== 'sell') document.querySelector(`nav.bottom button[data-t="${t}"]`).click(); } catch (e) {}
 </script>
 </body>

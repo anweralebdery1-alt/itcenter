@@ -1,5 +1,7 @@
+import logging
 import math
 import re
+from datetime import timedelta
 
 from django.conf import settings
 from django.db import transaction
@@ -8,6 +10,8 @@ from django.urls import reverse
 
 from .local_search import keyword_search, normalize, rank
 from .models import ChatMessage, ChatThread, Course, Product
+
+logger = logging.getLogger(__name__)
 
 TRANSFER = 'بلّغت فريق الدعم وراح يردّون عليك هنا أول ما يتوفرون. وبالأثناء تگدر تسألني عن أي قطعة 🤖'
 CLARIFY = ('ما گدرت أعرف القطعة من كلامك 🤔 اكتب اسمها (عربي أو إنكليزي) أو رقم الموديل مثل DHT11 أو HC-SR04، '
@@ -305,16 +309,28 @@ def _choose(thread,question,page=''):
 
 
 
-def _signal(thread_id):
+def _signal(thread_id, text=''):
     if not getattr(settings, 'PILOT_CHAT_WEB_PUSH', False):
         return
     from .views import send_admin_push
     send_admin_push(
-        title='دردشة المتجر: زبون ينتظر الدعم',
-        body='افتح صندوق المحادثات حتى ترد على الزبون.',
-        support_only=True,
+        title='🙋 زبون ينتظر موظفاً',
+        body=(text[:120] + '\n' if text else '') + 'افتح صندوق المحادثات حتى ترد على الزبون.',
+        support_only=True, tag=f'chat-{thread_id}',
         url=reverse('admin:store_chatthread_changelist') + f'?t={thread_id}',
     )
+
+
+def _notify_message(thread_id, who, text, title):
+    """رسالة واردة: محادثة جديدة (حتى لو البوت يجيب) أو رد زبون بانتظار الموظف."""
+    if not getattr(settings, 'PILOT_CHAT_WEB_PUSH', False):
+        return
+    try:
+        from .views import send_admin_push
+        send_admin_push(title=title, body=f'{who}: {text[:120]}', support_only=True, tag=f'chat-{thread_id}',
+                        url=reverse('admin:store_chatthread_changelist') + f'?t={thread_id}')
+    except Exception:
+        logger.exception('chat message push failed')
 
 
 # ------------------------------------------------------------ البوت والموظف
@@ -376,6 +392,11 @@ def record_message(thread_id, question, page=''):
     thread = ChatThread.objects.select_for_update().get(pk=thread_id)
     now = timezone.now()
     conf = SiteSettings.load()
+    # محادثة جديدة = أول رسالة، أو عودة بعد إنهائها، أو بعد سكوت نصف ساعة
+    fresh = (thread.is_closed or not thread.last_message_at
+             or now - thread.last_message_at > timedelta(minutes=30)
+             or not thread.messages.filter(sender='customer').exists())
+    unread_before = thread.admin_unread
     message = ChatMessage.objects.create(thread=thread, sender='customer', text=question)
     messages = [message]
     updates = {'last_message_at': message.created_at, 'is_closed': False}
@@ -385,6 +406,7 @@ def record_message(thread_id, question, page=''):
         thread.bot_product_id, thread.bot_clarified = None, False
         updates.update(support_state='bot', handoff_by='', handoff_at=None, bot_product_id=None, bot_clarified=False)
     state = thread.support_state
+    signalled = False
     answer, note = bot_turn(thread, now, conf)
     if answer:
         text, new_state, product_id, clarified = _choose(thread, question, page)
@@ -392,7 +414,8 @@ def record_message(thread_id, question, page=''):
             by = 'customer' if explicit_human(question) else 'bot'
             if state != 'waiting' or by == 'customer':
                 updates.update(handoff_at=now, handoff_by=by)
-                transaction.on_commit(lambda: _signal(thread_id))
+                signalled = True
+                transaction.on_commit(lambda: _signal(thread_id, question))
             if by == 'customer':
                 text = TO_HUMAN
             final = 'waiting'
@@ -413,6 +436,13 @@ def record_message(thread_id, question, page=''):
     if len(messages) == 2:
         updates['last_message_at'] = messages[-1].created_at
     ChatThread.objects.filter(pk=thread_id).update(**updates)
+    who = thread.name or thread.phone or 'زائر'
+    if not signalled:
+        if final in ('waiting', 'human') and (unread_before == 0 or fresh):
+            transaction.on_commit(lambda: _notify_message(thread_id, who, question, f'💬 رسالة من {who}'))
+        elif fresh:
+            transaction.on_commit(lambda: _notify_message(
+                thread_id, who, question, '💬 زبون يراسل المتجر (البوت يجيبه)'))
     return messages
 
 
@@ -429,7 +459,7 @@ def switch_mode(thread_id, mode):
         ChatThread.objects.filter(pk=thread_id).update(
             support_state='waiting', handoff_at=now, handoff_by='customer', is_closed=False,
             admin_unread=F('admin_unread') + 1, last_message_at=msg.created_at)
-        transaction.on_commit(lambda: _signal(thread_id))
+        transaction.on_commit(lambda: _signal(thread_id, 'ضغط زر «موظف»'))
         return [msg]
     if public_mode(thread) == 'bot' and thread.support_state == 'bot':
         return []

@@ -1814,3 +1814,135 @@ class OfflinePushTests(TestCase):
         # تشغيل ثانٍ لا يكرر
         call_command('push_offline_products', '--apply', stdout=io.StringIO())
         self.assertEqual(len(self._events()), 1)
+
+
+@override_settings(STATICFILES_STORAGE='django.contrib.staticfiles.storage.StaticFilesStorage')
+class MobilePosQuoteEditTests(MobilePosTests):
+    """الهاتف كالبرنامج: عرض سعر بلا مخزون، تعديل وصل بالفرق، إلغاؤه، ورابط الزبون العام."""
+
+    def _sell(self, **extra):
+        body = {'buyer': 'زبون', 'phone': '07701234567', 'items': [
+            {'u': str(self.p1.uuid), 'q': 2, 'p': 1500}, {'u': str(self.p2.uuid), 'q': 1, 'p': 250}]}
+        body.update(extra)
+        d = self._post('/pos/api/sale/', body).json()
+        self.assertTrue(d['ok'], d)
+        return d['uuid']
+
+    def _qty(self):
+        self.p1.refresh_from_db(); self.p2.refresh_from_db()
+        return self.p1.quantity, self.p2.quantity
+
+    def test_quote_moves_no_stock_and_is_not_a_sale(self):
+        from .models import PosEvent
+        # عرض السعر يقبل كمية أكبر من المخزون، ولا حركات
+        uuid = self._sell(quote=True, items=[{'u': str(self.p1.uuid), 'q': 50, 'p': 1500}])
+        self.assertEqual(self._qty(), (3, 10))
+        self.assertFalse(PosEvent.objects.filter(entity='stock_move', payload__ref_uuid=uuid).exists())
+        self.assertTrue(PosEvent.objects.get(entity='sale').payload['is_quote'])
+        rows = self.client.get('/pos/api/sales/').json()
+        self.assertTrue(rows['sales'][0]['quote'])
+        self.assertEqual(rows['today_total'], 0)
+        page = self.client.get(f'/pos/receipt/{uuid}/')
+        self.assertContains(page, 'عرض سعر')
+        self.assertContains(page, 'class="wm"')
+
+    def test_edit_moves_only_the_difference_and_converts_quote(self):
+        from .models import PosEvent
+        uuid = self._sell()
+        self.assertEqual(self._qty(), (1, 9))
+        got = self.client.get(f'/pos/api/sale/{uuid}/').json()['sale']
+        self.assertEqual(sorted(l['q'] for l in got['lines']), [1, 2])
+        # p1: 2 → 3 (يخصم 1)، p2 يُحذف (يرجع 1)، مع تغيير المشتري والخصم
+        d = self._post('/pos/api/sale/edit/', {'uuid': uuid, 'buyer': 'أحمد', 'phone': '', 'discount': 100,
+                                                'date': '2026-12-15T10:30',
+                                                'items': [{'u': str(self.p1.uuid), 'q': 3, 'p': 1400}]}).json()
+        self.assertTrue(d['ok'], d)
+        self.assertEqual(self._qty(), (0, 10))
+        last = PosEvent.objects.filter(entity='sale').order_by('-seq').first()
+        self.assertEqual((last.op, last.payload['buyer'], last.payload['total'], last.payload['date'],
+                          last.payload['receipt_no']), ('update', 'أحمد', 4200.0, '2026-12-15 10:30', 'AP-1'))
+        # زيادة أكبر من المخزون تُرفض
+        d = self._post('/pos/api/sale/edit/', {'uuid': uuid, 'items': [{'u': str(self.p1.uuid), 'q': 4, 'p': 1}]}).json()
+        self.assertFalse(d['ok'])
+        # بيع ← عرض سعر يرجع كل الكميات، والعكس يخصمها
+        self._post('/pos/api/sale/edit/', {'uuid': uuid, 'quote': True, 'items': [{'u': str(self.p1.uuid), 'q': 3, 'p': 1400}]})
+        self.assertEqual(self._qty(), (3, 10))
+        self._post('/pos/api/sale/edit/', {'uuid': uuid, 'quote': False, 'items': [{'u': str(self.p1.uuid), 'q': 1, 'p': 1400}]})
+        self.assertEqual(self._qty(), (2, 10))
+
+    def test_void_returns_stock_and_hides_receipt(self):
+        uuid = self._sell()
+        self.assertTrue(self._post('/pos/api/sale/void/', {'uuid': uuid}).json()['ok'])
+        self.assertEqual(self._qty(), (3, 10))
+        self.assertEqual(self.client.get(f'/pos/receipt/{uuid}/').status_code, 404)
+        self.assertFalse(self._post('/pos/api/sale/void/', {'uuid': uuid}).json()['ok'])
+
+    def test_public_receipt_link_hides_staff_details(self):
+        uuid = self._sell()
+        self.client.logout()
+        page = self.client.get(f'/r/{uuid}/')
+        self.assertEqual(page.status_code, 200)
+        self.assertContains(page, 'AP-1')
+        self.assertNotContains(page, '07701234567')
+        self.assertNotContains(page, 'voidSale')
+        self.assertEqual(page['X-Robots-Tag'], 'noindex, nofollow')
+        import uuid as u
+        self.assertEqual(self.client.get(f'/r/{u.uuid4()}/').status_code, 404)
+
+    def test_pos_page_has_multi_cart_controls(self):
+        page = self.client.get('/pos/')
+        self.assertContains(page, 'id="carts"')
+        self.assertContains(page, 'id="quote"')
+        self.assertContains(page, 'undo()')
+
+
+class AdminPushRoutingTests(TestCase):
+    """كل جهاز مُفعَّل يستلم الطلبات والرسائل حسب صلاحية صاحبه، مع وسم يدمج المكرر."""
+
+    def setUp(self):
+        from django.contrib.auth.models import User
+        from .models import PushSubscription
+        self.boss = User.objects.create_superuser('07815453320', 'b@x.com', 'pw-12345678')
+        self.clerk = User.objects.create_user('clerk', password='pw-12345678', is_staff=True)
+        apple = 'https://web.push.apple.com/'
+        self.s_boss_orders = PushSubscription.objects.create(endpoint=apple + 'a', p256dh='k', auth='a', label='07815453320')
+        self.s_boss_support = PushSubscription.objects.create(endpoint=apple + 'b', p256dh='k', auth='a',
+                                                              label=f'itcenter-support:{self.boss.pk}')
+        self.s_clerk = PushSubscription.objects.create(endpoint=apple + 'c', p256dh='k', auth='a', label='clerk')
+
+    def _send(self, **kw):
+        from unittest import mock
+        from . import views
+        sent = []
+        fake_vapid = mock.MagicMock()
+        with override_settings(VAPID_PRIVATE_PEM='x'), \
+                mock.patch('py_vapid.Vapid.from_pem', return_value=fake_vapid), \
+                mock.patch('pywebpush.webpush', side_effect=lambda **a: sent.append(
+                    (a['subscription_info']['endpoint'][-1], json.loads(a['data'])))):
+            views.send_admin_push('t', 'b', **kw)
+        return sent
+
+    def test_orders_reach_every_staff_device(self):
+        sent = self._send(tag='order-5')
+        self.assertEqual(sorted(e for e, _ in sent), ['a', 'b', 'c'])
+        self.assertEqual(sent[0][1]['tag'], 'order-5')
+
+    def test_chat_reaches_only_devices_of_users_with_inbox_permission(self):
+        sent = self._send(support_only=True, tag='chat-1')
+        self.assertEqual(sorted(e for e, _ in sent), ['a', 'b'])
+
+    @override_settings(PILOT_CHAT_ENABLED=True, PILOT_CHAT_WEB_PUSH=True)
+    def test_new_conversation_notifies_even_when_the_bot_answers(self):
+        from unittest import mock
+        from . import pilot_chat
+        from .models import ChatThread
+        thread = ChatThread.objects.create(name='سارة')
+        calls = []
+        with mock.patch.object(pilot_chat, '_notify_message', side_effect=lambda *a: calls.append(a)), \
+                mock.patch.object(pilot_chat, '_signal'):
+            with self.captureOnCommitCallbacks(execute=True):
+                pilot_chat.record_message(thread.pk, 'السلام عليكم')
+            with self.captureOnCommitCallbacks(execute=True):
+                pilot_chat.record_message(thread.pk, 'عندكم اردوينو؟')
+        self.assertEqual(len(calls), 1)          # المحادثة الجديدة مرة واحدة فقط
+        self.assertIn('سارة', calls[0][1])

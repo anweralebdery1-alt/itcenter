@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex,nofollow">
-<title>وصل {{ sale.receipt_no }}</title>
+<title>{% if missing %}الوصل غير متوفر{% else %}{{ kind }} {{ sale.receipt_no }}{% endif %} — مركز آي تي</title>
 <style>
   /* نفس تصميم وصل البرنامج (receipt_print.build_html — ورق A5) */
   @page { size: A5; margin: 8mm; }
@@ -39,26 +39,48 @@
   tr { page-break-inside: avoid; }
   .sellerbar { max-width:132mm; margin:0 auto 8px; background:#fff; border:1px solid #cfd6de;
                border-radius:8px; padding:8px 10px; font-size:13px; }
+  .bar .warn { background:#fff3e0; color:#b45309; } .bar .bad { background:#fdecea; color:#c62828; }
+  .receipt { position:relative; overflow:hidden; }
+  /* عرض السعر: علامة مائية مخففة فوق المحتوى (لا تحجبها خلفية الجدول) */
+  .wm { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; pointer-events:none;
+        z-index:3; font-size:64px; font-weight:900; color:rgba(0,0,0,.07); transform:rotate(-30deg); white-space:nowrap;
+        -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+  .quote-title { text-align:center; font-size:19px; font-weight:900; border:2px dashed #000; padding:4px; margin-bottom:6px; }
+  .quote-note { text-align:center; font-size:12px; margin:0 0 10px; }
+  .missing { max-width:420px; margin:60px auto; background:#fff; border-radius:12px; padding:24px; text-align:center; }
   @media print { .sellerbar { display:none; } .bar { display:none; } body { background:#fff; } .wrap { padding:0; } }
 </style>
 </head>
 <body>
+{% if missing %}
+<div class="missing"><h2>الوصل غير متوفر</h2><p>ربما أُلغي، أو لم يصل بعد من حاسبة المحل — جرّب بعد قليل.</p>
+  <p><a href="/">مركز آي تي للتطوير والتدريب</a></p></div>
+{% else %}
 <div class="bar">
   <button class="ok" onclick="shareImage()">📤 مشاركة صورة</button>
-  {% if wa_phone %}<a href="https://wa.me/{{ wa_phone }}?text={{ wa_text|urlencode }}" id="wa" target="_blank" rel="noopener">واتساب الزبون</a>{% endif %}
+  {% if not public %}
+  <a href="https://wa.me/{{ wa_phone }}?text={{ wa_text|urlencode }}" id="wa" target="_blank" rel="noopener">💬 واتساب{% if wa_phone %} الزبون{% endif %}</a>
+  {% endif %}
   <button onclick="window.print()">🖨 طباعة / PDF</button>
-  <a href="/pos/">🛒 بيع جديد</a>
+  {% if not public %}
+  <a href="/pos/?edit={{ sale.uuid }}" class="warn">✏️ تعديل</a>
+  <button class="bad" onclick="voidSale()">🗑 {% if quote %}حذف{% else %}إلغاء الوصل{% endif %}</button>
+  <a href="/pos/">🛒 بيع</a>
+  {% endif %}
 </div>
 <div class="wrap">
-  <div class="sellerbar">🧑‍💼 البائع: <b>{{ seller }}</b> · 🕒 {{ sale.date }}</div>
+  {% if not public %}<div class="sellerbar">🧑‍💼 البائع: <b>{{ seller }}</b> · 🕒 {{ sale.date }}{% if sale.edited_at %} · ✏️ معدّل{% endif %}</div>{% endif %}
   <div class="receipt" id="receipt">
+    {% if quote %}<div class="wm">عرض سعر</div>{% endif %}
     <div class="head">
       <div class="titles"><div class="shop-name">مركز آي تي للتطوير والتدريب</div></div>
       {% if logo_url %}<img class="logo" src="{{ logo_url }}" alt="logo" crossorigin="anonymous">{% endif %}
     </div>
-    <div class="info"><span>المشتري: {{ sale.buyer }}</span><span>رقم الوصل: {{ sale.receipt_no }}</span></div>
+    {% if quote %}<div class="quote-title">عرض سعر</div>
+    <div class="quote-note">هذا عرض سعر وليس وصل بيع — الأسعار والتوفّر قابلة للتغيير.</div>{% endif %}
+    <div class="info"><span>{% if quote %}الزبون{% else %}المشتري{% endif %}: {{ sale.buyer }}</span><span>{% if quote %}رقم عرض السعر{% else %}رقم الوصل{% endif %}: {{ sale.receipt_no }}</span></div>
     <div class="info"><span>التاريخ: {{ sale.date }}</span>
-      {% if sale.phone %}<span>هاتف الزبون: {{ sale.phone }}</span>{% endif %}</div>
+      {% if sale.phone and not public %}<span>هاتف الزبون: {{ sale.phone }}</span>{% endif %}</div>
     {% if sale.online_order_id %}<div class="info"><span>طلب الموقع رقم {{ sale.online_order_id }}</span></div>{% endif %}
     <table>
       <thead><tr><th>ت</th><th>المنتج</th><th>السعر</th><th>الكمية</th><th>المجموع</th></tr></thead>
@@ -78,19 +100,33 @@
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
 <script>
+{% if not public %}
+async function voidSale() {
+  const msg = {% if quote %}'حذف عرض السعر {{ sale.receipt_no|escapejs }}؟ (لا أثر له على المخزن)'{% else %}'إلغاء الوصل {{ sale.receipt_no|escapejs }} وإرجاع كمياته للمخزن؟'{% endif %};
+  if (!confirm(msg)) return;
+  const r = await fetch('/pos/api/sale/void/', { method: 'POST', credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json', 'X-CSRFToken': '{{ csrf_token }}' },
+    body: JSON.stringify({ uuid: '{{ sale.uuid|escapejs }}' }) });
+  let d = {}; try { d = await r.json(); } catch (e) {}
+  if (!d.ok) { alert(d.error || 'تعذّر الإلغاء'); return; }
+  alert({% if quote %}'حُذف عرض السعر'{% else %}'أُلغي الوصل وأُرجعت الكميات للمخزن'{% endif %});
+  location.href = '/pos/';
+}
+{% endif %}
 async function shareImage() {
-  const name = 'وصل-{{ sale.receipt_no|escapejs }}.png';
+  const name = '{{ kind|escapejs }}-{{ sale.receipt_no|escapejs }}.png';
   try {
     const canvas = await html2canvas(document.getElementById('receipt'), { scale: 2, backgroundColor: '#ffffff', useCORS: true });
     const blob = await new Promise(r => canvas.toBlob(r, 'image/png'));
     const file = new File([blob], name, { type: 'image/png' });
     if (navigator.canShare && navigator.canShare({ files: [file] })) {
-      await navigator.share({ files: [file], title: 'وصل {{ sale.receipt_no|escapejs }}' });
+      await navigator.share({ files: [file], title: '{{ kind|escapejs }} {{ sale.receipt_no|escapejs }}' });
     } else {
       const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click();
     }
   } catch (e) { if (e && e.name !== 'AbortError') alert('تعذّرت المشاركة: ' + e.message); }
 }
 </script>
+{% endif %}
 </body>
 </html>

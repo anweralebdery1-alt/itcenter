@@ -143,6 +143,79 @@ def _sales_state():
     return {k: v for k, v in sales.items() if k not in deleted}
 
 
+def _sale_state(sale_uuid):
+    """وصل واحد كما تراه الحاسبتان (آخر نسخة)، أو None إن لم يوجد أو أُلغي."""
+    sale = None
+    for op, payload, user_name, device_id in (
+            PosEvent.objects.filter(entity='sale', entity_uuid=str(sale_uuid)).order_by('seq')
+            .values_list('op', 'payload', 'user_name', 'device_id')):
+        payload = payload or {}
+        if op == 'delete':
+            return None
+        if sale and not payload.get('items'):
+            sale.update({k: v for k, v in payload.items() if k != 'items'})
+        else:
+            first = ({'_seller': sale['_seller'], '_device': sale['_device']} if sale
+                     else {'_seller': user_name or '', '_device': device_id or ''})
+            sale = dict(payload, **first)
+    if sale is not None:
+        sale.setdefault('uuid', str(sale_uuid))
+    return sale
+
+
+def _parse_lines(lines):
+    """[{u, q, p}] → {product_uuid: {qty, price}} أو رسالة خطأ."""
+    wanted = {}
+    for line in lines or []:
+        product_uuid = str(line.get('u') or '')
+        qty = int(_num(line.get('q')))
+        price = _num(line.get('p'))
+        if not product_uuid or qty <= 0:
+            return None, 'كمية غير صحيحة'
+        if price < 0:
+            return None, 'سعر غير صحيح'
+        entry = wanted.setdefault(product_uuid, {'qty': 0, 'price': price})
+        entry['qty'] += qty
+    if not wanted:
+        return None, 'السلة فارغة'
+    return wanted, ''
+
+
+def _receipt_context(request, sale, public=False):
+    """بيانات قالب الوصل (للبائع أو صفحة الزبون العامة)."""
+    items = []
+    for item in sale.get('items') or []:
+        price = _num(item.get('price'))
+        qty = int(_num(item.get('quantity')))
+        items.append({'name': item.get('name') or '', 'qty': qty,
+                      'price_s': _money(price), 'total_s': _money(price * qty)})
+    total = _num(sale.get('total'))
+    discount = _num(sale.get('discount'))
+    net = total - discount
+    quote = bool(sale.get('is_quote'))
+    kind = 'عرض سعر' if quote else 'وصل'
+    site = SiteSettings.load()
+    phone = str(sale.get('phone') or '')
+    link = request.build_absolute_uri(f"/r/{sale.get('uuid')}/")
+    lines = [f"{kind} رقم {sale.get('receipt_no')} — مركز آي تي للتطوير والتدريب", str(sale.get('date') or '')]
+    lines += [f"• {i['name']} × {i['qty']} = {i['total_s']}" for i in items]
+    if discount:
+        lines.append(f'الخصم: {_money(discount)} د.ع')
+    lines.append(f'الصافي: {_money(net)} د.ع')
+    if quote:
+        lines.append('هذا عرض سعر وليس وصل بيع — الأسعار والتوفّر قابلة للتغيير.')
+    lines.append(f'تفاصيل {kind}: {link}')
+    lines.append('شكراً لتعاملكم معنا')
+    return {
+        'sale': sale, 'items': items, 'total_s': _money(total), 'discount_s': _money(discount),
+        'net_s': _money(net), 'quote': quote, 'kind': kind, 'public': public,
+        'logo_url': site.logo.url if getattr(site, 'logo', None) else '',
+        'wa_phone': ('964' + phone[1:]) if phone.startswith('07') else '',
+        'seller': '' if public else _seller_label(sale, _device_names()),
+        'wa_text': '\n'.join(lines), 'public_link': link,
+    }
+
+
 def _device_names():
     """اسم مقروء لكل جهاز: الحاسبات من «أجهزة نقاط البيع»، والهواتف من حساباتها."""
     names = dict(PosDevice.objects.values_list('device_id', 'name'))
@@ -223,34 +296,21 @@ def pos_home(request):
 
 @_profile_required
 def pos_receipt(request, sale_uuid):
-    sale = _sales_state().get(str(sale_uuid))
+    sale = _sale_state(sale_uuid)
     if not sale:
         raise Http404('الوصل غير موجود')
-    items = []
-    for item in sale.get('items') or []:
-        price = _num(item.get('price'))
-        qty = int(_num(item.get('quantity')))
-        items.append({'name': item.get('name') or '', 'qty': qty,
-                      'price_s': _money(price), 'total_s': _money(price * qty)})
-    total = _num(sale.get('total'))
-    discount = _num(sale.get('discount'))
-    net = total - discount
-    site = SiteSettings.load()
-    phone = str(sale.get('phone') or '')
-    lines = [f"وصل رقم {sale.get('receipt_no')} — مركز آي تي للتطوير والتدريب", str(sale.get('date') or '')]
-    lines += [f"• {i['name']} × {i['qty']} = {i['total_s']}" for i in items]
-    if discount:
-        lines.append(f'الخصم: {_money(discount)} د.ع')
-    lines.append(f'الصافي: {_money(net)} د.ع')
-    lines.append('شكراً لتعاملكم معنا')
-    return render(request, 'store/mobile_receipt.html', {
-        'sale': sale, 'items': items, 'total_s': _money(total), 'discount_s': _money(discount),
-        'net_s': _money(net),
-        'logo_url': site.logo.url if getattr(site, 'logo', None) else '',
-        'wa_phone': ('964' + phone[1:]) if phone.startswith('07') else '',
-        'seller': _seller_label(sale, _device_names()),
-        'wa_text': '\n'.join(lines),
-    })
+    return render(request, 'store/mobile_receipt.html', _receipt_context(request, sale))
+
+
+def public_receipt(request, sale_uuid):
+    """صفحة الوصل أو عرض السعر للزبون (رابط واتساب من البرنامج أو الهاتف).
+    الرابط uuid لا يُخمَّن، ولا يُعرض فيه هاتف الزبون ولا البائع."""
+    sale = _sale_state(sale_uuid)
+    if not sale:
+        return render(request, 'store/mobile_receipt.html', {'missing': True, 'public': True}, status=404)
+    response = render(request, 'store/mobile_receipt.html', _receipt_context(request, sale, public=True))
+    response['X-Robots-Tag'] = 'noindex, nofollow'
+    return response
 
 
 # ---------------------------------------------------------------- واجهات البيانات
@@ -280,18 +340,10 @@ def api_sale(request):
     phone = _clean_phone(data.get('phone'))
     discount = max(0.0, _num(data.get('discount')))
     sale_date = _sale_date(data.get('date'))
-    lines = data.get('items') or []
-    if not lines:
-        return JsonResponse({'ok': False, 'error': 'السلة فارغة'}, status=400)
-
-    wanted = {}
-    for line in lines:
-        product_uuid = str(line.get('u') or '')
-        qty = int(_num(line.get('q')))
-        if not product_uuid or qty <= 0:
-            return JsonResponse({'ok': False, 'error': 'كمية غير صحيحة'}, status=400)
-        entry = wanted.setdefault(product_uuid, {'qty': 0, 'price': _num(line.get('p'))})
-        entry['qty'] += qty
+    quote = bool(data.get('quote'))       # عرض سعر: بلا حركات مخزون ولا يُحسب في المبيعات
+    wanted, error = _parse_lines(data.get('items'))
+    if error:
+        return JsonResponse({'ok': False, 'error': error}, status=400)
 
     with transaction.atomic():
         profile = MobilePosProfile.objects.select_for_update().get(pk=profile.pk)
@@ -301,7 +353,7 @@ def api_sale(request):
             product = products.get(product_uuid)
             if not product:
                 return JsonResponse({'ok': False, 'error': 'منتج غير موجود (ربما حُذف)'}, status=400)
-            if int(product.quantity or 0) < entry['qty']:
+            if not quote and int(product.quantity or 0) < entry['qty']:
                 return JsonResponse({'ok': False, 'error':
                                      f'الكمية المتوفرة للمنتج {product.name} أقل من المطلوب '
                                      f'(المتوفر {int(product.quantity or 0)})'}, status=400)
@@ -324,12 +376,8 @@ def api_sale(request):
                 'sku': product.sku or '', 'name': product.name,
                 'price': float(entry['price']), 'quantity': int(entry['qty']),
             })
-            move_uuid = _new_uuid()
-            _emit(profile, 'stock_move', move_uuid, 'insert', {
-                'uuid': move_uuid, 'product_uuid': product_uuid, 'delta': -int(entry['qty']),
-                'reason': 'sale', 'ref_type': 'sale', 'ref_uuid': sale_uuid,
-                'note': None, 'device_id': profile.device_id, 'created_at': now,
-            }, now)
+            if not quote:
+                _move(profile, product_uuid, -int(entry['qty']), 'sale', sale_uuid, None, now)
 
         payload = {
             'uuid': sale_uuid, 'receipt_no': receipt_no, 'buyer': buyer,
@@ -337,9 +385,140 @@ def api_sale(request):
             'phone': phone, 'device_id': profile.device_id, 'updated_at': now,
             'items': payload_items,
         }
+        if quote:
+            payload['is_quote'] = True
         _emit(profile, 'sale', sale_uuid, 'insert', payload, now)
 
     return JsonResponse({'ok': True, 'uuid': sale_uuid, 'receipt_no': receipt_no})
+
+
+def _move(profile, product_uuid, delta, reason, sale_uuid, note, now):
+    move_uuid = _new_uuid()
+    _emit(profile, 'stock_move', move_uuid, 'insert', {
+        'uuid': move_uuid, 'product_uuid': product_uuid, 'delta': int(delta),
+        'reason': reason, 'ref_type': 'sale', 'ref_uuid': sale_uuid,
+        'note': note, 'device_id': profile.device_id, 'created_at': now,
+    }, now)
+
+
+@require_GET
+@_profile_required
+def api_sale_get(request, sale_uuid):
+    """وصل محفوظ لفتحه في سلة تعديل."""
+    sale = _sale_state(sale_uuid)
+    if not sale:
+        return JsonResponse({'ok': False, 'error': 'الوصل غير موجود أو أُلغي'}, status=404)
+    lines = {}
+    for item in sale.get('items') or []:
+        key = str(item.get('product_uuid') or '')
+        if not key:
+            continue
+        line = lines.setdefault(key, {'u': key, 'n': item.get('name') or '', 's': item.get('sku') or '',
+                                      'p': _num(item.get('price')), 'q': 0})
+        line['q'] += int(_num(item.get('quantity')))
+    return JsonResponse({'ok': True, 'sale': {
+        'uuid': sale.get('uuid'), 'no': sale.get('receipt_no') or '', 'buyer': sale.get('buyer') or '',
+        'phone': sale.get('phone') or '', 'discount': _num(sale.get('discount')),
+        'date': str(sale.get('date') or '').replace(' ', 'T')[:16],
+        'quote': bool(sale.get('is_quote')), 'lines': list(lines.values()),
+    }})
+
+
+@require_POST
+@_profile_required
+def api_sale_edit(request):
+    """تعديل وصل كامل — نفس منطق db_core.update_sale في البرنامج: حركة مخزون بالفرق فقط،
+    وتحويل عرض سعر ↔ بيع، ثم حدث «sale update» بكل العناصر."""
+    profile = request.pos_profile
+    data = _body(request)
+    sale_uuid = str(data.get('uuid') or '')
+    wanted, error = _parse_lines(data.get('items'))
+    if error:
+        return JsonResponse({'ok': False, 'error': error}, status=400)
+    buyer = str(data.get('buyer') or '').strip()[:200]
+    phone = _clean_phone(data.get('phone'))
+    discount = max(0.0, _num(data.get('discount')))
+    sale_date = _sale_date(data.get('date'))
+    quote = bool(data.get('quote'))
+
+    with transaction.atomic():
+        MobilePosProfile.objects.select_for_update().get(pk=profile.pk)   # تسلسل التعديلات
+        old = _sale_state(sale_uuid)
+        if not old:
+            return JsonResponse({'ok': False, 'error': 'الوصل غير موجود أو أُلغي'}, status=404)
+        old_quote = bool(old.get('is_quote'))
+        old_items = {}
+        for item in old.get('items') or []:
+            key = str(item.get('product_uuid') or '')
+            if key:
+                entry = old_items.setdefault(key, {'qty': 0, 'name': item.get('name') or '',
+                                                   'sku': item.get('sku') or ''})
+                entry['qty'] += int(_num(item.get('quantity')))
+        products = {str(p.uuid): p for p in Product.objects.select_for_update().filter(
+            uuid__in=list(set(wanted) | set(old_items)))}
+        old_qty = {} if old_quote else {k: v['qty'] for k, v in old_items.items()}
+        new_qty = {} if quote else {k: v['qty'] for k, v in wanted.items()}
+        for key in wanted:
+            if key not in products and key not in old_items:
+                return JsonResponse({'ok': False, 'error': 'منتج غير موجود (ربما حُذف)'}, status=400)
+        for key, qty in new_qty.items():
+            increase = qty - old_qty.get(key, 0)
+            product = products.get(key)
+            available = int(product.quantity or 0) if product else 0
+            if increase > 0 and increase > available:
+                name = product.name if product else old_items.get(key, {}).get('name', '')
+                return JsonResponse({'ok': False, 'error':
+                                     f'لا توجد كمية كافية للمنتج {name} (الزيادة {increase} والمتوفر {available})'},
+                                    status=400)
+        now = _utc_now_iso()
+        receipt_no = old.get('receipt_no') or ''
+        note = (f'تحويل عرض السعر {receipt_no} إلى بيع' if old_quote and not quote
+                else f'تحويل الوصل {receipt_no} إلى عرض سعر' if quote and not old_quote
+                else f'تعديل وصل {receipt_no}')
+        for key in set(old_qty) | set(new_qty):
+            delta = old_qty.get(key, 0) - new_qty.get(key, 0)
+            if delta:
+                _move(profile, key, delta, 'adjust', sale_uuid, note, now)
+        total = 0.0
+        payload_items = []
+        for key, entry in wanted.items():
+            product = products.get(key)
+            total += entry['price'] * entry['qty']
+            payload_items.append({
+                'uuid': _new_uuid(), 'product_uuid': key,
+                'sku': (product.sku if product else old_items[key]['sku']) or '',
+                'name': product.name if product else old_items[key]['name'],
+                'price': float(entry['price']), 'quantity': int(entry['qty']),
+            })
+        _emit(profile, 'sale', sale_uuid, 'update', {
+            'uuid': sale_uuid, 'receipt_no': receipt_no, 'buyer': buyer, 'total': total,
+            'discount': discount, 'date': sale_date, 'phone': phone,
+            'device_id': old.get('device_id') or old.get('_device') or '', 'updated_at': now,
+            'edited_at': now, 'is_quote': quote, 'items': payload_items,
+        }, now)
+    return JsonResponse({'ok': True, 'uuid': sale_uuid, 'receipt_no': receipt_no})
+
+
+@require_POST
+@_profile_required
+def api_sale_void(request):
+    """إلغاء وصل (أو حذف عرض سعر) — نفس db_core.void_sale: حركات معاكسة ثم حذف منطقي."""
+    profile = request.pos_profile
+    sale_uuid = str(_body(request).get('uuid') or '')
+    with transaction.atomic():
+        MobilePosProfile.objects.select_for_update().get(pk=profile.pk)
+        sale = _sale_state(sale_uuid)
+        if not sale:
+            return JsonResponse({'ok': False, 'error': 'الوصل غير موجود أو أُلغي مسبقاً'}, status=404)
+        now = _utc_now_iso()
+        if not sale.get('is_quote'):
+            for item in sale.get('items') or []:
+                key = str(item.get('product_uuid') or '')
+                qty = int(_num(item.get('quantity')))
+                if key and qty:
+                    _move(profile, key, qty, 'sale_void', sale_uuid, 'إلغاء وصل', now)
+        _emit(profile, 'sale', sale_uuid, 'delete', {'uuid': sale_uuid, 'deleted_at': now}, now)
+    return JsonResponse({'ok': True})
 
 
 @require_GET
@@ -364,11 +543,14 @@ def api_sales(request):
             'date': sale.get('date') or '', 'net': total - discount,
             'count': sum(int(_num(i.get('quantity'))) for i in sale.get('items') or []),
             'online': bool(sale.get('online_order_id')),
+            'quote': bool(sale.get('is_quote')),
             'seller': _seller_label(sale, names),
         })
     rows.sort(key=lambda r: r['date'], reverse=True)
     today = timezone.localtime().strftime('%Y-%m-%d')
-    today_total = sum(r['net'] for r in rows if r['date'].startswith(today)) if not query else None
+    # عروض الأسعار ليست مبيعات
+    today_total = (sum(r['net'] for r in rows if r['date'].startswith(today) and not r['quote'])
+                   if not query else None)
     return JsonResponse({'ok': True, 'sales': rows[:150], 'today_total': today_total})
 
 

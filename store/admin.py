@@ -166,7 +166,7 @@ def _today_shop_sales():
         sales.setdefault(key, {}).update({k: v for k, v in payload.items() if k != 'items' or v})
     count, net = 0, 0.0
     for key, sale in sales.items():
-        if key in deleted or not str(sale.get('date') or '').startswith(today):
+        if key in deleted or sale.get('is_quote') or not str(sale.get('date') or '').startswith(today):
             continue
         try:
             net += float(sale.get('total') or 0) - float(sale.get('discount') or 0)

@@ -713,6 +713,9 @@ def robots_txt(request):
         'Disallow: /cart/',
         'Disallow: /checkout/',
         'Disallow: /api/',
+        'Disallow: /r/',
+        'Disallow: /pos/',
+        'Disallow: /invoice/',
         f'Sitemap: {sitemap_url}',
     ]
     return HttpResponse('\n'.join(lines), content_type='text/plain')
@@ -781,6 +784,8 @@ self.addEventListener('push', function (e) {
     icon: d.icon || '/static/icon.png',
     badge: d.badge || d.icon || '/static/icon.png',
     dir: 'rtl', lang: 'ar',
+    tag: d.tag || undefined,
+    renotify: !!d.tag,
     data: { url: d.url || '/admin/' },
     vibrate: [80, 40, 80]
   }));
@@ -873,8 +878,23 @@ def push_subscribe(request, support=False):
     return JsonResponse({'status': 'ok'})
 
 
-def send_admin_push(title, body, url='/admin/', *, support_only=False):
-    """يرسل إشعاراً لكل أجهزة الأدمن المشتركة. آمن: لا يرفع استثناءً للمتصل."""
+def _push_owner(sub):
+    """صاحب الاشتراك: support → رقم المستخدم، وإلا اسم المستخدم. None إن تعذّر."""
+    from django.contrib.auth import get_user_model
+    label = sub.label or ''
+    users = get_user_model().objects
+    if label.startswith(SUPPORT_PUSH_LABEL):
+        pk = label[len(SUPPORT_PUSH_LABEL):]
+        return users.filter(pk=pk).first() if pk.isascii() and pk.isdigit() else None
+    return users.filter(username=label).first() if label else None
+
+
+def send_admin_push(title, body, url='/admin/', *, support_only=False, tag=''):
+    """يرسل إشعاراً لأجهزة الموظفين المشتركة. آمن: لا يرفع استثناءً للمتصل.
+
+    كل جهاز مُفعَّل (من صفحة الطلبات أو صفحة الدعم) يستلم النوعين حسب صلاحية صاحبه:
+    الطلبات لكل موظف فعّال (والاشتراكات القديمة بلا صاحب معروف كما كانت)، والدردشة
+    لمن له صلاحية صندوق المحادثات فقط. tag: يدمج الإشعار نفسه إن وصل الجهاز مرتين."""
     private_pem = getattr(settings, 'VAPID_PRIVATE_PEM', '')
     if not private_pem:
         return
@@ -889,21 +909,18 @@ def send_admin_push(title, body, url='/admin/', *, support_only=False):
         return
     import json
     claims = {'sub': getattr(settings, 'VAPID_SUBJECT', 'mailto:admin@example.com')}
-    payload = json.dumps({'title': title, 'body': body, 'url': url})
-    subscriptions = PushSubscription.objects.all()
-    if support_only:
-        from django.contrib.auth import get_user_model
-        subscriptions = subscriptions.filter(label__startswith=SUPPORT_PUSH_LABEL)
-    else:
-        subscriptions = subscriptions.exclude(label__startswith=SUPPORT_PUSH_LABEL)
-    for sub in subscriptions:
+    payload = json.dumps({'title': title, 'body': body, 'url': url, 'tag': tag or ''})
+    for sub in PushSubscription.objects.all():
+        owner = _push_owner(sub)
+        is_support_sub = (sub.label or '').startswith(SUPPORT_PUSH_LABEL)
         if support_only:
-            recipient_id = sub.label[len(SUPPORT_PUSH_LABEL):]
-            if not recipient_id.isascii() or not recipient_id.isdigit() or not _support_push_endpoint(sub.endpoint):
+            if not owner or not _can_subscribe_support(owner) or not _support_push_endpoint(sub.endpoint):
                 continue
-            recipient = get_user_model().objects.filter(pk=recipient_id).first()
-            if not recipient or not _can_subscribe_support(recipient):
+        elif owner is not None:
+            if not (owner.is_active and owner.is_staff):
                 continue
+        elif is_support_sub:
+            continue
         try:
             webpush(
                 subscription_info={'endpoint': sub.endpoint,
@@ -1221,7 +1238,7 @@ def checkout_details(request):
             send_admin_push(
                 title='🛒 طلب جديد',
                 body=f'{full_name} — {order.total:,.0f} د.ع ({len(items)} منتج)',
-                url=f'/admin/store/order/{order.id}/change/',
+                url=f'/admin/store/order/{order.id}/change/', tag=f'order-{order.id}',
             )
         except Exception:
             pass
