@@ -198,3 +198,12 @@ class CompactTests(IotBase):
         self.assertEqual(Entry.objects.count(), 1)                           # الحديثة تبقى تفصيلية
         m = MinuteEntry.objects.get()
         self.assertEqual((m.values['1'], m.count), (20, 3))                 # المتوسط، والأقدم من شهر حُذف
+
+
+class PlainHttpTests(IotBase):
+    @override_settings(SECURE_SSL_REDIRECT=True)
+    def test_device_api_works_over_http_but_pages_redirect(self):
+        r = self.write(field1=5)
+        self.assertEqual((r.status_code, r.content), (200, b'1'))
+        self.assertEqual(self.client.get('/iot/').status_code, 301)
+        self.assertEqual(self.client.get('/').status_code, 301)

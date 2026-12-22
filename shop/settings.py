@@ -146,6 +146,8 @@ if not DEBUG and SHOW_OTP:
 
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 SECURE_SSL_REDIRECT = env_bool("SECURE_SSL_REDIRECT", not DEBUG)
+# روابط أجهزة إنترنت الأشياء تعمل بـ http أيضاً (SIM800 وArduino Ethernet لا تدعم HTTPS)
+SECURE_REDIRECT_EXEMPT = [r"^iot/api/"]
 SESSION_COOKIE_SECURE = env_bool("SESSION_COOKIE_SECURE", not DEBUG)
 CSRF_COOKIE_SECURE = env_bool("CSRF_COOKIE_SECURE", not DEBUG)
 SESSION_COOKIE_HTTPONLY = True
