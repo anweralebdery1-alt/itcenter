@@ -1,0 +1,13 @@
+ITCenterIoT	KEYWORD1
+begin	KEYWORD2
+loop	KEYWORD2
+set	KEYWORD2
+send	KEYWORD2
+ready	KEYWORD2
+onControl	KEYWORD2
+onAnyControl	KEYWORD2
+lastControl	KEYWORD2
+setInterval	KEYWORD2
+setServer	KEYWORD2
+useTLS	KEYWORD2
+connected	KEYWORD2

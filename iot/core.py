@@ -95,6 +95,12 @@ def record(channel, values, now=None):
         entry = Entry.objects.create(channel_id=channel.pk, entry_id=entry_id, created_at=now, values=clean)
     channel.last_values = last
     channel.last_entry_id = entry_id
+    try:
+        from . import alerts
+        alerts.evaluate(channel, clean, now)
+    except Exception:
+        import logging
+        logging.getLogger(__name__).exception('iot alerts failed')
     return entry
 
 

@@ -35,6 +35,17 @@
     {% elif p.status == 'rejected' and forloop.first %}<div class="msg error" style="margin:10px 0 0">طلب «{{ p.plan }}» رُفض{% if p.admin_note %}: {{ p.admin_note }}{% endif %} — تواصل معنا.</div>{% endif %}{% endfor %}
   </div>
 
+  <div class="card" id="pushCard">
+    <div class="row" style="justify-content:space-between">
+      <div><b>🔔 تنبيهات على هاتفك</b>
+        <div class="mut">تصلك إشعارات تنبيهات أجهزتك (تجاوز قيمة، انقطاع جهاز). الأجهزة المفعّلة: <b id="pushCount">{{ push_count }}</b></div></div>
+      <div class="row"><button class="btn sm" id="pushBtn">تفعيل على هذا الجهاز</button>
+        <button class="btn sm ghost" id="pushTest" {% if not push_count %}hidden{% endif %}>تجربة</button></div>
+    </div>
+    <div class="mut" id="pushMsg" style="margin-top:6px">على الآيفون: احفظ المتجر على الشاشة الرئيسية من Safari (مشاركة ← إضافة إلى الشاشة الرئيسية) وافتحه من الأيقونة، ثم فعّل.</div>
+    {% if alert_logs %}<div style="margin-top:10px">{% for a in alert_logs %}<div class="mut" style="padding:3px 0;border-top:1px dashed #eef2f7">🔔 {{ a.created_at|date:"m-d H:i" }} — {{ a.message }}</div>{% endfor %}</div>{% endif %}
+  </div>
+
   <div class="row" style="justify-content:space-between;margin:4px 0 8px">
     <h2 style="margin:0">أجهزتي</h2>
     <form method="post" class="row">{% csrf_token %}<input type="hidden" name="action" value="new_channel">
@@ -47,7 +58,7 @@
       <div class="top">
         <div><a class="name" href="{% url 'iot:channel' c.pk %}">{{ c.name }}</a>
           <div class="mut">#{{ c.pk }} · {{ c.fields.all|length }} حقول · {% if c.last_entry_id %}{{ c.last_entry_id }} قراءة{% else %}لم يرسل بعد{% endif %}</div></div>
-        {% if c.frozen %}<span class="tag frozen">متجمّد (خارج الخطة)</span>{% elif c.last_at %}<span class="tag live">متصل</span>{% endif %}
+        {% if c.frozen %}<span class="tag frozen">متجمّد (خارج الخطة)</span>{% elif c.online %}<span class="tag live">🟢 متصل</span>{% elif c.last_entry_id %}<span class="tag frozen">🔴 منقطع</span>{% endif %}
       </div>
       <div class="vals">
         {% for f, val in c.vals %}<span>{{ f.name }}: <b>{{ val|default_if_none:"—" }}</b> {{ f.unit }}</span>{% endfor %}
@@ -74,4 +85,34 @@
   </div>
 </main>
 {% endwith %}
+<script>
+(function () {
+  const KEY = '{{ vapid_public_key|escapejs }}', CSRF = '{{ csrf_token }}';
+  const msg = t => document.getElementById('pushMsg').textContent = t;
+  const b64 = s => { const p = '='.repeat((4 - s.length % 4) % 4); const raw = atob((s + p).replace(/-/g, '+').replace(/_/g, '/'));
+                     return Uint8Array.from([...raw].map(c => c.charCodeAt(0))); };
+  const post = (url, body) => fetch(url, { method: 'POST', credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json', 'X-CSRFToken': CSRF }, body: JSON.stringify(body || {}) }).then(r => r.json());
+  document.getElementById('pushBtn').onclick = async () => {
+    if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
+      msg('هذا المتصفح لا يدعم الإشعارات. على الآيفون: احفظ المتجر على الشاشة الرئيسية وافتحه من الأيقونة.'); return; }
+    if (!KEY) { msg('الإشعارات غير مهيأة على السيرفر بعد.'); return; }
+    try {
+      const perm = await Notification.requestPermission();
+      if (perm !== 'granted') { msg('لم تسمح بالإشعارات — اسمح بها من إعدادات المتصفح/الهاتف ثم أعد المحاولة.'); return; }
+      const reg = await navigator.serviceWorker.register('{% url "iot:push_sw" %}', { scope: '/iot/' });
+      await navigator.serviceWorker.ready;
+      const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64(KEY) });
+      const d = await post('{% url "iot:push_subscribe" %}', sub.toJSON());
+      if (!d.ok) throw new Error(d.error || 'تعذّر الحفظ');
+      document.getElementById('pushCount').textContent = d.count;
+      document.getElementById('pushTest').hidden = false;
+      msg('✓ فُعّلت الإشعارات على هذا الجهاز.');
+    } catch (e) { msg('تعذّر التفعيل: ' + e.message); }
+  };
+  document.getElementById('pushTest').onclick = async () => {
+    const d = await post('{% url "iot:push_test" %}'); msg(d.ok ? '✓ أُرسل إشعار تجريبي.' : (d.error || 'تعذّر الإرسال'));
+  };
+})();
+</script>
 {% endblock %}

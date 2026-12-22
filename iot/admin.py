@@ -20,9 +20,10 @@ def _actor(request):
 @admin.register(IotPlan)
 class IotPlanAdmin(admin.ModelAdmin):
     list_display = ('name', 'code', 'price_iqd', 'max_fields', 'max_channels', 'min_interval',
-                    'max_dashboards', 'raw_days', 'keep_days', 'export', 'is_active', 'sort')
+                    'max_dashboards', 'max_alerts', 'max_schedules', 'raw_days', 'keep_days', 'export',
+                    'is_active', 'sort')
     list_editable = ('price_iqd', 'max_fields', 'max_channels', 'min_interval', 'max_dashboards',
-                     'raw_days', 'keep_days', 'export', 'is_active', 'sort')
+                     'max_alerts', 'max_schedules', 'raw_days', 'keep_days', 'export', 'is_active', 'sort')
 
 
 @admin.register(IotPayment)

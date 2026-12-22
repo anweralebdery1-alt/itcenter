@@ -59,6 +59,10 @@ systemctl restart "${SERVICE_NAME}"
 if systemctl list-unit-files itcenter-iot.service >/dev/null 2>&1 && systemctl cat itcenter-iot.service >/dev/null 2>&1; then
     systemctl restart itcenter-iot
 fi
+# جسر MQTT ← قاعدة البيانات
+if systemctl cat itcenter-iot-mqtt.service >/dev/null 2>&1; then
+    systemctl restart itcenter-iot-mqtt
+fi
 nginx -t
 
 systemctl is-active --quiet "${SERVICE_NAME}"

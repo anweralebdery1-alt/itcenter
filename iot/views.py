@@ -6,6 +6,7 @@ import json
 from functools import wraps
 from urllib.parse import quote
 
+from django.conf import settings
 from django.contrib import messages
 from django.db.models import Max
 from django.http import Http404, HttpResponse, JsonResponse
@@ -16,9 +17,9 @@ from django.views.decorators.http import require_POST
 
 from store.models import Customer
 
-from . import core
-from .models import (Channel, ChannelField, Dashboard, IotAccount, IotPayment, IotPlan, IotSettings,
-                     Widget)
+from . import core, mqtt
+from .models import (AlertLog, AlertRule, Channel, ChannelField, CustomerPush, Dashboard, IotAccount, IotPayment,
+                     IotPlan, IotSettings, Schedule, Widget)
 
 MONTH_CHOICES = (1, 3, 6, 12)
 CHART_WINDOWS = ((10, '10 دقائق'), (60, 'ساعة'), (360, '6 ساعات'), (1440, 'يوم'), (10080, 'أسبوع'),
@@ -118,6 +119,7 @@ def app_home(request):
     channels = list(account.channels.prefetch_related('fields'))
     for channel in channels:
         channel.frozen = channel.pk not in active
+        channel.online = channel.is_online(plan.min_interval)
         last = channel.last_values or {}
         channel.last_at = last.get('_at')
         channel.vals = [(f, last.get(f.key)) for f in channel.fields.all()]
@@ -127,6 +129,9 @@ def app_home(request):
         'dashboards': account.dashboards.all(),
         'payments': account.payments.select_related('plan')[:5],
         'expiring': account.paid_active() and account.days_left() <= 3,
+        'alert_logs': account.alert_logs.all()[:8],
+        'push_count': account.push_subs.count(),
+        'vapid_public_key': getattr(settings, 'VAPID_PUBLIC_KEY', ''),
     })
     return render(request, 'iot/app.html', context)
 
@@ -163,6 +168,10 @@ def channel_detail(request, pk):
                 channel.read_key = new_key()
             channel.save(update_fields=['write_key', 'read_key'])
             messages.success(request, 'أُنشئ مفتاح جديد — حدّثه في كود جهازك')
+        elif action in ('add_alert', 'delete_alert', 'toggle_alert'):
+            _alert_action(request, channel, plan, action)
+        elif action in ('add_schedule', 'delete_schedule', 'toggle_schedule'):
+            _schedule_action(request, channel, plan, action)
         elif action == 'delete_channel' and request.POST.get('confirm') == channel.name:
             channel.delete()
             messages.success(request, 'حُذف الجهاز وكل بياناته')
@@ -186,8 +195,81 @@ def channel_detail(request, pk):
         'sensor_field': next((f for f in fields if f.kind == ChannelField.SENSOR), None),
         'control_field': next((f for f in fields if f.kind == ChannelField.CONTROL), None),
         'recent': list(channel.entries.order_by('-created_at')[:15]),
+        'online': channel.is_online(plan.min_interval),
+        'alerts': list(channel.alerts.select_related('field')),
+        'alert_kinds': AlertRule.KINDS, 'alert_used': account.alerts.count(),
+        'schedules': list(Schedule.objects.filter(field__channel=channel).select_related('field')),
+        'schedule_used': account.schedules.count(), 'day_names': list(enumerate(Schedule.DAY_NAMES)),
+        'mqtt_host': getattr(settings, 'IOT_MQTT_PUBLIC_HOST', _server()),
+        'mqtt_on': mqtt.enabled(),
+        'control_fields': [f for f in fields if f.kind == ChannelField.CONTROL and not f.frozen],
     })
     return render(request, 'iot/channel.html', context)
+
+
+def _alert_action(request, channel, plan, action):
+    account = channel.account
+    if action == 'add_alert':
+        if account.alerts.count() >= plan.max_alerts:
+            messages.error(request, f'خطتك تسمح بـ {plan.max_alerts} تنبيه — رقِّ خطتك لإضافة المزيد.')
+            return
+        kind = request.POST.get('kind')
+        if kind not in dict(AlertRule.KINDS):
+            messages.error(request, 'اختر نوع التنبيه')
+            return
+        threshold = _num(request.POST.get('threshold'))
+        field = None
+        if kind == AlertRule.OFFLINE:
+            threshold = max(1.0, threshold or 5.0)
+        else:
+            field = channel.fields.filter(pk=request.POST.get('field') or 0).first()
+            if field is None or threshold is None:
+                messages.error(request, 'اختر الحقل واكتب القيمة')
+                return
+        try:
+            cooldown = max(1, min(1440, int(request.POST.get('cooldown') or 15)))
+        except ValueError:
+            cooldown = 15
+        AlertRule.objects.create(account=account, channel=channel, field=field, kind=kind,
+                                 threshold=threshold, cooldown=cooldown)
+        messages.success(request, 'أُضيف التنبيه — تأكد من تفعيل الإشعارات على هاتفك من «منصتي».')
+        return
+    rule = channel.alerts.filter(pk=request.POST.get('rule') or 0).first()
+    if rule and action == 'delete_alert':
+        rule.delete()
+    elif rule:
+        rule.enabled = not rule.enabled
+        rule.active = False
+        rule.save(update_fields=['enabled', 'active'])
+
+
+def _schedule_action(request, channel, plan, action):
+    account = channel.account
+    if action == 'add_schedule':
+        if account.schedules.count() >= plan.max_schedules:
+            messages.error(request, 'الجدولة متاحة في الخطة الاحترافية.' if plan.max_schedules == 0
+                           else f'خطتك تسمح بـ {plan.max_schedules} جدولة.')
+            return
+        field = channel.fields.filter(pk=request.POST.get('field') or 0, kind=ChannelField.CONTROL).first()
+        from datetime import datetime
+        try:
+            at = datetime.strptime((request.POST.get('at') or '').strip(), '%H:%M').time()
+        except ValueError:
+            at = None
+        days = ''.join(sorted(set(d for d in request.POST.getlist('days') if d in '0123456')))
+        value = (request.POST.get('value') or '').strip()[:64]
+        if not field or not at or not days or value == '':
+            messages.error(request, 'اختر حقل التحكم والوقت والأيام والقيمة')
+            return
+        Schedule.objects.create(account=account, field=field, at=at, days=days, value=value)
+        messages.success(request, 'أُضيفت الجدولة')
+        return
+    schedule = Schedule.objects.filter(pk=request.POST.get('schedule') or 0, field__channel=channel).first()
+    if schedule and action == 'delete_schedule':
+        schedule.delete()
+    elif schedule:
+        schedule.enabled = not schedule.enabled
+        schedule.save(update_fields=['enabled'])
 
 
 def _save_field(request, channel, plan):
@@ -367,6 +449,7 @@ def control_set(request, pk):
             value = field.max_value
         value = core.clean_value(value)       # 1.0 → 1
     entry = core.record(field.channel, {field.number: value})
+    mqtt.push_control(field.channel_id, field.number, value)      # فوري للأجهزة المتصلة بـ MQTT
     return JsonResponse({'ok': True, 'value': value, 'entry_id': entry.entry_id})
 
 
@@ -428,3 +511,73 @@ def pay(request):
     context.update({'account': account, 'target': plan, 'months': months, 'amount': amount,
                     'settings_iot': IotSettings.load(), 'pending': pending, 'month_choices': MONTH_CHOICES})
     return render(request, 'iot/pay.html', context)
+
+
+# ---------------------------------------------------------------- إشعارات هاتف المشترك
+def push_sw(request):
+    """Service Worker للإشعارات فقط (نطاق /iot/) — بلا أي تخزين مؤقت."""
+    js = r"""
+self.addEventListener('push', function (e) {
+  var d = {};
+  try { d = e.data ? e.data.json() : {}; } catch (err) { d = { body: e.data ? e.data.text() : '' }; }
+  e.waitUntil(self.registration.showNotification(d.title || 'منصة إنترنت الأشياء', {
+    body: d.body || '', icon: '/static/icon.png', badge: '/static/icon.png', dir: 'rtl', lang: 'ar',
+    tag: d.tag || undefined, renotify: !!d.tag, data: { url: d.url || '/iot/app/' }, vibrate: [120, 60, 120]
+  }));
+});
+self.addEventListener('notificationclick', function (e) {
+  e.notification.close();
+  var url = (e.notification.data && e.notification.data.url) || '/iot/app/';
+  e.waitUntil(clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (list) {
+    for (var i = 0; i < list.length; i++) { if ('focus' in list[i]) { list[i].navigate(url); return list[i].focus(); } }
+    return clients.openWindow(url);
+  }));
+});
+"""
+    response = HttpResponse(js, content_type='application/javascript')
+    response['Cache-Control'] = 'no-cache'
+    return response
+
+
+@require_POST
+@iot_login_required
+def push_subscribe(request):
+    data = _json_body(request)
+    keys = data.get('keys') or {}
+    endpoint, p256dh, auth = data.get('endpoint'), keys.get('p256dh'), keys.get('auth')
+    from store.views import _support_push_endpoint
+    if not (isinstance(endpoint, str) and _support_push_endpoint(endpoint)
+            and all(isinstance(k, str) and 1 <= len(k) <= 255 for k in (p256dh, auth))):
+        return JsonResponse({'ok': False, 'error': 'اشتراك غير صالح'}, status=400)
+    CustomerPush.objects.update_or_create(endpoint=endpoint, defaults={
+        'account': request.iot, 'p256dh': p256dh, 'auth': auth,
+        'label': (request.headers.get('User-Agent') or '')[:120]})
+    return JsonResponse({'ok': True, 'count': request.iot.push_subs.count()})
+
+
+@require_POST
+@iot_login_required
+def push_test(request):
+    from . import alerts
+    sent = alerts.send_push(request.iot.pk, '🔔 تجربة إشعار', 'الإشعارات تعمل — ستصلك تنبيهات أجهزتك هنا.',
+                            '/iot/app/', 'iot-test')
+    return JsonResponse({'ok': bool(sent), 'sent': sent,
+                         'error': '' if sent else 'لا يوجد جهاز مفعَّل للإشعارات بعد'})
+
+
+# ---------------------------------------------------------------- مكتبة أردوينو
+def library_zip(request):
+    """ITCenterIoT.zip — تُضاف في Arduino IDE من Sketch ← Include Library ← Add .ZIP Library."""
+    import io
+    import os
+    import zipfile
+    root = os.path.join(os.path.dirname(__file__), 'arduino', 'ITCenterIoT')
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, 'w', zipfile.ZIP_DEFLATED) as zf:
+        for folder, _, files in os.walk(root):
+            for name in files:
+                path = os.path.join(folder, name)
+                zf.write(path, os.path.join('ITCenterIoT', os.path.relpath(path, root)))
+    response = HttpResponse(buf.getvalue(), content_type='application/zip')
+    response['Content-Disposition'] = 'attachment; filename="ITCenterIoT.zip"'
+    return response

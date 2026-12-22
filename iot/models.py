@@ -31,6 +31,8 @@ class IotPlan(models.Model):
     keep_days = models.PositiveSmallIntegerField(default=30, verbose_name='مدة الحفظ الكلية (يوم)',
                                                  help_text='بعد القراءات التفصيلية تبقى بمتوسط كل دقيقة حتى هذه المدة')
     export = models.BooleanField(default=False, verbose_name='تصدير البيانات')
+    max_alerts = models.PositiveSmallIntegerField(default=1, verbose_name='عدد التنبيهات')
+    max_schedules = models.PositiveSmallIntegerField(default=0, verbose_name='عدد الجدولات')
     realtime = models.BooleanField(default=False, verbose_name='زمن حقيقي (قريباً)')
     is_active = models.BooleanField(default=True, verbose_name='معروضة')
     sort = models.PositiveSmallIntegerField(default=0, verbose_name='الترتيب')
@@ -91,6 +93,9 @@ class Channel(models.Model):
     last_entry_id = models.PositiveIntegerField(default=0)
     last_write_at = models.DateTimeField(null=True, blank=True)
     last_read_at = models.DateTimeField(null=True, blank=True)
+    # MQTT: الجهاز يعلن «online» عند الاتصال، والوسيط ينشر وصيته «offline» عند انقطاعه
+    mqtt_status = models.CharField(max_length=10, blank=True)
+    mqtt_status_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -100,6 +105,20 @@ class Channel(models.Model):
 
     def __str__(self):
         return self.name
+
+    def last_activity(self):
+        return max([t for t in (self.last_write_at, self.last_read_at, self.mqtt_status_at) if t], default=None)
+
+    def is_online(self, interval=10, now=None):
+        """متصل: أعلن عبر MQTT أنه متصل، أو أرسل/قرأ خلال 3 دورات (دقيقة على الأقل)."""
+        now = now or timezone.now()
+        if self.mqtt_status == 'online':
+            return True
+        if self.mqtt_status == 'offline' and self.mqtt_status_at and \
+                (not self.last_write_at or self.mqtt_status_at >= self.last_write_at):
+            return False
+        last = self.last_activity()
+        return bool(last and (now - last).total_seconds() <= max(60, interval * 3))
 
 
 class ChannelField(models.Model):
@@ -257,3 +276,71 @@ class IotSettings(models.Model):
     def load(cls):
         obj, _ = cls.objects.get_or_create(pk=1)
         return obj
+
+
+class AlertRule(models.Model):
+    ABOVE, BELOW, EQUAL, OFFLINE = 'above', 'below', 'equal', 'offline'
+    KINDS = [(ABOVE, 'أعلى من'), (BELOW, 'أقل من'), (EQUAL, 'يساوي'), (OFFLINE, 'الجهاز منقطع أكثر من (دقيقة)')]
+    account = models.ForeignKey(IotAccount, on_delete=models.CASCADE, related_name='alerts')
+    channel = models.ForeignKey(Channel, on_delete=models.CASCADE, related_name='alerts')
+    field = models.ForeignKey(ChannelField, null=True, blank=True, on_delete=models.CASCADE, related_name='alerts')
+    kind = models.CharField(max_length=10, choices=KINDS)
+    threshold = models.FloatField(default=0)
+    cooldown = models.PositiveSmallIntegerField(default=15, verbose_name='أقل فترة بين تنبيهين (دقيقة)')
+    enabled = models.BooleanField(default=True)
+    active = models.BooleanField(default=False)          # الشرط متحقق الآن (ننبّه عند التحوّل فقط)
+    last_fired_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ('created_at', 'pk')
+        verbose_name = 'تنبيه'
+        verbose_name_plural = 'التنبيهات'
+
+    def describe(self):
+        if self.kind == self.OFFLINE:
+            return f'«{self.channel.name}» منقطع أكثر من {self.threshold:g} دقيقة'
+        sign = {'above': '>', 'below': '<', 'equal': '='}[self.kind]
+        unit = f' {self.field.unit}' if self.field and self.field.unit else ''
+        return f'{self.field.name if self.field else "?"} {sign} {self.threshold:g}{unit} ({self.channel.name})'
+
+
+class AlertLog(models.Model):
+    account = models.ForeignKey(IotAccount, on_delete=models.CASCADE, related_name='alert_logs')
+    rule = models.ForeignKey(AlertRule, null=True, on_delete=models.SET_NULL, related_name='logs')
+    message = models.CharField(max_length=250)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ('-created_at',)
+
+
+class Schedule(models.Model):
+    """جدولة حقل تحكم: «اضبط field3 = 1 الساعة 18:00 أيام كذا» — ينفّذها جسر MQTT كل دقيقة."""
+    account = models.ForeignKey(IotAccount, on_delete=models.CASCADE, related_name='schedules')
+    field = models.ForeignKey(ChannelField, on_delete=models.CASCADE, related_name='schedules')
+    at = models.TimeField(verbose_name='الوقت')
+    days = models.CharField(max_length=7, default='0123456', verbose_name='الأيام')   # 0=الاثنين … 6=الأحد
+    value = models.CharField(max_length=64, default='1', verbose_name='القيمة')
+    enabled = models.BooleanField(default=True)
+    last_run_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ('at', 'pk')
+
+    DAY_NAMES = ('الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت', 'الأحد')
+
+    def days_label(self):
+        if self.days == '0123456':
+            return 'كل يوم'
+        return '، '.join(self.DAY_NAMES[int(d)] for d in self.days if d.isdigit() and int(d) < 7)
+
+
+class CustomerPush(models.Model):
+    """اشتراك إشعارات هاتف المشترك (من صفحة المنصة) — لتنبيهاته."""
+    account = models.ForeignKey(IotAccount, on_delete=models.CASCADE, related_name='push_subs')
+    endpoint = models.TextField(unique=True)
+    p256dh = models.CharField(max_length=255)
+    auth = models.CharField(max_length=255)
+    label = models.CharField(max_length=120, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)

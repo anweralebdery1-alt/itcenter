@@ -14,6 +14,10 @@ urlpatterns = [
     path('app/field/<int:pk>/set/', views.control_set, name='control_set'),
     path('app/plans/', views.plans, name='plans'),
     path('app/pay/', views.pay, name='pay'),
+    path('app/push/subscribe/', views.push_subscribe, name='push_subscribe'),
+    path('app/push/test/', views.push_test, name='push_test'),
+    path('sw.js', views.push_sw, name='push_sw'),
+    path('library/ITCenterIoT.zip', views.library_zip, name='library'),
 
     # واجهة الأجهزة — بصيغة ThingSpeak
     path('api/update', api.update, name='api_update'),

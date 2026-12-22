@@ -19,6 +19,9 @@
   .inp, .iot select, .iot input[type=text], .iot input[type=number] { font: inherit; font-size: 14px; padding: 8px 10px; border: 1px solid var(--line, #dbe3ee);
          border-radius: 9px; background: #fff; min-width: 0; }
   .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  /* Bootstrap في قالب الموقع يعطي أبناء .row عرضاً كاملاً وهوامش — نلغيه داخل المنصة */
+  .iot .row { margin: 0; }
+  .iot .row > * { width: auto; max-width: none; padding-left: 0; padding-right: 0; margin-top: 0; flex-shrink: 1; }
   .bar { height: 8px; background: #eef2f7; border-radius: 99px; overflow: hidden; margin-top: 4px; }
   .bar i { display: block; height: 100%; background: var(--blue, #0B4EA2); border-radius: 99px; }
   .bar i.full { background: #ef6c00; }

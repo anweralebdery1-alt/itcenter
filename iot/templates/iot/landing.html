@@ -46,7 +46,10 @@
     <div class="card"><b>🔑 مفتاح لكل جهاز</b><span class="mut">مفتاح كتابة وقراءة، وكود جاهز للنسخ لـ ESP32 وESP8266 وأردوينو.</span></div>
     <div class="card"><b>📊 لوحات ترتّبها بنفسك</b><span class="mut">رسم بياني، عدّاد دائري، رقم، مصباح حالة، زر، مفتاح، منزلق.</span></div>
     <div class="card"><b>🔁 متوافقة مع ThingSpeak</b><span class="mut">نفس صيغة الروابط: أمثلة الإنترنت تعمل بتغيير العنوان فقط.</span></div>
-    <div class="card"><b>📡 تعمل حتى مع SIM800</b><span class="mut">رابط إرسال بدون تشفير للقطع التي لا تدعم HTTPS.</span></div>
+    <div class="card"><b>⚡ أوامر فورية بـ MQTT</b><span class="mut">زر في اللوحة يصل جهازك خلال لحظة، وتعرف فوراً إن انقطع — لكل الخطط.</span></div>
+    <div class="card"><b>📚 مكتبة ITCenterIoT</b><span class="mut">ثلاثة أسطر في أردوينو بدل عشرات: <code>iot.begin()</code> ثم <code>iot.set()</code> و<code>iot.send()</code>.</span></div>
+    <div class="card"><b>🔔 تنبيهات على هاتفك</b><span class="mut">«الحرارة فوق 40» أو «الجهاز منقطع» ← إشعار فوري.</span></div>
+    <div class="card"><b>📡 تعمل حتى مع SIM800</b><span class="mut">رابط HTTP بدون تشفير للقطع التي لا تدعم HTTPS.</span></div>
   </section>
 
   <h2>الخطط</h2>
@@ -63,7 +66,8 @@
         <li>{% if p.max_dashboards >= 50 %}لوحات غير محدودة{% else %}{{ p.max_dashboards }} {% if p.max_dashboards == 1 %}لوحة{% else %}لوحات{% endif %}{% endif %}</li>
         <li>حفظ البيانات {% if p.keep_days >= 90 %}3 أشهر{% else %}شهر{% endif %}</li>
         {% if p.export %}<li>تصدير البيانات Excel</li>{% endif %}
-        {% if p.realtime %}<li>استجابة فورية للأزرار (قريباً)</li>{% endif %}
+        <li>{% if p.max_alerts >= 100 %}تنبيهات غير محدودة{% else %}{{ p.max_alerts }} {% if p.max_alerts == 1 %}تنبيه{% else %}تنبيهات{% endif %}{% endif %} على هاتفك</li>
+        {% if p.max_schedules %}<li>جدولة تلقائية ({{ p.max_schedules }})</li>{% endif %}
       </ul>
       <a class="btn {% if p.price_iqd %}{% else %}ghost{% endif %}" href="{% if p.price_iqd %}{% url 'iot:plans' %}{% else %}{% url 'iot:app' %}{% endif %}">
         {% if p.price_iqd %}اشترك{% else %}ابدأ مجاناً{% endif %}</a>

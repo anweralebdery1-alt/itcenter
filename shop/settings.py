@@ -148,6 +148,15 @@ SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 SECURE_SSL_REDIRECT = env_bool("SECURE_SSL_REDIRECT", not DEBUG)
 # روابط أجهزة إنترنت الأشياء تعمل بـ http أيضاً (SIM800 وArduino Ethernet لا تدعم HTTPS)
 SECURE_REDIRECT_EXEMPT = [r"^iot/api/"]
+
+# منصة إنترنت الأشياء — وسيط MQTT (Mosquitto) على نفس السيرفر
+IOT_MQTT_ENABLED = env_bool("IOT_MQTT_ENABLED", False)
+IOT_MQTT_HOST = os.environ.get("IOT_MQTT_HOST", "127.0.0.1")
+IOT_MQTT_PORT = int(os.environ.get("IOT_MQTT_PORT", "1883"))
+IOT_MQTT_PASSWORD = os.environ.get("IOT_MQTT_PASSWORD", "")
+IOT_MQTT_PASSWD_FILE = os.environ.get("IOT_MQTT_PASSWD_FILE", "")
+IOT_MQTT_ACL_FILE = os.environ.get("IOT_MQTT_ACL_FILE", "")
+IOT_MQTT_PUBLIC_HOST = os.environ.get("IOT_MQTT_PUBLIC_HOST", "itcenterstore.com")
 SESSION_COOKIE_SECURE = env_bool("SESSION_COOKIE_SECURE", not DEBUG)
 CSRF_COOKIE_SECURE = env_bool("CSRF_COOKIE_SECURE", not DEBUG)
 SESSION_COOKIE_HTTPONLY = True

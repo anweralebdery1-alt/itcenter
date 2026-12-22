@@ -207,3 +207,150 @@ class PlainHttpTests(IotBase):
         self.assertEqual((r.status_code, r.content), (200, b'1'))
         self.assertEqual(self.client.get('/iot/').status_code, 301)
         self.assertEqual(self.client.get('/').status_code, 301)
+
+
+# ================================================================ المرحلة الثانية: MQTT والتنبيهات والجدولة
+from unittest import mock  # noqa: E402
+
+from . import alerts as alerts_mod  # noqa: E402
+from . import bridge, mqtt  # noqa: E402
+from .models import AlertLog, AlertRule, CustomerPush, Schedule  # noqa: E402
+
+
+class MqttHelpersTests(IotBase):
+    def test_parse_payload_forms(self):
+        self.assertEqual(mqtt.parse_payload('', b'field1=23.5&field2=60&status=x'), {1: '23.5', 2: '60'})
+        self.assertEqual(mqtt.parse_payload('', b'{"field3": 1, "x": 2}'), {3: 1})
+        self.assertEqual(mqtt.parse_payload('fields/field4', b' 7 '), {4: '7'})
+
+    def test_password_hash_matches_mosquitto_passwd(self):
+        import base64
+        # سطر أنشأه mosquitto_passwd 2.0.11 على السيرفر لكلمة السر SECRETKEY123
+        line = '$7$101$sEPO+r7mLvSKZhOF$8UvHpxmoNRDk6koAyRnGLn1D/mNRF/YCZjkfQYJKeOQmsegLk2C53/ZgbNuCofLnP5a9H4jTO8B7rMIlqYLJQA=='
+        salt = base64.b64decode(line.split('$')[3])
+        self.assertEqual(mqtt.hash_password('SECRETKEY123', salt=salt), line)
+
+    def test_auth_files_only_active_devices_and_stable(self):
+        import os
+        import tempfile
+        d = tempfile.mkdtemp()
+        other = Channel.objects.create(account=self.account, name='ثانٍ')      # خارج حد المجانية (جهاز واحد)
+        with override_settings(IOT_MQTT_PASSWD_FILE=os.path.join(d, 'passwd'), IOT_MQTT_ACL_FILE=os.path.join(d, 'acl'),
+                               IOT_MQTT_PASSWORD='bridge-pw'):
+            self.assertTrue(mqtt.write_auth_files())
+            users = [l.split(':')[0] for l in open(os.path.join(d, 'passwd')).read().split()]
+            self.assertEqual(users, ['itc-bridge', str(self.channel.pk)])
+            self.assertNotIn(str(other.pk), users)
+            self.assertIn('pattern read channels/%u/subscribe/#', open(os.path.join(d, 'acl')).read())
+            self.assertFalse(mqtt.write_auth_files())       # لا تغيير ← لا إعادة تحميل للوسيط
+
+
+class BridgeTests(IotBase):
+    def setUp(self):
+        super().setUp()
+        bridge.forget()
+
+    def test_publish_records_with_plan_limits(self):
+        t = f'channels/{self.channel.pk}/publish'
+        self.assertEqual(bridge.handle(t, b'field1=21.5&field9=3'), 'recorded')
+        self.assertEqual(Entry.objects.get().values, {'1': 21.5})
+        self.assertEqual(bridge.handle(t, b'field1=22'), 'rate-limited')       # المجانية: 10 ثوانٍ
+        self.rewind()
+        self.assertEqual(bridge.handle(f'channels/{self.channel.pk}/publish/fields/field2', b'1'), 'recorded')
+        self.channel.refresh_from_db()
+        self.assertEqual(self.channel.mqtt_status, 'online')
+        self.assertEqual(bridge.handle('channels/99999/publish', b'field1=1'), 'inactive')
+
+    def test_status_online_offline(self):
+        bridge.handle(f'channels/{self.channel.pk}/status', b'offline')
+        self.channel.refresh_from_db()
+        self.assertFalse(self.channel.is_online())
+        bridge.handle(f'channels/{self.channel.pk}/status', b'online')
+        self.channel.refresh_from_db()
+        self.assertTrue(self.channel.is_online())
+
+    @mock.patch.object(mqtt, 'publish', return_value=True)
+    def test_schedule_runs_for_pro_only(self, publish):
+        from datetime import time as dtime
+        now = timezone.now()
+        local = timezone.localtime(now)
+        sc = Schedule.objects.create(account=self.account, field=self.led, at=dtime(local.hour, local.minute),
+                                     days='0123456', value='1')
+        self.assertEqual(bridge.run_schedules(now), 0)          # المجانية: بلا جدولة
+        pro = IotPlan.objects.get(code='pro')
+        IotAccount.objects.filter(pk=self.account.pk).update(plan=pro, plan_expires_at=now + timedelta(days=30))
+        self.assertEqual(bridge.run_schedules(now), 1)
+        self.assertEqual(bridge.run_schedules(now), 0)          # مرة واحدة في دقيقتها
+        publish.assert_called_with(f'channels/{self.channel.pk}/subscribe/fields/field2', 1, retain=True)
+        self.channel.refresh_from_db()
+        self.assertEqual(self.channel.last_values['2'], 1)
+        sc.refresh_from_db()
+        self.assertIsNotNone(sc.last_run_at)
+
+
+class AlertTests(IotBase):
+    def setUp(self):
+        super().setUp()
+        self.rule = AlertRule.objects.create(account=self.account, channel=self.channel, field=self.temp,
+                                             kind=AlertRule.ABOVE, threshold=30, cooldown=15)
+
+    @mock.patch.object(alerts_mod, '_send_async')
+    def test_fires_on_transition_only(self, send):
+        from . import core
+        core.record(self.channel, {1: 25})
+        core.record(self.channel, {1: 35})
+        core.record(self.channel, {1: 36})                     # ما زال مرتفعاً: لا تنبيه ثانٍ
+        self.assertEqual(send.call_count, 1)
+        self.assertIn('35', AlertLog.objects.get().message)
+        core.record(self.channel, {1: 20})                     # انخفض ← يُعاد التسليح
+        core.record(self.channel, {1: 40})                     # لكن فترة الهدوء 15 دقيقة لم تمر
+        self.assertEqual(send.call_count, 1)
+        AlertRule.objects.filter(pk=self.rule.pk).update(last_fired_at=timezone.now() - timedelta(minutes=20))
+        core.record(self.channel, {1: 20})
+        core.record(self.channel, {1: 41})
+        self.assertEqual(send.call_count, 2)
+
+    @mock.patch.object(alerts_mod, 'send_push', return_value=1)
+    def test_offline_rule(self, send):
+        AlertRule.objects.create(account=self.account, channel=self.channel, kind=AlertRule.OFFLINE, threshold=5)
+        Channel.objects.filter(pk=self.channel.pk).update(last_write_at=timezone.now() - timedelta(minutes=10))
+        self.assertEqual(alerts_mod.check_offline(), 1)
+        self.assertEqual(alerts_mod.check_offline(), 0)          # مرة واحدة حتى يعود الجهاز
+        self.assertIn('منقطع', send.call_args[0][2])
+
+    def test_rule_limits_and_push_endpoints(self):
+        self.login()
+        r = self.client.post(f'/iot/app/channel/{self.channel.pk}/', {'action': 'add_alert', 'kind': 'below',
+                                                                      'field': self.temp.pk, 'threshold': 5})
+        self.assertEqual(AlertRule.objects.count(), 1)           # المجانية: تنبيه واحد
+        self.assertFalse(self.client.post('/iot/app/push/test/').json()['ok'])
+        sub = {'endpoint': 'https://web.push.apple.com/abc', 'keys': {'p256dh': 'k', 'auth': 'a'}}
+        d = self.client.post('/iot/app/push/subscribe/', data=json.dumps(sub), content_type='application/json').json()
+        self.assertEqual(d['count'], 1)
+        bad = dict(sub, endpoint='https://evil.example.com/x')
+        self.assertEqual(self.client.post('/iot/app/push/subscribe/', data=json.dumps(bad),
+                                          content_type='application/json').status_code, 400)
+        self.assertEqual(CustomerPush.objects.get().account, self.account)
+
+    @mock.patch.object(mqtt, 'publish', return_value=True)
+    def test_dashboard_control_is_pushed_over_mqtt(self, publish):
+        self.login()
+        with override_settings(IOT_MQTT_ENABLED=True):
+            self.client.post(f'/iot/app/field/{self.led.pk}/set/', data=json.dumps({'value': 1}),
+                             content_type='application/json')
+        publish.assert_called_with(f'channels/{self.channel.pk}/subscribe/fields/field2', 1, retain=True)
+
+
+class LibraryTests(IotBase):
+    def test_zip_and_channel_page_snippets(self):
+        import zipfile
+        r = self.client.get('/iot/library/ITCenterIoT.zip')
+        names = zipfile.ZipFile(io.BytesIO(r.content)).namelist()
+        self.assertIn('ITCenterIoT/src/ITCenterIoT.h', [n.replace('\\', '/') for n in names])
+        self.assertIn('ITCenterIoT/library.properties', [n.replace('\\', '/') for n in names])
+        self.login()
+        page = self.client.get(f'/iot/app/channel/{self.channel.pk}/')
+        self.assertContains(page, f'CHANNEL_ID = {self.channel.pk}')
+        self.assertContains(page, 'iot.onControl(2, on_field2)')
+        self.assertContains(page, f'channels/{self.channel.pk}/subscribe/fields/+')
+        self.assertEqual(self.client.get('/iot/sw.js').status_code, 200)
