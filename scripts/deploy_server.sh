@@ -55,6 +55,10 @@ python manage.py collectstatic --noinput
 
 chown -R www-data:www-data "${APP_DIR}/staticfiles"
 systemctl restart "${SERVICE_NAME}"
+# منصة إنترنت الأشياء: خدمة مستقلة بنفس الكود (طلبات الأجهزة لا تزاحم المتجر)
+if systemctl list-unit-files itcenter-iot.service >/dev/null 2>&1 && systemctl cat itcenter-iot.service >/dev/null 2>&1; then
+    systemctl restart itcenter-iot
+fi
 nginx -t
 
 systemctl is-active --quiet "${SERVICE_NAME}"

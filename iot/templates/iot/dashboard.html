@@ -1,0 +1,288 @@
+{% extends 'store/base.html' %}
+{% load iot_tags %}
+{% block title %}{{ dashboard.name }} — إنترنت الأشياء{% endblock %}
+{% block extra_css %}{% include 'iot/_style.html' %}
+<style>
+  .dash-head { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
+  .dash-head h1 { margin: 0; flex: 1; min-width: 160px; }
+  .wgrid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); }
+  .w { background: #fff; border: 1px solid var(--line, #e6ecf5); border-radius: var(--radius, 14px); padding: 12px 14px;
+       box-shadow: var(--shadow-sm); min-height: 150px; display: flex; flex-direction: column; position: relative; }
+  .w.wide { grid-column: span 2; } @media (max-width: 560px) { .w.wide { grid-column: span 1; } }
+  .w .wt { font-weight: 800; font-size: 14px; } .w .wc { color: var(--muted, #64748b); font-size: 11.5px; }
+  .w .wb { flex: 1; display: grid; place-items: center; padding: 6px 0; }
+  .w .age { font-size: 11.5px; color: var(--muted, #64748b); text-align: center; }
+  .w .age.stale { color: #c62828; }
+  .w.frozen { opacity: .5; } .w.frozen::after { content: 'خارج حد الخطة'; position: absolute; top: 8px; left: 10px; font-size: 11px;
+       background: #f1f2f4; padding: 2px 8px; border-radius: 99px; }
+  .big { font-size: 38px; font-weight: 900; color: var(--blue, #0B4EA2); direction: ltr; }
+  .big small { font-size: 15px; color: var(--muted, #64748b); font-weight: 700; }
+  .lamp { width: 64px; height: 64px; border-radius: 50%; background: #cfd6de; box-shadow: inset 0 -6px 12px rgba(0,0,0,.15); transition: .3s; }
+  .lamp.on { background: radial-gradient(circle at 35% 35%, #b9f6ca, #2e7d32); box-shadow: 0 0 22px rgba(46,125,50,.6); }
+  .sw { width: 92px; height: 46px; border-radius: 99px; background: #cfd6de; border: 0; position: relative; cursor: pointer; transition: .25s; }
+  .sw::after { content: ''; position: absolute; top: 5px; right: 5px; width: 36px; height: 36px; border-radius: 50%; background: #fff;
+               box-shadow: 0 2px 6px rgba(0,0,0,.25); transition: .25s; }
+  .sw.on { background: #2e7d32; } .sw.on::after { right: 51px; }
+  .sw-label { font-weight: 800; margin-top: 6px; text-align: center; }
+  .push { width: 96px; height: 96px; border-radius: 50%; border: 0; background: var(--orange, #FF8A00); color: #fff; font: inherit;
+          font-weight: 900; font-size: 15px; cursor: pointer; box-shadow: 0 6px 0 #c76a00; }
+  .push:active { transform: translateY(4px); box-shadow: 0 2px 0 #c76a00; }
+  .sl { width: 100%; } .sl input[type=range] { width: 100%; accent-color: var(--blue, #0B4EA2); }
+  .sl .v { text-align: center; font-size: 26px; font-weight: 900; color: var(--blue, #0B4EA2); }
+  .chartbox { width: 100%; height: 190px; position: relative; }
+  .edit-tools { display: none; gap: 4px; position: absolute; top: 8px; left: 8px; }
+  body.editing .edit-tools { display: flex; }
+  .edit-tools button { border: 1px solid var(--line, #dbe3ee); background: #fff; border-radius: 7px; width: 28px; height: 28px; cursor: pointer; }
+  #addPanel { display: none; } body.editing #addPanel { display: block; }
+  #addPanel .grid2 { display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); align-items: end; }
+  #addPanel label { font-size: 12.5px; color: var(--muted, #64748b); display: block; margin-bottom: 3px; }
+  #addPanel .inp, #addPanel select { width: 100%; }
+  .live { font-size: 12.5px; } .live i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #2e7d32; margin-inline-end: 4px; }
+  .live.off i { background: #9aa3ae; }
+</style>{% endblock %}
+{% block content %}
+<main class="iot">
+  {% include 'iot/_nav.html' %}
+  <div class="dash-head">
+    <h1 id="dname">📊 {{ dashboard.name }}</h1>
+    <span class="live" id="live"><i></i>تحديث كل {{ interval|secs }} ث</span>
+    <button class="btn sm ghost" id="editBtn">✏️ تعديل اللوحة</button>
+  </div>
+
+  <div class="card" id="addPanel">
+    <h2>＋ إضافة أداة</h2>
+    <div class="grid2">
+      <div><label>الحقل</label><select id="fField"></select></div>
+      <div><label>نوع الأداة</label><select id="fKind"></select></div>
+      <div><label>العنوان (اختياري)</label><input class="inp" id="fTitle" maxlength="60"></div>
+      <div id="oMinutes"><label>مدة الرسم</label><select id="fMinutes">{% for m, label in windows %}<option value="{{ m }}" {% if m == 60 %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
+      <div id="oThreshold"><label>يضيء عند قيمة ≥</label><input class="inp" id="fThreshold" value="1"></div>
+      <div id="oOnOff"><label>قيمة التشغيل / الإطفاء</label><div class="row"><input class="inp" id="fOn" value="1" style="width:45%"><input class="inp" id="fOff" value="0" style="width:45%"></div></div>
+      <div id="oValue"><label>القيمة التي يرسلها الزر</label><input class="inp" id="fValue" value="1"></div>
+      <div id="oStep"><label>خطوة المنزلق</label><input class="inp" id="fStep" value="1"></div>
+      <div><label><input type="checkbox" id="fWide"> عريضة (عمودان)</label><button class="btn ok" id="addBtn" style="width:100%">إضافة</button></div>
+    </div>
+    <p class="mut" style="margin-bottom:0">أدوات التحكم (مفتاح، زر، منزلق) تحتاج حقلاً نوعه «تحكم» — حدّده من صفحة الجهاز.
+      <button class="btn sm bad" id="delDash" style="float:left">حذف اللوحة</button>
+      <button class="btn sm ghost" id="renameDash" style="float:left;margin-left:6px">تغيير الاسم</button></p>
+  </div>
+
+  <div class="wgrid" id="grid"></div>
+  <div class="card mut" id="empty" style="display:none">اللوحة فارغة — اضغط «✏️ تعديل اللوحة» ثم أضف رسوماً وعدّادات وأزرار.</div>
+</main>
+{{ widgets_json|json_script:"wjson" }}
+{{ fields_json|json_script:"fjson" }}
+{{ kinds|json_script:"kjson" }}
+{% endblock %}
+{% block extra_js %}
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<script>
+(function () {
+  const CSRF = '{{ csrf_token }}';
+  const DATA_URL = '{% url "iot:dashboard_data" dashboard.pk %}';
+  const SET_URL = id => '{% url "iot:control_set" 0 %}'.replace('/0/', '/' + id + '/');
+  const KIND_LABEL = Object.fromEntries(JSON.parse(document.getElementById('kjson').textContent));
+  const FIELDS = JSON.parse(document.getElementById('fjson').textContent);
+  let WIDGETS = JSON.parse(document.getElementById('wjson').textContent);
+  let interval = {{ interval|stringformat:"g" }};
+  const charts = {}, state = {}, lastSeries = {};
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const num = v => (v === null || v === undefined || v === '' || isNaN(Number(v))) ? null : Number(v);
+
+  async function post(url, body) {
+    const r = await fetch(url, { method: 'POST', credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json', 'X-CSRFToken': CSRF }, body: JSON.stringify(body) });
+    let d = {}; try { d = await r.json(); } catch (e) {}
+    if (!d.ok) throw new Error(d.error || 'خطأ');
+    return d;
+  }
+
+  // ---------------- رسم الأدوات
+  function gaugeSvg(w, v) {
+    const min = num(w.min) ?? 0, max = num(w.max) ?? 100, val = num(v);
+    const p = val === null ? 0 : Math.max(0, Math.min(1, (val - min) / ((max - min) || 1)));
+    const a = Math.PI * (1 - p), x = 100 + 80 * Math.cos(a), y = 100 - 80 * Math.sin(a);
+    const color = p > .85 ? '#c62828' : p > .6 ? '#ef6c00' : '#0B4EA2';
+    return `<svg viewBox="0 0 200 120" width="100%" style="max-width:230px">
+      <path d="M20 100 A80 80 0 0 1 180 100" fill="none" stroke="#e6ecf5" stroke-width="16" stroke-linecap="round"/>
+      ${p > 0 ? `<path d="M20 100 A80 80 0 0 1 ${x.toFixed(1)} ${y.toFixed(1)}" fill="none" stroke="${color}" stroke-width="16" stroke-linecap="round"/>` : ''}
+      <text x="100" y="92" text-anchor="middle" font-size="30" font-weight="900" fill="#0f172a">${val === null ? '—' : esc(+val.toFixed(2))}</text>
+      <text x="100" y="114" text-anchor="middle" font-size="12" fill="#64748b">${esc(w.unit || '')}</text>
+      <text x="22" y="118" text-anchor="middle" font-size="10" fill="#94a3b8">${min}</text>
+      <text x="178" y="118" text-anchor="middle" font-size="10" fill="#94a3b8">${max}</text></svg>`;
+  }
+  function isOn(w, v) {
+    if (v === null || v === undefined) return false;
+    const s = String(v).toLowerCase();
+    if (['on', 'true', 'yes'].includes(s)) return true;
+    const t = num(w.options.threshold ?? w.options.on ?? 1), n = num(v);
+    return n !== null && t !== null && n >= t;
+  }
+  function body(w) {
+    switch (w.kind) {
+      case 'chart': return `<div class="chartbox"><canvas id="c${w.id}"></canvas></div>`;
+      case 'gauge': return `<div id="g${w.id}">${gaugeSvg(w, null)}</div>`;
+      case 'number': return `<div class="big" id="n${w.id}">—</div>`;
+      case 'lamp': return `<div class="lamp" id="l${w.id}"></div>`;
+      case 'switch': return `<div><button class="sw" id="s${w.id}" aria-label="تشغيل/إطفاء"></button><div class="sw-label" id="sl${w.id}">—</div></div>`;
+      case 'button': return `<button class="push" id="b${w.id}">اضغط</button>`;
+      case 'slider': {
+        const min = num(w.min) ?? 0, max = num(w.max) ?? 100, step = num(w.options.step) ?? 1;
+        return `<div class="sl"><div class="v" id="sv${w.id}">—</div><input type="range" id="r${w.id}" min="${min}" max="${max}" step="${step}"></div>`;
+      }
+    }
+    return '';
+  }
+  function draw() {
+    Object.values(charts).forEach(c => c.destroy());
+    for (const k in charts) delete charts[k];
+    $('grid').innerHTML = WIDGETS.map(w => `<div class="w ${w.wide ? 'wide' : ''}" id="w${w.id}">
+      <div class="edit-tools"><button data-a="move" data-dir="up" title="تقديم">↑</button><button data-a="move" data-dir="down" title="تأخير">↓</button>
+        <button data-a="resize" title="عرض">↔</button><button data-a="delete" title="حذف">🗑</button></div>
+      <div class="wt">${esc(w.title)}</div><div class="wc">${esc(w.channel_name)} · field${w.number} · ${esc(KIND_LABEL[w.kind] || '')}</div>
+      <div class="wb">${body(w)}</div><div class="age" id="a${w.id}"></div></div>`).join('');
+    $('empty').style.display = WIDGETS.length ? 'none' : 'block';
+    WIDGETS.forEach(bind);
+    poll(true);
+  }
+  function bind(w) {
+    const el = $('w' + w.id);
+    el.querySelectorAll('.edit-tools button').forEach(b => b.onclick = async () => {
+      if (b.dataset.a === 'delete' && !confirm('حذف هذه الأداة؟')) return;
+      try { await post(location.pathname, { action: b.dataset.a, widget: w.id, dir: b.dataset.dir }); }
+      catch (e) { alert(e.message); return; }
+      if (b.dataset.a === 'delete') WIDGETS = WIDGETS.filter(x => x.id !== w.id);
+      else if (b.dataset.a === 'resize') w.wide = !w.wide;
+      else { const i = WIDGETS.indexOf(w), j = i + (b.dataset.dir === 'down' ? 1 : -1);
+             if (j >= 0 && j < WIDGETS.length) [WIDGETS[i], WIDGETS[j]] = [WIDGETS[j], WIDGETS[i]]; }
+      draw();
+    });
+    if (w.kind === 'chart' && window.Chart) {
+      charts[w.id] = new Chart($('c' + w.id), { type: 'line',
+        data: { datasets: [{ data: [], borderColor: w.options.color || '#0B4EA2', backgroundColor: 'rgba(11,78,162,.08)',
+                              fill: true, pointRadius: 0, borderWidth: 2, tension: .25 }] },
+        options: { animation: false, maintainAspectRatio: false, parsing: false, plugins: { legend: { display: false },
+                   tooltip: { callbacks: { title: it => new Date(it[0].parsed.x).toLocaleString('en-GB') } } },
+                   scales: { x: { type: 'linear', ticks: { maxTicksLimit: 5, callback: v => fmtTime(v, w) } },
+                             y: { ticks: { maxTicksLimit: 5 } } } } });
+    }
+    const send = async (value) => {
+      try { const d = await post(SET_URL(w.field), { value }); apply(w, { value: d.value, at: new Date().toISOString() }); poll(); }
+      catch (e) { alert(e.message); }
+    };
+    if (w.kind === 'switch') $('s' + w.id).onclick = () => {
+      const on = !$('s' + w.id).classList.contains('on');
+      send(on ? (w.options.on ?? 1) : (w.options.off ?? 0));
+    };
+    if (w.kind === 'button') $('b' + w.id).onclick = () => send(w.options.value ?? 1);
+    if (w.kind === 'slider') {
+      const r = $('r' + w.id);
+      r.oninput = () => { $('sv' + w.id).textContent = r.value; state[w.id] = 'dragging'; };
+      r.onchange = () => { state[w.id] = null; send(r.value); };
+    }
+  }
+  function fmtTime(ms, w) {
+    const d = new Date(ms), mins = num(w.options.minutes) || 60;
+    return mins > 1440 ? d.toLocaleDateString('en-GB', { month: 'numeric', day: 'numeric' })
+         : d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: mins <= 60 ? '2-digit' : undefined });
+  }
+  function ago(at) {
+    if (!at) return { text: 'لا قراءة بعد', stale: true };
+    const s = Math.max(0, (Date.now() - new Date(at).getTime()) / 1000);
+    const text = s < 60 ? `منذ ${Math.round(s)} ث` : s < 3600 ? `منذ ${Math.round(s / 60)} د` : s < 86400 ? `منذ ${Math.round(s / 3600)} س` : `منذ ${Math.round(s / 86400)} يوم`;
+    return { text, stale: s > Math.max(30, interval * 3) };
+  }
+  function apply(w, row) {
+    const v = row.value, el = $('w' + w.id);
+    if (!el) return;
+    el.classList.toggle('frozen', !!row.frozen);
+    const a = ago(row.at), age = $('a' + w.id);
+    age.textContent = a.text; age.classList.toggle('stale', a.stale);
+    if (w.kind === 'number') $('n' + w.id).innerHTML = v === null || v === undefined ? '—' : `${esc(num(v) !== null ? +Number(v).toFixed(3) : v)} <small>${esc(w.unit || '')}</small>`;
+    if (w.kind === 'gauge') $('g' + w.id).innerHTML = gaugeSvg(w, v);
+    if (w.kind === 'lamp') $('l' + w.id).classList.toggle('on', isOn(w, v));
+    if (w.kind === 'switch') { const on = isOn(w, v); $('s' + w.id).classList.toggle('on', on); $('sl' + w.id).textContent = on ? 'تشغيل' : 'إطفاء'; }
+    if (w.kind === 'slider' && state[w.id] !== 'dragging' && v !== null && v !== undefined) { $('r' + w.id).value = v; $('sv' + w.id).textContent = v; }
+    if (w.kind === 'chart' && charts[w.id]) {
+      const ds = charts[w.id].data.datasets[0];
+      if (row.series) { ds.data = row.series.map(p => ({ x: p[0], y: p[1] })); lastSeries[w.id] = Date.now(); }
+      else if (row.at && num(v) !== null) {
+        const t = new Date(row.at).getTime(), last = ds.data[ds.data.length - 1];
+        if (!last || t > last.x) {
+          ds.data.push({ x: t, y: Number(v) });
+          const from = Date.now() - (num(w.options.minutes) || 60) * 60000;
+          while (ds.data.length && ds.data[0].x < from) ds.data.shift();
+        }
+      }
+      const span = (num(w.options.minutes) || 60) * 60000, sx = charts[w.id].options.scales.x;
+      sx.max = Date.now(); sx.min = sx.max - span;          // المحور = مدة الرسم بالضبط
+      charts[w.id].update('none');
+    }
+  }
+
+  // ---------------- التحديث الدوري (يتوقف حين تكون الصفحة مخفية لتوفير الموارد)
+  let timer = null, busy = false;
+  async function poll(full) {
+    clearTimeout(timer);
+    if (document.hidden) { $('live').classList.add('off'); timer = setTimeout(poll, 3000); return; }
+    if (busy) return;
+    busy = true;
+    try {
+      const want = WIDGETS.filter(w => w.kind === 'chart' && (full || !lastSeries[w.id] ||
+        Date.now() - lastSeries[w.id] > ((num(w.options.minutes) || 60) > 360 ? 300000 : 60000))).map(w => w.id);
+      const r = await fetch(DATA_URL + (want.length ? '?series=' + want.join(',') : ''), { credentials: 'same-origin', headers: { Accept: 'application/json' } });
+      const d = await r.json();
+      if (d.ok) {
+        interval = d.interval;
+        const byId = Object.fromEntries(d.widgets.map(x => [x.id, x]));
+        WIDGETS.forEach(w => byId[w.id] && apply(w, byId[w.id]));
+        $('live').classList.remove('off');
+      }
+    } catch (e) { $('live').classList.add('off'); }
+    busy = false;
+    timer = setTimeout(poll, Math.max(1, interval) * 1000);
+  }
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) poll(); });
+
+  // ---------------- وضع التعديل وإضافة الأدوات
+  $('editBtn').onclick = () => { document.body.classList.toggle('editing');
+    $('editBtn').textContent = document.body.classList.contains('editing') ? '✓ إنهاء التعديل' : '✏️ تعديل اللوحة'; };
+  $('fField').innerHTML = FIELDS.length ? FIELDS.map(f => `<option value="${f.id}" data-kind="${f.kind}">${esc(f.label)}${f.kind === 'control' ? ' (تحكم)' : ''}${f.frozen ? ' — متجمّد' : ''}</option>`).join('')
+                                        : '<option value="">أضف جهازاً وحقولاً أولاً</option>';
+  function kindsFor() {
+    const opt = $('fField').selectedOptions[0], ctl = opt && opt.dataset.kind === 'control';
+    const list = ctl ? ['switch', 'button', 'slider', 'number', 'lamp', 'chart', 'gauge'] : ['chart', 'gauge', 'number', 'lamp'];
+    $('fKind').innerHTML = list.map(k => `<option value="${k}">${esc(KIND_LABEL[k])}</option>`).join('');
+    opts();
+  }
+  function opts() {
+    const k = $('fKind').value;
+    $('oMinutes').style.display = k === 'chart' ? '' : 'none';
+    $('oThreshold').style.display = k === 'lamp' ? '' : 'none';
+    $('oOnOff').style.display = k === 'switch' ? '' : 'none';
+    $('oValue').style.display = k === 'button' ? '' : 'none';
+    $('oStep').style.display = k === 'slider' ? '' : 'none';
+  }
+  $('fField').onchange = kindsFor; $('fKind').onchange = opts; kindsFor();
+  $('addBtn').onclick = async () => {
+    const k = $('fKind').value;
+    const body = { action: 'add', field: $('fField').value, kind: k, title: $('fTitle').value, wide: $('fWide').checked };
+    if (k === 'chart') body.minutes = Number($('fMinutes').value);
+    if (k === 'lamp') body.threshold = $('fThreshold').value;
+    if (k === 'switch') { body.on = $('fOn').value; body.off = $('fOff').value; }
+    if (k === 'button') body.value = $('fValue').value;
+    if (k === 'slider') body.step = $('fStep').value;
+    try { const d = await post(location.pathname, body); WIDGETS.push(d.widget); $('fTitle').value = ''; draw(); }
+    catch (e) { alert(e.message); }
+  };
+  $('delDash').onclick = async () => { if (!confirm('حذف هذه اللوحة؟ (الأجهزة وبياناتها لا تُحذف)')) return;
+    try { const d = await post(location.pathname, { action: 'delete_dashboard' }); location.href = d.redirect; } catch (e) { alert(e.message); } };
+  $('renameDash').onclick = async () => { const n = prompt('اسم اللوحة', $('dname').textContent.replace('📊', '').trim()); if (!n) return;
+    try { await post(location.pathname, { action: 'rename', name: n }); $('dname').textContent = '📊 ' + n; } catch (e) { alert(e.message); } };
+
+  if (!WIDGETS.length) document.body.classList.add('editing');
+  draw();
+})();
+</script>
+{% endblock %}

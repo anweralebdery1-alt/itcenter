@@ -29,6 +29,16 @@
   @media (max-width: 760px) {
     .grad-thumbs .grad-thumb:nth-child(n+4) { display: none; }  /* صورتان/ثلاث على الجوال */
   }
+  /* بطاقتان جنباً إلى جنب: مشاريع التخرّج + منصة إنترنت الأشياء */
+  .duo { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 6px 0 14px; }
+  .duo .grad-card { margin: 0; }
+  .duo .grad-thumbs .grad-thumb:nth-child(n+4) { display: none; }
+  .grad-card.iot-card { background: linear-gradient(135deg, #0f766e, #0B4EA2); }
+  .iot-card .grad-thumb { font-size: 22px; }
+  .duo .grad-btn { white-space: nowrap; }
+  .duo .grad-thumb { width: 48px; height: 48px; }
+  @media (max-width: 1240px) { .duo .grad-thumbs { display: none; } }   /* الصور الصغيرة تختفي حين يضيق المكان */
+  @media (max-width: 640px) { .duo { grid-template-columns: 1fr; } }
   @media (max-width: 560px) {
     .grad-card { flex-direction: column; align-items: stretch; gap: 12px; }
     .grad-thumbs { justify-content: center; }
@@ -145,6 +155,7 @@
 {% block content %}
 <main class="container-wide mt-4">
   {% if not search and not selected_category and not request.GET.view %}
+  <div class="duo">
   <a class="grad-card" href="{% url 'graduation_projects' %}">
     <div class="grad-left">
       <span class="grad-emoji">🎓</span>
@@ -162,6 +173,18 @@
       {% endfor %}
     </div>
   </a>
+  <a class="grad-card iot-card" href="{% url 'iot:landing' %}">
+    <div class="grad-left">
+      <span class="grad-emoji">🛰️</span>
+      <div class="grad-text">
+        <strong>منصة إنترنت الأشياء</strong>
+        <span class="grad-sub">اربط ESP32 وأردوينو بالإنترنت: رسوم بيانية وعدّادات وأزرار تحكم من هاتفك</span>
+        <span class="grad-btn">ابدأ مجاناً ←</span>
+      </div>
+    </div>
+    <div class="grad-thumbs"><span class="grad-thumb">🌡️</span><span class="grad-thumb">📈</span><span class="grad-thumb">💡</span></div>
+  </a>
+  </div>
   <section class="showcase">
     <a class="showcase-card" href="{% url 'courses' %}">
       <div class="showcase-head">

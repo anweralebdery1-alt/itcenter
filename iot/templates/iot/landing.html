@@ -1,0 +1,74 @@
+{% extends 'store/base.html' %}
+{% load iot_tags %}
+{% block title %}منصة إنترنت الأشياء — {{ settings.site_name }}{% endblock %}
+{% block meta_description %}اربط ESP32 وأردوينو وحساساتك بالإنترنت: رسوم بيانية، عدّادات، أزرار تحكم من الهاتف — مجاناً للبداية.{% endblock %}
+{% block extra_css %}
+{% include 'iot/_style.html' %}
+<style>
+  .hero { background: linear-gradient(135deg, #0f766e, #0B4EA2); color: #fff; border-radius: var(--radius, 16px);
+          padding: 26px 22px; margin: 8px 0 16px; display: grid; gap: 18px; grid-template-columns: 1.3fr 1fr; align-items: center; }
+  .hero h1 { font-size: 26px; margin: 0 0 8px; color: #fff; }
+  .hero p { margin: 0 0 14px; opacity: .92; line-height: 1.8; }
+  .hero .mock { background: rgba(255,255,255,.12); border: 1px solid rgba(255,255,255,.25); border-radius: 14px; padding: 12px;
+                display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .hero .mock div { background: rgba(255,255,255,.14); border-radius: 10px; padding: 10px; text-align: center; font-weight: 800; }
+  .hero .mock small { display: block; font-weight: 400; opacity: .85; font-size: 11.5px; }
+  @media (max-width: 760px) { .hero { grid-template-columns: 1fr; } }
+  .feat { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); margin-bottom: 16px; }
+  .feat .card { margin: 0; } .feat b { display: block; margin-bottom: 4px; }
+  .plans { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+  .plan-card { position: relative; } .plan-card.best { border: 2px solid var(--orange, #FF8A00); }
+  .plan-card .price { font-size: 26px; font-weight: 900; color: var(--blue, #0B4EA2); margin: 4px 0 8px; }
+  .plan-card ul { list-style: none; padding: 0; margin: 0 0 12px; line-height: 2; font-size: 14px; }
+  .plan-card li::before { content: '✓ '; color: #2e7d32; font-weight: 900; }
+  .ribbon { position: absolute; top: -10px; left: 14px; background: var(--orange, #FF8A00); color: #fff; font-size: 12px; font-weight: 800;
+            padding: 3px 10px; border-radius: 99px; }
+</style>
+{% endblock %}
+{% block content %}
+<main class="iot">
+  <section class="hero">
+    <div>
+      <h1>🛰️ منصة إنترنت الأشياء</h1>
+      <p>اربط ESP32 أو ESP8266 أو أردوينو بالإنترنت خلال دقائق: شاهد قراءات حساساتك برسوم بيانية وعدّادات،
+         وتحكّم بأجهزتك بأزرار ومنزلقات من هاتفك — من أي مكان.</p>
+      {% if logged_in %}<a class="btn orange" href="{% url 'iot:app' %}">افتح منصتي ←</a>
+      {% else %}<a class="btn orange" href="{% url 'iot:app' %}">ابدأ مجاناً ←</a>
+      <span class="mut" style="color:#e0ecff;margin-inline-start:8px">بنفس حسابك في المتجر (رقم الهاتف)</span>{% endif %}
+    </div>
+    <div class="mock">
+      <div>🌡️ 27.4°<small>الحرارة</small></div><div>💧 61%<small>الرطوبة</small></div>
+      <div>💡 تشغيل<small>الإضاءة</small></div><div>📈 الرسم<small>آخر ساعة</small></div>
+    </div>
+  </section>
+
+  <section class="feat">
+    <div class="card"><b>🔑 مفتاح لكل جهاز</b><span class="mut">مفتاح كتابة وقراءة، وكود جاهز للنسخ لـ ESP32 وESP8266 وأردوينو.</span></div>
+    <div class="card"><b>📊 لوحات ترتّبها بنفسك</b><span class="mut">رسم بياني، عدّاد دائري، رقم، مصباح حالة، زر، مفتاح، منزلق.</span></div>
+    <div class="card"><b>🔁 متوافقة مع ThingSpeak</b><span class="mut">نفس صيغة الروابط: أمثلة الإنترنت تعمل بتغيير العنوان فقط.</span></div>
+    <div class="card"><b>📡 تعمل حتى مع SIM800</b><span class="mut">رابط إرسال بدون تشفير للقطع التي لا تدعم HTTPS.</span></div>
+  </section>
+
+  <h2>الخطط</h2>
+  <section class="plans">
+    {% for p in plans %}
+    <div class="card plan-card {% if p.code == 'basic' %}best{% endif %}">
+      {% if p.code == 'basic' %}<span class="ribbon">الأكثر طلباً</span>{% endif %}
+      <h2 style="margin:0">{{ p.name }}</h2>
+      <div class="price">{% if p.price_iqd %}{{ p.price_iqd|iqd }} <small style="font-size:14px">د.ع / شهر</small>{% else %}مجاناً{% endif %}</div>
+      <ul>
+        <li>{{ p.max_fields }} حقول (قراءة وتحكم)</li>
+        <li>{{ p.max_channels }} {% if p.max_channels == 1 %}جهاز{% else %}أجهزة{% endif %}</li>
+        <li>إرسال كل {{ p.min_interval|secs }} {% if p.min_interval == 1 %}ثانية{% else %}ثوانٍ{% endif %}</li>
+        <li>{% if p.max_dashboards >= 50 %}لوحات غير محدودة{% else %}{{ p.max_dashboards }} {% if p.max_dashboards == 1 %}لوحة{% else %}لوحات{% endif %}{% endif %}</li>
+        <li>حفظ البيانات {% if p.keep_days >= 90 %}3 أشهر{% else %}شهر{% endif %}</li>
+        {% if p.export %}<li>تصدير البيانات Excel</li>{% endif %}
+        {% if p.realtime %}<li>استجابة فورية للأزرار (قريباً)</li>{% endif %}
+      </ul>
+      <a class="btn {% if p.price_iqd %}{% else %}ghost{% endif %}" href="{% if p.price_iqd %}{% url 'iot:plans' %}{% else %}{% url 'iot:app' %}{% endif %}">
+        {% if p.price_iqd %}اشترك{% else %}ابدأ مجاناً{% endif %}</a>
+    </div>
+    {% endfor %}
+  </section>
+</main>
+{% endblock %}

@@ -1,0 +1,259 @@
+# -*- coding: utf-8 -*-
+"""منصة إنترنت الأشياء: أجهزة (قنوات) بحقول قراءة وتحكم، لوحات بأدوات، وخطط اشتراك.
+
+الصيغة على طريقة ThingSpeak: لكل جهاز مفتاح كتابة ومفتاح قراءة، والجهاز يرسل
+field1..fieldN. آخر قيمة لكل حقل محفوظة في Channel.last_values (تحديث واحد لكل
+إرسال بدل تحديث كل حقل)، والتاريخ في Entry، ويُختصر بعد أيام إلى متوسط كل دقيقة.
+"""
+
+import secrets
+import uuid as uuid_module
+from datetime import timedelta
+
+from django.db import models
+from django.utils import timezone
+
+
+def new_key():
+    """مفتاح بطول 16 حرفاً كمفاتيح ThingSpeak."""
+    return secrets.token_hex(8).upper()
+
+
+class IotPlan(models.Model):
+    code = models.SlugField(max_length=20, unique=True, verbose_name='الرمز')
+    name = models.CharField(max_length=60, verbose_name='الاسم')
+    price_iqd = models.PositiveIntegerField(default=0, verbose_name='السعر الشهري (د.ع)')
+    max_fields = models.PositiveSmallIntegerField(verbose_name='عدد الحقول (قراءة + تحكم)')
+    max_channels = models.PositiveSmallIntegerField(verbose_name='عدد الأجهزة')
+    min_interval = models.FloatField(verbose_name='أقل فترة بين إرسالين (ثانية)')
+    max_dashboards = models.PositiveSmallIntegerField(verbose_name='عدد اللوحات')
+    raw_days = models.PositiveSmallIntegerField(default=7, verbose_name='حفظ القراءات التفصيلية (يوم)')
+    keep_days = models.PositiveSmallIntegerField(default=30, verbose_name='مدة الحفظ الكلية (يوم)',
+                                                 help_text='بعد القراءات التفصيلية تبقى بمتوسط كل دقيقة حتى هذه المدة')
+    export = models.BooleanField(default=False, verbose_name='تصدير البيانات')
+    realtime = models.BooleanField(default=False, verbose_name='زمن حقيقي (قريباً)')
+    is_active = models.BooleanField(default=True, verbose_name='معروضة')
+    sort = models.PositiveSmallIntegerField(default=0, verbose_name='الترتيب')
+
+    class Meta:
+        ordering = ('sort', 'price_iqd')
+        verbose_name = 'خطة'
+        verbose_name_plural = 'الخطط'
+
+    def __str__(self):
+        return self.name
+
+    @classmethod
+    def free(cls):
+        plan = cls.objects.filter(code='free').first()
+        if plan is None:      # احتياط: لا يتعطل شيء لو حُذفت الخطة المجانية بالخطأ
+            plan = cls(code='free', name='مجانية', max_fields=3, max_channels=1, min_interval=10,
+                       max_dashboards=1, raw_days=7, keep_days=30)
+        return plan
+
+
+class IotAccount(models.Model):
+    customer = models.OneToOneField('store.Customer', on_delete=models.CASCADE, related_name='iot',
+                                    verbose_name='الزبون')
+    plan = models.ForeignKey(IotPlan, null=True, blank=True, on_delete=models.PROTECT,
+                             verbose_name='الخطة المدفوعة')
+    plan_expires_at = models.DateTimeField(null=True, blank=True, verbose_name='تنتهي في')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = 'حساب'
+        verbose_name_plural = 'الحسابات'
+
+    def __str__(self):
+        return f'{self.customer.full_name or ""} {self.customer.phone}'.strip()
+
+    def paid_active(self, now=None):
+        now = now or timezone.now()
+        return bool(self.plan_id and self.plan_expires_at and self.plan_expires_at > now)
+
+    def effective_plan(self):
+        """الخطة الفعلية الآن: المدفوعة إن لم تنتهِ، وإلا المجانية (البيانات لا تُحذف)."""
+        return self.plan if self.paid_active() else IotPlan.free()
+
+    def days_left(self):
+        if not self.paid_active():
+            return 0
+        return max(0, (self.plan_expires_at - timezone.now()).days)
+
+
+class Channel(models.Model):
+    account = models.ForeignKey(IotAccount, on_delete=models.CASCADE, related_name='channels')
+    name = models.CharField(max_length=80, verbose_name='اسم الجهاز')
+    description = models.CharField(max_length=250, blank=True, verbose_name='وصف')
+    write_key = models.CharField(max_length=16, unique=True, default=new_key, verbose_name='مفتاح الكتابة')
+    read_key = models.CharField(max_length=16, unique=True, default=new_key, verbose_name='مفتاح القراءة')
+    last_values = models.JSONField(default=dict, blank=True)    # {"1": "23.5", ...}
+    last_entry_id = models.PositiveIntegerField(default=0)
+    last_write_at = models.DateTimeField(null=True, blank=True)
+    last_read_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ('created_at', 'pk')
+        verbose_name = 'جهاز'
+        verbose_name_plural = 'الأجهزة'
+
+    def __str__(self):
+        return self.name
+
+
+class ChannelField(models.Model):
+    SENSOR, CONTROL = 'sensor', 'control'
+    KINDS = [(SENSOR, 'قراءة (حساس)'), (CONTROL, 'تحكم (زر/منزلق)')]
+    channel = models.ForeignKey(Channel, on_delete=models.CASCADE, related_name='fields')
+    number = models.PositiveSmallIntegerField(verbose_name='رقم الحقل')
+    name = models.CharField(max_length=60, verbose_name='الاسم')
+    kind = models.CharField(max_length=10, choices=KINDS, default=SENSOR, verbose_name='النوع')
+    unit = models.CharField(max_length=15, blank=True, verbose_name='الوحدة')
+    min_value = models.FloatField(null=True, blank=True, verbose_name='أقل قيمة')
+    max_value = models.FloatField(null=True, blank=True, verbose_name='أعلى قيمة')
+
+    class Meta:
+        ordering = ('channel_id', 'number')
+        unique_together = ('channel', 'number')
+        verbose_name = 'حقل'
+        verbose_name_plural = 'الحقول'
+
+    def __str__(self):
+        return f'field{self.number} · {self.name}'
+
+    @property
+    def key(self):
+        return str(self.number)
+
+
+class Entry(models.Model):
+    id = models.BigAutoField(primary_key=True)
+    channel = models.ForeignKey(Channel, on_delete=models.CASCADE, related_name='entries')
+    entry_id = models.PositiveIntegerField()
+    created_at = models.DateTimeField()
+    values = models.JSONField(default=dict)       # {"1": 23.5, "2": "on"}
+
+    class Meta:
+        indexes = [models.Index(fields=['channel', 'created_at'])]
+
+
+class MinuteEntry(models.Model):
+    """متوسط كل دقيقة بعد انتهاء مدة القراءات التفصيلية — حجم صغير لرسوم طويلة."""
+    id = models.BigAutoField(primary_key=True)
+    channel = models.ForeignKey(Channel, on_delete=models.CASCADE, related_name='minutes')
+    minute = models.DateTimeField()
+    values = models.JSONField(default=dict)
+    count = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        unique_together = ('channel', 'minute')
+        indexes = [models.Index(fields=['channel', 'minute'])]
+
+
+class Dashboard(models.Model):
+    account = models.ForeignKey(IotAccount, on_delete=models.CASCADE, related_name='dashboards')
+    name = models.CharField(max_length=80, verbose_name='الاسم')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ('created_at', 'pk')
+        verbose_name = 'لوحة'
+        verbose_name_plural = 'اللوحات'
+
+    def __str__(self):
+        return self.name
+
+
+class Widget(models.Model):
+    KINDS = [
+        ('chart', '📈 رسم بياني'), ('gauge', '⏲️ عدّاد دائري'), ('number', '🔢 رقم'),
+        ('lamp', '💡 مصباح حالة'), ('switch', '🔘 مفتاح تشغيل/إطفاء'), ('button', '👆 زر ضغطة'),
+        ('slider', '🎚️ منزلق قيمة'),
+    ]
+    CONTROL_KINDS = ('switch', 'button', 'slider')
+    dashboard = models.ForeignKey(Dashboard, on_delete=models.CASCADE, related_name='widgets')
+    field = models.ForeignKey(ChannelField, on_delete=models.CASCADE, related_name='widgets')
+    kind = models.CharField(max_length=10, choices=KINDS)
+    title = models.CharField(max_length=60, blank=True)
+    wide = models.BooleanField(default=False)
+    sort = models.PositiveSmallIntegerField(default=0)
+    options = models.JSONField(default=dict, blank=True)   # minutes, on/off, threshold, color
+
+    class Meta:
+        ordering = ('sort', 'pk')
+
+
+def receipt_path(instance, filename):
+    ext = (filename.rsplit('.', 1)[-1] if '.' in filename else 'jpg').lower()[:5]
+    return f'iot_receipts/{uuid_module.uuid4().hex}.{ext}'
+
+
+class IotPayment(models.Model):
+    PENDING, APPROVED, REJECTED = 'pending', 'approved', 'rejected'
+    STATUS = [(PENDING, 'بانتظار التأييد'), (APPROVED, 'مؤيَّد'), (REJECTED, 'مرفوض')]
+    account = models.ForeignKey(IotAccount, on_delete=models.CASCADE, related_name='payments',
+                                verbose_name='الحساب')
+    plan = models.ForeignKey(IotPlan, on_delete=models.PROTECT, verbose_name='الخطة')
+    months = models.PositiveSmallIntegerField(default=1, verbose_name='الأشهر')
+    amount = models.PositiveIntegerField(verbose_name='المبلغ (د.ع)')
+    receipt = models.ImageField(upload_to=receipt_path, verbose_name='صورة وصل التحويل')
+    note = models.CharField(max_length=250, blank=True, verbose_name='ملاحظة الزبون')
+    status = models.CharField(max_length=10, choices=STATUS, default=PENDING, verbose_name='الحالة')
+    admin_note = models.CharField(max_length=250, blank=True, verbose_name='ملاحظة الإدارة')
+    created_at = models.DateTimeField(auto_now_add=True, verbose_name='التاريخ')
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+    reviewed_by = models.CharField(max_length=60, blank=True)
+
+    class Meta:
+        ordering = ('-created_at',)
+        verbose_name = 'طلب اشتراك'
+        verbose_name_plural = 'طلبات الاشتراك'
+
+    def __str__(self):
+        return f'{self.plan} × {self.months} — {self.account}'
+
+    def approve(self, by=''):
+        """يفعّل الخطة: تمديد من تاريخ الانتهاء إن كانت نفس الخطة سارية، وإلا من الآن."""
+        if self.status == self.APPROVED:
+            return
+        account = self.account
+        now = timezone.now()
+        start = (account.plan_expires_at if account.paid_active(now) and account.plan_id == self.plan_id
+                 else now)
+        account.plan = self.plan
+        account.plan_expires_at = start + timedelta(days=30 * self.months)
+        account.save(update_fields=['plan', 'plan_expires_at'])
+        self.status = self.APPROVED
+        self.reviewed_at = now
+        self.reviewed_by = (by or '')[:60]
+        self.save(update_fields=['status', 'reviewed_at', 'reviewed_by'])
+
+    def reject(self, by='', note=''):
+        self.status = self.REJECTED
+        self.reviewed_at = timezone.now()
+        self.reviewed_by = (by or '')[:60]
+        if note:
+            self.admin_note = note[:250]
+        self.save(update_fields=['status', 'reviewed_at', 'reviewed_by', 'admin_note'])
+
+
+class IotSettings(models.Model):
+    """إعدادات الدفع اليدوي (رقم الماستر وتعليمات التحويل) — صف واحد."""
+    card_number = models.CharField(max_length=40, blank=True, verbose_name='رقم الماستر كارد للتحويل')
+    card_holder = models.CharField(max_length=80, blank=True, verbose_name='اسم صاحب البطاقة')
+    instructions = models.TextField(blank=True, verbose_name='تعليمات الدفع',
+                                    default='حوّل المبلغ إلى رقم الماستر أعلاه، ثم ارفع صورة وصل التحويل. '
+                                            'تتفعّل الخطة بعد تأكيد الإدارة (عادة خلال ساعات).')
+
+    class Meta:
+        verbose_name = 'إعدادات المنصة'
+        verbose_name_plural = 'إعدادات المنصة'
+
+    def __str__(self):
+        return 'إعدادات منصة إنترنت الأشياء'
+
+    @classmethod
+    def load(cls):
+        obj, _ = cls.objects.get_or_create(pk=1)
+        return obj

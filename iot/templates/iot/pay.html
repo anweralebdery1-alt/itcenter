@@ -1,0 +1,42 @@
+{% extends 'store/base.html' %}
+{% load iot_tags %}
+{% block title %}الدفع — {{ target.name }}{% endblock %}
+{% block extra_css %}{% include 'iot/_style.html' %}{% endblock %}
+{% block content %}
+{% with nav='plans' %}
+<main class="iot" style="max-width:640px">
+  {% include 'iot/_nav.html' %}
+  <h1>💳 الاشتراك بخطة {{ target.name }}</h1>
+  {% if pending %}
+    <div class="msg info">لديك طلب «{{ pending.plan }}» × {{ pending.months }} شهر بانتظار تأييد الإدارة منذ {{ pending.created_at|date:"Y-m-d H:i" }}.</div>
+  {% else %}
+  <div class="card">
+    <form method="get" class="row" style="margin-bottom:8px">
+      <input type="hidden" name="plan" value="{{ target.code }}">
+      <span>المدة:</span>
+      <select name="months" class="inp" onchange="this.form.submit()">{% for m in month_choices %}<option value="{{ m }}" {% if m == months %}selected{% endif %}>{{ m }} {% if m == 1 %}شهر{% else %}أشهر{% endif %}</option>{% endfor %}</select>
+    </form>
+    <div style="font-size:15px">المبلغ المطلوب: <b style="font-size:24px;color:var(--blue,#0B4EA2)">{{ amount|iqd }}</b> د.ع</div>
+  </div>
+  <div class="card">
+    <h2>١) حوّل المبلغ</h2>
+    {% if settings_iot.card_number %}
+      <div>رقم الماستر كارد: <span class="key copy" data-copy="{{ settings_iot.card_number }}" style="font-size:18px;cursor:pointer">{{ settings_iot.card_number }}</span></div>
+      {% if settings_iot.card_holder %}<div class="mut" style="margin-top:4px">باسم: {{ settings_iot.card_holder }}</div>{% endif %}
+    {% else %}
+      <div class="msg warning">رقم التحويل غير مضاف بعد — تواصل معنا عبر الدردشة.</div>
+    {% endif %}
+    <p class="mut" style="white-space:pre-line">{{ settings_iot.instructions }}</p>
+  </div>
+  <form class="card" method="post" enctype="multipart/form-data">{% csrf_token %}
+    <h2>٢) ارفع صورة وصل التحويل</h2>
+    <input type="hidden" name="plan" value="{{ target.code }}"><input type="hidden" name="months" value="{{ months }}">
+    <input type="file" name="receipt" accept="image/*" required class="inp" style="width:100%">
+    <input class="inp" name="note" maxlength="250" placeholder="ملاحظة (اختياري): اسم المحوِّل، وقت التحويل…" style="width:100%;margin-top:8px">
+    <button class="btn ok" style="width:100%;margin-top:10px">إرسال للتأييد</button>
+  </form>
+  {% endif %}
+</main>
+{% endwith %}
+<script>document.querySelectorAll('.copy').forEach(el => el.onclick = () => navigator.clipboard.writeText(el.dataset.copy).then(() => { const o = el.textContent; el.textContent = '✓ نُسخ'; setTimeout(() => el.textContent = o, 1200); }));</script>
+{% endblock %}

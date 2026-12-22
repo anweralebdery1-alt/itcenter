@@ -1,0 +1,44 @@
+{% extends 'store/base.html' %}
+{% load iot_tags %}
+{% block title %}الخطط — إنترنت الأشياء{% endblock %}
+{% block extra_css %}{% include 'iot/_style.html' %}
+<style>
+  .plans { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+  .plan-card.cur { border: 2px solid #2e7d32; }
+  .plan-card .price { font-size: 26px; font-weight: 900; color: var(--blue, #0B4EA2); margin: 4px 0 8px; }
+  .plan-card ul { list-style: none; padding: 0; margin: 0 0 12px; line-height: 2; font-size: 14px; }
+  .plan-card li::before { content: '✓ '; color: #2e7d32; font-weight: 900; }
+</style>{% endblock %}
+{% block content %}
+{% with nav='plans' %}
+<main class="iot">
+  {% include 'iot/_nav.html' %}
+  <h1>⭐ الخطط</h1>
+  <p class="mut">الدفع بتحويل على رقم الماستر ثم رفع صورة الوصل — تتفعّل الخطة بعد تأكيد الإدارة. عند انتهاء الاشتراك ترجع للمجانية دون حذف بياناتك.</p>
+  <section class="plans">
+    {% for p in plans %}
+    <div class="card plan-card {% if p.pk == plan.pk %}cur{% endif %}">
+      <h2 style="margin:0">{{ p.name }} {% if p.pk == plan.pk %}<span class="tag live">خطتك الحالية</span>{% endif %}</h2>
+      <div class="price">{% if p.price_iqd %}{{ p.price_iqd|iqd }} <small style="font-size:14px">د.ع / شهر</small>{% else %}مجاناً{% endif %}</div>
+      <ul>
+        <li>{{ p.max_fields }} حقول (قراءة وتحكم)</li>
+        <li>{{ p.max_channels }} {% if p.max_channels == 1 %}جهاز{% else %}أجهزة{% endif %}</li>
+        <li>إرسال كل {{ p.min_interval|secs }} {% if p.min_interval == 1 %}ثانية{% else %}ثوانٍ{% endif %}</li>
+        <li>{% if p.max_dashboards >= 50 %}لوحات غير محدودة{% else %}{{ p.max_dashboards }} {% if p.max_dashboards == 1 %}لوحة{% else %}لوحات{% endif %}{% endif %}</li>
+        <li>حفظ البيانات {{ p.keep_days }} يوماً</li>
+        {% if p.export %}<li>تصدير البيانات Excel</li>{% endif %}
+        {% if p.realtime %}<li>استجابة فورية للأزرار (قريباً)</li>{% endif %}
+      </ul>
+      {% if p.price_iqd %}
+      <form method="get" action="{% url 'iot:pay' %}" class="row">
+        <input type="hidden" name="plan" value="{{ p.code }}">
+        <select name="months" class="inp">{% for m in months %}<option value="{{ m }}">{{ m }} {% if m == 1 %}شهر{% else %}أشهر{% endif %} — {{ p.price_iqd|times:m|iqd }} د.ع</option>{% endfor %}</select>
+        <button class="btn orange">{% if p.pk == plan.pk %}تجديد{% else %}اشترك{% endif %}</button>
+      </form>
+      {% endif %}
+    </div>
+    {% endfor %}
+  </section>
+</main>
+{% endwith %}
+{% endblock %}

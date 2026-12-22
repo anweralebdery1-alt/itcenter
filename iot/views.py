@@ -1,0 +1,430 @@
+# -*- coding: utf-8 -*-
+"""صفحات المشترك: الأجهزة وحقولها ومفاتيحها، اللوحات وأدواتها، البيانات الحية، والاشتراك."""
+
+import csv
+import json
+from functools import wraps
+from urllib.parse import quote
+
+from django.contrib import messages
+from django.db.models import Max
+from django.http import Http404, HttpResponse, JsonResponse
+from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
+from django.utils import timezone
+from django.views.decorators.http import require_POST
+
+from store.models import Customer
+
+from . import core
+from .models import (Channel, ChannelField, Dashboard, IotAccount, IotPayment, IotPlan, IotSettings,
+                     Widget)
+
+MONTH_CHOICES = (1, 3, 6, 12)
+CHART_WINDOWS = ((10, '10 دقائق'), (60, 'ساعة'), (360, '6 ساعات'), (1440, 'يوم'), (10080, 'أسبوع'),
+                 (43200, 'شهر'), (129600, '3 أشهر'))
+MAX_FIELD_NUMBER = 50
+
+
+def _base(request):
+    from store.views import _base_context
+    return _base_context(request)
+
+
+def _account(request):
+    phone = request.session.get('customer_phone')
+    if not phone:
+        return None
+    customer, _ = Customer.objects.get_or_create(phone=phone)
+    account, _ = IotAccount.objects.select_related('plan', 'customer').get_or_create(customer=customer)
+    return account
+
+
+def iot_login_required(view):
+    @wraps(view)
+    def wrapper(request, *args, **kwargs):
+        account = _account(request)
+        if account is None:
+            if request.method == 'POST' or request.headers.get('Accept', '').startswith('application/json'):
+                return JsonResponse({'ok': False, 'error': 'سجّل الدخول أولاً'}, status=401)
+            request.session['login_next'] = request.get_full_path()
+            return redirect('/account/?next=' + quote(request.get_full_path()))
+        request.iot = account
+        return view(request, *args, **kwargs)
+    return wrapper
+
+
+def _json_body(request):
+    try:
+        return json.loads(request.body.decode('utf-8') or '{}')
+    except (ValueError, UnicodeDecodeError):
+        return {}
+
+
+def _num(value):
+    try:
+        text = str(value).strip().replace(',', '')
+        return float(text) if text != '' else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _server():
+    return 'itcenterstore.com'
+
+
+def _when(iso):
+    """«2026-12-23 14:05:09» بتوقيت بغداد من الطابع المحفوظ."""
+    from django.utils.dateparse import parse_datetime
+    dt = parse_datetime(iso) if iso else None
+    return timezone.localtime(dt).strftime('%Y-%m-%d %H:%M:%S') if dt else ''
+
+
+# ---------------------------------------------------------------- الصفحة التعريفية
+def landing(request):
+    context = _base(request)
+    context.update({
+        'plans': IotPlan.objects.filter(is_active=True),
+        'logged_in': bool(request.session.get('customer_phone')),
+    })
+    return render(request, 'iot/landing.html', context)
+
+
+# ---------------------------------------------------------------- لوحة المشترك
+@iot_login_required
+def app_home(request):
+    account = request.iot
+    plan = account.effective_plan()
+    if request.method == 'POST':
+        action = request.POST.get('action')
+        name = (request.POST.get('name') or '').strip()[:80]
+        stats = core.usage(account, plan)
+        if action == 'new_channel':
+            if stats['channels'] >= plan.max_channels:
+                messages.error(request, f'خطتك تسمح بـ {plan.max_channels} جهاز فقط — رقِّ خطتك لإضافة المزيد.')
+            else:
+                channel = Channel.objects.create(account=account, name=name or f'جهاز {stats["channels"] + 1}')
+                if stats['fields'] < plan.max_fields:
+                    ChannelField.objects.create(channel=channel, number=1, name='حساس 1')
+                return redirect('iot:channel', pk=channel.pk)
+        elif action == 'new_dashboard':
+            if stats['dashboards'] >= plan.max_dashboards:
+                messages.error(request, f'خطتك تسمح بـ {plan.max_dashboards} لوحة فقط.')
+            else:
+                dashboard = Dashboard.objects.create(account=account, name=name or 'لوحتي')
+                return redirect('iot:dashboard', pk=dashboard.pk)
+        return redirect('iot:app')
+    active = set(core.active_channel_ids(account, plan))
+    channels = list(account.channels.prefetch_related('fields'))
+    for channel in channels:
+        channel.frozen = channel.pk not in active
+        last = channel.last_values or {}
+        channel.last_at = last.get('_at')
+        channel.vals = [(f, last.get(f.key)) for f in channel.fields.all()]
+    context = _base(request)
+    context.update({
+        'account': account, 'plan': plan, 'usage': core.usage(account, plan), 'channels': channels,
+        'dashboards': account.dashboards.all(),
+        'payments': account.payments.select_related('plan')[:5],
+        'expiring': account.paid_active() and account.days_left() <= 3,
+    })
+    return render(request, 'iot/app.html', context)
+
+
+def _own_channel(request, pk):
+    return get_object_or_404(Channel.objects.select_related('account'), pk=pk, account=request.iot)
+
+
+@iot_login_required
+def channel_detail(request, pk):
+    account = request.iot
+    channel = _own_channel(request, pk)
+    plan = account.effective_plan()
+    if request.method == 'POST':
+        action = request.POST.get('action')
+        if action == 'info':
+            channel.name = (request.POST.get('name') or channel.name).strip()[:80]
+            channel.description = (request.POST.get('description') or '').strip()[:250]
+            channel.save(update_fields=['name', 'description'])
+            messages.success(request, 'حُفظت بيانات الجهاز')
+        elif action == 'field':
+            _save_field(request, channel, plan)
+        elif action == 'delete_field':
+            field = channel.fields.filter(pk=request.POST.get('field')).first()
+            if field:
+                field.delete()
+                messages.success(request, 'حُذف الحقل')
+        elif action == 'regen':
+            from .models import new_key
+            which = request.POST.get('which')
+            if which == 'write':
+                channel.write_key = new_key()
+            else:
+                channel.read_key = new_key()
+            channel.save(update_fields=['write_key', 'read_key'])
+            messages.success(request, 'أُنشئ مفتاح جديد — حدّثه في كود جهازك')
+        elif action == 'delete_channel' and request.POST.get('confirm') == channel.name:
+            channel.delete()
+            messages.success(request, 'حُذف الجهاز وكل بياناته')
+            return redirect('iot:app')
+        return redirect('iot:channel', pk=channel.pk)
+    allowed = core.active_field_ids(account, plan)
+    fields = list(channel.fields.all())
+    last = channel.last_values or {}
+    for field in fields:
+        field.frozen = field.pk not in allowed
+        field.last = last.get(field.key)
+    used_numbers = {f.number for f in fields}
+    context = _base(request)
+    context.update({
+        'account': account, 'plan': plan, 'channel': channel, 'fields': fields,
+        'usage': core.usage(account, plan), 'kinds': ChannelField.KINDS,
+        'next_number': next((n for n in range(1, MAX_FIELD_NUMBER + 1) if n not in used_numbers), None),
+        'frozen': channel.pk not in core.active_channel_ids(account, plan),
+        'server': _server(), 'last_at': _when(last.get('_at')),
+        'interval_ms': int(max(plan.min_interval, 1) * 1000),
+        'sensor_field': next((f for f in fields if f.kind == ChannelField.SENSOR), None),
+        'control_field': next((f for f in fields if f.kind == ChannelField.CONTROL), None),
+        'recent': list(channel.entries.order_by('-created_at')[:15]),
+    })
+    return render(request, 'iot/channel.html', context)
+
+
+def _save_field(request, channel, plan):
+    field = channel.fields.filter(pk=request.POST.get('field') or 0).first()
+    if field is None:
+        if core.usage(channel.account, plan)['fields'] >= plan.max_fields:
+            messages.error(request, f'خطتك تسمح بـ {plan.max_fields} حقول فقط (قراءة وتحكم معاً) — رقِّ خطتك.')
+            return
+        try:
+            number = int(request.POST.get('number') or 0)
+        except ValueError:
+            number = 0
+        if not 1 <= number <= MAX_FIELD_NUMBER or channel.fields.filter(number=number).exists():
+            messages.error(request, 'رقم حقل غير صالح أو مستعمل')
+            return
+        field = ChannelField(channel=channel, number=number)
+    field.name = (request.POST.get('name') or f'حقل {field.number}').strip()[:60]
+    field.kind = request.POST.get('kind') if request.POST.get('kind') in dict(ChannelField.KINDS) else field.kind
+    field.unit = (request.POST.get('unit') or '').strip()[:15]
+    field.min_value = _num(request.POST.get('min_value'))
+    field.max_value = _num(request.POST.get('max_value'))
+    field.save()
+    messages.success(request, f'حُفظ الحقل field{field.number}')
+
+
+@iot_login_required
+def export_csv(request, pk):
+    channel = _own_channel(request, pk)
+    plan = request.iot.effective_plan()
+    if not plan.export:
+        messages.error(request, 'تصدير البيانات متاح في الخطط المدفوعة')
+        return redirect('iot:channel', pk=channel.pk)
+    fields = list(channel.fields.all())
+    response = HttpResponse(content_type='text/csv; charset=utf-8')
+    response['Content-Disposition'] = f'attachment; filename="channel-{channel.pk}.csv"'
+    response.write('\ufeff')     # ليفتح Excel العربية صحيحة
+    writer = csv.writer(response)
+    writer.writerow(['created_at', 'entry_id'] + [f'field{f.number} {f.name}' for f in fields])
+    for entry_id, created, values in channel.entries.order_by('created_at').values_list(
+            'entry_id', 'created_at', 'values').iterator(chunk_size=2000):
+        writer.writerow([timezone.localtime(created).strftime('%Y-%m-%d %H:%M:%S'), entry_id]
+                        + [values.get(f.key, '') for f in fields])
+    return response
+
+
+# ---------------------------------------------------------------- اللوحات
+def _own_dashboard(request, pk):
+    return get_object_or_404(Dashboard, pk=pk, account=request.iot)
+
+
+def _widget_json(widget):
+    field = widget.field
+    return {'id': widget.id, 'kind': widget.kind, 'title': widget.title or field.name, 'wide': widget.wide,
+            'field': field.pk, 'number': field.number, 'channel': field.channel_id,
+            'channel_name': field.channel.name, 'unit': field.unit,
+            'min': field.min_value, 'max': field.max_value, 'options': widget.options or {}}
+
+
+@iot_login_required
+def dashboard_view(request, pk):
+    account = request.iot
+    dashboard = _own_dashboard(request, pk)
+    plan = account.effective_plan()
+    if request.method == 'POST':
+        return _dashboard_action(request, dashboard, plan)
+    widgets = list(dashboard.widgets.select_related('field', 'field__channel'))
+    fields = list(ChannelField.objects.filter(channel__account=account).select_related('channel'))
+    allowed = core.active_field_ids(account, plan)
+    max_minutes = plan.keep_days * 1440
+    context = _base(request)
+    context.update({
+        'account': account, 'plan': plan, 'dashboard': dashboard,
+        'widgets_json': [_widget_json(w) for w in widgets],
+        'fields_json': [{'id': f.pk, 'label': f'{f.channel.name} · field{f.number} {f.name}', 'kind': f.kind,
+                         'frozen': f.pk not in allowed} for f in fields],
+        'kinds': Widget.KINDS, 'windows': [(m, label) for m, label in CHART_WINDOWS if m <= max_minutes],
+        'interval': max(plan.min_interval, 1),
+        'dashboards': account.dashboards.all(),
+    })
+    return render(request, 'iot/dashboard.html', context)
+
+
+def _dashboard_action(request, dashboard, plan):
+    data = _json_body(request)
+    action = data.get('action')
+    if action == 'add':
+        field = ChannelField.objects.filter(pk=data.get('field'), channel__account=request.iot).select_related('channel').first()
+        kind = data.get('kind')
+        if not field or kind not in dict(Widget.KINDS):
+            return JsonResponse({'ok': False, 'error': 'اختر الحقل ونوع الأداة'}, status=400)
+        if kind in Widget.CONTROL_KINDS and field.kind != ChannelField.CONTROL:
+            return JsonResponse({'ok': False, 'error': 'أدوات التحكم تحتاج حقل «تحكم» — غيّر نوع الحقل من صفحة الجهاز'},
+                                status=400)
+        if dashboard.widgets.count() >= 40:
+            return JsonResponse({'ok': False, 'error': 'وصلت أقصى عدد أدوات في اللوحة'}, status=400)
+        options = {}
+        for key in ('minutes', 'threshold', 'on', 'off', 'value', 'color', 'step'):
+            if data.get(key) not in (None, ''):
+                options[key] = data.get(key)
+        sort = (dashboard.widgets.aggregate(m=Max('sort'))['m'] or 0) + 1
+        widget = Widget.objects.create(dashboard=dashboard, field=field, kind=kind, wide=bool(data.get('wide')),
+                                       title=str(data.get('title') or '')[:60], options=options, sort=sort)
+        return JsonResponse({'ok': True, 'widget': _widget_json(widget)})
+    if action in ('delete', 'move', 'resize'):
+        widget = dashboard.widgets.filter(pk=data.get('widget')).first()
+        if not widget:
+            return JsonResponse({'ok': False, 'error': 'أداة غير موجودة'}, status=404)
+        if action == 'delete':
+            widget.delete()
+        elif action == 'resize':
+            widget.wide = not widget.wide
+            widget.save(update_fields=['wide'])
+        else:
+            items = list(dashboard.widgets.all())
+            index = items.index(widget)
+            target = index + (1 if data.get('dir') == 'down' else -1)
+            if 0 <= target < len(items):
+                items[index], items[target] = items[target], items[index]
+                for i, w in enumerate(items):
+                    if w.sort != i:
+                        Widget.objects.filter(pk=w.pk).update(sort=i)
+        return JsonResponse({'ok': True})
+    if action == 'rename':
+        dashboard.name = str(data.get('name') or dashboard.name).strip()[:80]
+        dashboard.save(update_fields=['name'])
+        return JsonResponse({'ok': True})
+    if action == 'delete_dashboard':
+        dashboard.delete()
+        return JsonResponse({'ok': True, 'redirect': reverse('iot:app')})
+    return JsonResponse({'ok': False, 'error': 'إجراء غير معروف'}, status=400)
+
+
+@iot_login_required
+def dashboard_data(request, pk):
+    """آخر القيم لكل أداة (خفيف جداً — يُطلب كل دورة)، وسلاسل الرسوم عند الطلب فقط."""
+    account = request.iot
+    dashboard = _own_dashboard(request, pk)
+    plan = account.effective_plan()
+    allowed = core.active_field_ids(account, plan)
+    widgets = list(dashboard.widgets.select_related('field', 'field__channel'))
+    wanted = {int(x) for x in request.GET.get('series', '').split(',') if x.strip().isdigit()}
+    max_minutes = plan.keep_days * 1440
+    out = []
+    for w in widgets:
+        last = w.field.channel.last_values or {}
+        row = {'id': w.id, 'value': last.get(w.field.key), 'at': last.get('_at'),
+               'frozen': w.field_id not in allowed}
+        if w.id in wanted and w.kind == 'chart' and not row['frozen']:
+            try:
+                minutes = int((w.options or {}).get('minutes') or 60)
+            except (TypeError, ValueError):
+                minutes = 60
+            minutes = max(5, min(minutes, max_minutes))
+            row['series'] = core.series(w.field.channel, [w.field.number], minutes).get(w.field.key, [])
+        out.append(row)
+    return JsonResponse({'ok': True, 'interval': max(plan.min_interval, 1), 'widgets': out,
+                         'now': timezone.now().isoformat()})
+
+
+@require_POST
+@iot_login_required
+def control_set(request, pk):
+    """زر/مفتاح/منزلق من اللوحة: يكتب قيمة حقل التحكم فيقرأها الجهاز."""
+    account = request.iot
+    field = get_object_or_404(ChannelField.objects.select_related('channel'), pk=pk, channel__account=account)
+    if field.kind != ChannelField.CONTROL:
+        return JsonResponse({'ok': False, 'error': 'هذا الحقل للقراءة فقط'}, status=400)
+    if field.pk not in core.active_field_ids(account):
+        return JsonResponse({'ok': False, 'error': 'الحقل خارج حد خطتك'}, status=403)
+    value = core.clean_value(_json_body(request).get('value'))
+    if value is None:
+        return JsonResponse({'ok': False, 'error': 'قيمة فارغة'}, status=400)
+    if isinstance(value, (int, float)):
+        if field.min_value is not None and value < field.min_value:
+            value = field.min_value
+        if field.max_value is not None and value > field.max_value:
+            value = field.max_value
+        value = core.clean_value(value)       # 1.0 → 1
+    entry = core.record(field.channel, {field.number: value})
+    return JsonResponse({'ok': True, 'value': value, 'entry_id': entry.entry_id})
+
+
+# ---------------------------------------------------------------- الاشتراك والدفع
+@iot_login_required
+def plans(request):
+    account = request.iot
+    context = _base(request)
+    context.update({'account': account, 'plan': account.effective_plan(),
+                    'plans': IotPlan.objects.filter(is_active=True), 'months': MONTH_CHOICES})
+    return render(request, 'iot/plans.html', context)
+
+
+@iot_login_required
+def pay(request):
+    account = request.iot
+    plan = get_object_or_404(IotPlan, code=request.GET.get('plan') or request.POST.get('plan'), is_active=True)
+    if plan.price_iqd <= 0:
+        raise Http404
+    try:
+        months = int(request.GET.get('months') or request.POST.get('months') or 1)
+    except ValueError:
+        months = 1
+    months = months if months in MONTH_CHOICES else 1
+    amount = plan.price_iqd * months
+    pending = account.payments.filter(status=IotPayment.PENDING).first()
+    if request.method == 'POST':
+        receipt = request.FILES.get('receipt')
+        error = ''
+        if pending:
+            error = 'لديك طلب سابق بانتظار التأييد — انتظر مراجعته أولاً.'
+        elif not receipt:
+            error = 'ارفع صورة وصل التحويل.'
+        elif receipt.size > 8 * 1024 * 1024:
+            error = 'الصورة كبيرة جداً (الحد 8 ميغابايت).'
+        else:
+            try:
+                from PIL import Image
+                Image.open(receipt).verify()
+                receipt.seek(0)
+            except Exception:
+                error = 'الملف ليس صورة صالحة.'
+        if error:
+            messages.error(request, error)
+            return redirect(f"{reverse('iot:pay')}?plan={plan.code}&months={months}")
+        payment = IotPayment.objects.create(account=account, plan=plan, months=months, amount=amount,
+                                            receipt=receipt, note=(request.POST.get('note') or '')[:250])
+        try:
+            from store.views import send_admin_push
+            send_admin_push(title='💳 اشتراك إنترنت أشياء بانتظار التأييد',
+                            body=f'{plan.name} × {months} شهر — {amount:,} د.ع ({account.customer.phone})',
+                            url=reverse('admin:iot_iotpayment_change', args=[payment.pk]),
+                            tag=f'iotpay-{payment.pk}')
+        except Exception:
+            pass
+        messages.success(request, 'استلمنا وصل التحويل ✓ — تتفعّل الخطة بعد تأكيد الإدارة.')
+        return redirect('iot:app')
+    context = _base(request)
+    context.update({'account': account, 'target': plan, 'months': months, 'amount': amount,
+                    'settings_iot': IotSettings.load(), 'pending': pending, 'month_choices': MONTH_CHOICES})
+    return render(request, 'iot/pay.html', context)

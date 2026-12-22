@@ -1,0 +1,16 @@
+{% extends "admin/change_form.html" %}
+{% block object-tools %}
+  {{ block.super }}
+  {% if original and original.status == 'pending' %}
+  <div style="display:flex;gap:10px;flex-wrap:wrap;margin:6px 0 14px">
+    <form method="post" action="{% url 'admin:iot_iotpayment_decide' original.pk 'approve' %}">{% csrf_token %}
+      <button type="submit" class="button" style="background:#2e7d32;color:#fff;padding:10px 18px;border-radius:8px;font-weight:bold">
+        ✔ تأييد الدفع وتفعيل «{{ original.plan }}» لـ {{ original.months }} شهر</button>
+    </form>
+    <form method="post" action="{% url 'admin:iot_iotpayment_decide' original.pk 'reject' %}" style="display:flex;gap:6px">{% csrf_token %}
+      <input name="admin_note" placeholder="سبب الرفض (اختياري)" style="padding:8px;border-radius:8px;border:1px solid #ccc">
+      <button type="submit" class="button" style="background:#c62828;color:#fff;padding:10px 18px;border-radius:8px">✖ رفض</button>
+    </form>
+  </div>
+  {% endif %}
+{% endblock %}

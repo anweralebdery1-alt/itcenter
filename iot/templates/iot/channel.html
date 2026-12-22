@@ -1,0 +1,203 @@
+{% extends 'store/base.html' %}
+{% load iot_tags %}
+{% block title %}{{ channel.name }} — إنترنت الأشياء{% endblock %}
+{% block extra_css %}{% include 'iot/_style.html' %}
+<style>
+  .keys { display: grid; gap: 10px; grid-template-columns: 1fr 1fr; }
+  @media (max-width: 700px) { .keys { grid-template-columns: 1fr; } }
+  .keys .card { margin: 0; }
+  .fld-form { display: grid; gap: 6px; grid-template-columns: 70px 1.4fr 1.2fr .8fr .8fr .8fr auto; align-items: center; }
+  @media (max-width: 860px) { .fld-form { grid-template-columns: 1fr 1fr; } }
+  .fld-form .inp { width: 100%; }
+  .copy { cursor: pointer; }
+</style>{% endblock %}
+{% block content %}
+<main class="iot">
+  {% include 'iot/_nav.html' %}
+  {% if frozen %}<div class="msg warning">هذا الجهاز خارج حد خطتك الحالية فهو متجمّد: لا يستقبل قراءات حتى ترقّي خطتك أو تحذف جهازاً آخر. بياناته محفوظة.</div>{% endif %}
+
+  <div class="card">
+    <form method="post" class="row">{% csrf_token %}<input type="hidden" name="action" value="info">
+      <span class="tag">جهاز #{{ channel.pk }}</span>
+      <input class="inp" name="name" value="{{ channel.name }}" maxlength="80" style="font-weight:800">
+      <input class="inp" name="description" value="{{ channel.description }}" placeholder="وصف (اختياري)" maxlength="250" style="flex:1">
+      <button class="btn sm">حفظ</button>
+    </form>
+    <div class="mut" style="margin-top:6px">آخر قراءة: {% if last_at %}<b>{{ last_at }}</b>{% else %}لم يرسل الجهاز شيئاً بعد{% endif %} · مجموع القراءات {{ channel.last_entry_id }}</div>
+  </div>
+
+  <div class="keys">
+    <div class="card"><b>🔑 مفتاح الكتابة</b> <span class="mut">(للجهاز: إرسال القراءات وقراءة أوامر التحكم)</span>
+      <div class="row" style="margin-top:6px"><span class="key copy" data-copy="{{ channel.write_key }}">{{ channel.write_key }}</span>
+        <form method="post">{% csrf_token %}<input type="hidden" name="action" value="regen"><input type="hidden" name="which" value="write">
+          <button class="btn sm ghost" onclick="return confirm('مفتاح جديد؟ الجهاز سيتوقف حتى تضع المفتاح الجديد في كوده')">مفتاح جديد</button></form></div></div>
+    <div class="card"><b>👁️ مفتاح القراءة</b> <span class="mut">(لقراءة البيانات فقط — آمن لمشاركته)</span>
+      <div class="row" style="margin-top:6px"><span class="key copy" data-copy="{{ channel.read_key }}">{{ channel.read_key }}</span>
+        <form method="post">{% csrf_token %}<input type="hidden" name="action" value="regen"><input type="hidden" name="which" value="read">
+          <button class="btn sm ghost" onclick="return confirm('إنشاء مفتاح قراءة جديد؟')">مفتاح جديد</button></form></div></div>
+  </div>
+
+  <div class="card" style="margin-top:14px">
+    <h2>الحقول <span class="mut">({{ usage.fields }} من {{ plan.max_fields }} في خطتك — القراءة والتحكم معاً)</span></h2>
+    <p class="mut" style="margin-top:-6px">«قراءة»: الجهاز يرسل قيمتها (حرارة، رطوبة…). «تحكم»: تغيّرها من اللوحة بزر أو منزلق، والجهاز يقرأها وينفّذ.</p>
+    {% for f in fields %}
+    <form method="post" class="fld-form" style="padding:6px 0;border-bottom:1px solid #eef2f7">{% csrf_token %}
+      <input type="hidden" name="action" value="field"><input type="hidden" name="field" value="{{ f.pk }}">
+      <span><code>field{{ f.number }}</code>{% if f.frozen %}<br><span class="tag frozen">متجمّد</span>{% endif %}</span>
+      <input class="inp" name="name" value="{{ f.name }}" maxlength="60" placeholder="الاسم">
+      <select name="kind" class="inp">{% for k, label in kinds %}<option value="{{ k }}" {% if f.kind == k %}selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+      <input class="inp" name="unit" value="{{ f.unit }}" placeholder="الوحدة" maxlength="15">
+      <input class="inp" name="min_value" value="{{ f.min_value|default_if_none:'' }}" placeholder="أقل">
+      <input class="inp" name="max_value" value="{{ f.max_value|default_if_none:'' }}" placeholder="أعلى">
+      <span class="row"><button class="btn sm">حفظ</button>
+        <button class="btn sm bad" name="action" value="delete_field" onclick="return confirm('حذف الحقل field{{ f.number }}؟')">حذف</button>
+        <span class="mut">آخر: <b>{{ f.last|default_if_none:"—" }}</b></span></span>
+    </form>
+    {% endfor %}
+    {% if next_number %}
+    <form method="post" class="fld-form" style="padding-top:10px">{% csrf_token %}
+      <input type="hidden" name="action" value="field">
+      <input class="inp" name="number" value="{{ next_number }}" type="number" min="1" max="50" title="رقم الحقل">
+      <input class="inp" name="name" placeholder="اسم الحقل الجديد" maxlength="60">
+      <select name="kind" class="inp">{% for k, label in kinds %}<option value="{{ k }}">{{ label }}</option>{% endfor %}</select>
+      <input class="inp" name="unit" placeholder="الوحدة" maxlength="15">
+      <input class="inp" name="min_value" placeholder="أقل">
+      <input class="inp" name="max_value" placeholder="أعلى">
+      <button class="btn ok sm" {% if usage.fields >= plan.max_fields %}disabled title="وصلت حد خطتك"{% endif %}>＋ إضافة حقل</button>
+    </form>
+    {% endif %}
+  </div>
+
+  <div class="card">
+    <h2>🔌 ربط الجهاز</h2>
+    <p class="mut">أقل فترة بين إرسالين في خطتك: <b>{{ plan.min_interval|secs }} ثانية</b> — الإرسال الأسرع يُرفض (رمز 429).
+      الرابط يعمل بـ <code>http://</code> للقطع التي لا تدعم التشفير (SIM800، Arduino Ethernet) وبـ <code>https://</code>.</p>
+    <div class="tabs" id="codeTabs">
+      <button class="on" data-t="url">الرابط (للتجربة من المتصفح)</button>
+      <button data-t="esp32">ESP32</button><button data-t="esp8266">ESP8266</button><button data-t="mpy">MicroPython</button>
+    </div>
+<pre class="code" data-c="url">كتابة قراءة:
+http://{{ server }}/iot/api/update?api_key={{ channel.write_key }}&amp;field{{ sensor_field.number|default:1 }}=25.3
+{% if control_field %}
+قراءة قيمة التحكم (field{{ control_field.number }}):
+http://{{ server }}/iot/api/channels/{{ channel.pk }}/fields/{{ control_field.number }}/last.txt?api_key={{ channel.write_key }}
+{% endif %}
+كل حقول التحكم دفعة واحدة (JSON):
+http://{{ server }}/iot/api/control?api_key={{ channel.write_key }}
+
+آخر 100 قراءة (JSON):
+https://{{ server }}/iot/api/channels/{{ channel.pk }}/feeds.json?api_key={{ channel.read_key }}&amp;results=100</pre>
+<pre class="code" data-c="esp32" hidden>#include &lt;WiFi.h&gt;
+#include &lt;HTTPClient.h&gt;
+
+const char* WIFI_NAME = "اسم_شبكة_الواي_فاي";
+const char* WIFI_PASS = "كلمة_السر";
+const String WRITE_KEY = "{{ channel.write_key }}";
+const String SERVER = "http://{{ server }}/iot/api";
+const unsigned long INTERVAL_MS = {{ interval_ms }};   // حد خطتك
+{% if control_field %}const int OUT_PIN = 2;   // المخرج الذي يتحكم به field{{ control_field.number }}
+{% endif %}
+void setup() {
+  Serial.begin(115200);
+{% if control_field %}  pinMode(OUT_PIN, OUTPUT);
+{% endif %}  WiFi.begin(WIFI_NAME, WIFI_PASS);
+  while (WiFi.status() != WL_CONNECTED) { delay(500); Serial.print("."); }
+  Serial.println("\nconnected");
+}
+
+void loop() {
+  float value = analogRead(34) * 0.1;   // ضع قراءة حساسك هنا
+  HTTPClient http;
+  http.begin(SERVER + "/update?api_key=" + WRITE_KEY + "&amp;field{{ sensor_field.number|default:1 }}=" + String(value));
+  int code = http.GET();          // 200 = تم، 429 = أسرع من حد الخطة
+  Serial.printf("send %d\n", code);
+  http.end();
+{% if control_field %}
+  http.begin(SERVER + "/channels/{{ channel.pk }}/fields/{{ control_field.number }}/last.txt?api_key=" + WRITE_KEY);
+  if (http.GET() == 200) {
+    digitalWrite(OUT_PIN, http.getString().toInt() == 1 ? HIGH : LOW);
+  }
+  http.end();
+{% endif %}
+  delay(INTERVAL_MS);
+}</pre>
+<pre class="code" data-c="esp8266" hidden>#include &lt;ESP8266WiFi.h&gt;
+#include &lt;ESP8266HTTPClient.h&gt;
+
+const char* WIFI_NAME = "اسم_شبكة_الواي_فاي";
+const char* WIFI_PASS = "كلمة_السر";
+const String WRITE_KEY = "{{ channel.write_key }}";
+const String SERVER = "http://{{ server }}/iot/api";
+const unsigned long INTERVAL_MS = {{ interval_ms }};
+WiFiClient client;
+{% if control_field %}const int OUT_PIN = LED_BUILTIN;
+{% endif %}
+void setup() {
+  Serial.begin(115200);
+{% if control_field %}  pinMode(OUT_PIN, OUTPUT);
+{% endif %}  WiFi.begin(WIFI_NAME, WIFI_PASS);
+  while (WiFi.status() != WL_CONNECTED) { delay(500); Serial.print("."); }
+}
+
+void loop() {
+  float value = analogRead(A0) * 0.1;   // ضع قراءة حساسك هنا
+  HTTPClient http;
+  http.begin(client, SERVER + "/update?api_key=" + WRITE_KEY + "&amp;field{{ sensor_field.number|default:1 }}=" + String(value));
+  Serial.println(http.GET());
+  http.end();
+{% if control_field %}
+  http.begin(client, SERVER + "/channels/{{ channel.pk }}/fields/{{ control_field.number }}/last.txt?api_key=" + WRITE_KEY);
+  if (http.GET() == 200) digitalWrite(OUT_PIN, http.getString().toInt() == 1 ? LOW : HIGH);   // LED_BUILTIN معكوس
+  http.end();
+{% endif %}
+  delay(INTERVAL_MS);
+}</pre>
+<pre class="code" data-c="mpy" hidden>import network, time, urequests
+from machine import ADC, Pin
+
+WRITE_KEY = "{{ channel.write_key }}"
+SERVER = "http://{{ server }}/iot/api"
+INTERVAL = {{ plan.min_interval|stringformat:"g" }}
+
+wlan = network.WLAN(network.STA_IF); wlan.active(True)
+wlan.connect("اسم_الشبكة", "كلمة_السر")
+while not wlan.isconnected(): time.sleep(0.5)
+
+sensor = ADC(Pin(34))
+{% if control_field %}out = Pin(2, Pin.OUT)
+{% endif %}while True:
+    value = sensor.read() * 0.1
+    urequests.get(SERVER + "/update?api_key=" + WRITE_KEY + "&amp;field{{ sensor_field.number|default:1 }}=" + str(value)).close()
+{% if control_field %}    r = urequests.get(SERVER + "/channels/{{ channel.pk }}/fields/{{ control_field.number }}/last.txt?api_key=" + WRITE_KEY)
+    out.value(1 if r.text.strip() == "1" else 0); r.close()
+{% endif %}    time.sleep(INTERVAL)</pre>
+    <div class="row"><button class="btn sm ghost" id="copyCode">📋 نسخ الكود</button></div>
+  </div>
+
+  <div class="card">
+    <div class="row" style="justify-content:space-between"><h2 style="margin:0">آخر القراءات</h2>
+      {% if plan.export %}<a class="btn sm ghost" href="{% url 'iot:export' channel.pk %}">⬇️ تصدير Excel (CSV)</a>{% else %}<span class="mut">التصدير في الخطط المدفوعة</span>{% endif %}</div>
+    <div style="overflow:auto"><table class="t" style="margin-top:8px">
+      <tr><th>#</th><th>الوقت</th>{% for f in fields %}<th>field{{ f.number }} {{ f.name }}</th>{% endfor %}</tr>
+      {% for e in recent %}<tr><td>{{ e.entry_id }}</td><td>{{ e.created_at|date:"m-d H:i:s" }}</td>
+        {% for f in fields %}<td>{% for k, v in e.values.items %}{% if k == f.key %}{{ v }}{% endif %}{% endfor %}</td>{% endfor %}</tr>
+      {% empty %}<tr><td colspan="9" class="mut">لا قراءات بعد — جرّب رابط الكتابة أعلاه من المتصفح.</td></tr>{% endfor %}
+    </table></div>
+  </div>
+
+  <details class="card"><summary style="cursor:pointer;font-weight:800;color:#c62828">حذف الجهاز</summary>
+    <form method="post" class="row" style="margin-top:10px">{% csrf_token %}<input type="hidden" name="action" value="delete_channel">
+      <input class="inp" name="confirm" placeholder="اكتب اسم الجهاز للتأكيد: {{ channel.name }}">
+      <button class="btn bad sm">حذف نهائي مع كل بياناته</button></form>
+  </details>
+</main>
+<script>
+document.querySelectorAll('#codeTabs button').forEach(b => b.onclick = () => {
+  document.querySelectorAll('#codeTabs button').forEach(x => x.classList.toggle('on', x === b));
+  document.querySelectorAll('pre.code').forEach(p => p.hidden = p.dataset.c !== b.dataset.t);
+});
+function copyText(t, el) { navigator.clipboard.writeText(t).then(() => { if (el) { const o = el.textContent; el.textContent = '✓ نُسخ'; setTimeout(() => el.textContent = o, 1200); } }); }
+document.querySelectorAll('.copy').forEach(el => el.onclick = () => copyText(el.dataset.copy, el));
+document.getElementById('copyCode').onclick = e => copyText([...document.querySelectorAll('pre.code')].find(p => !p.hidden).innerText, e.target);
+</script>
+{% endblock %}

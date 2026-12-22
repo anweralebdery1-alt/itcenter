@@ -1,0 +1,77 @@
+{% extends 'store/base.html' %}
+{% load iot_tags %}
+{% block title %}منصتي — إنترنت الأشياء{% endblock %}
+{% block extra_css %}{% include 'iot/_style.html' %}
+<style>
+  .use { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); }
+  .use div { font-size: 13px; }
+  .dev .top { display: flex; justify-content: space-between; gap: 8px; align-items: flex-start; }
+  .dev a.name { font-weight: 900; font-size: 16px; text-decoration: none; color: var(--ink, #0f172a); }
+  .vals { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+  .vals span { background: #f4f6fb; border-radius: 8px; padding: 4px 8px; font-size: 12.5px; }
+  .vals b { color: var(--blue, #0B4EA2); }
+</style>{% endblock %}
+{% block content %}
+{% with nav='app' %}
+<main class="iot">
+  {% include 'iot/_nav.html' %}
+  {% if expiring %}<div class="msg warning">⏳ اشتراكك ينتهي خلال {{ account.days_left }} يوم — <a href="{% url 'iot:plans' %}">جدّده الآن</a> حتى لا ترجع للخطة المجانية.</div>{% endif %}
+
+  <div class="card">
+    <div class="row" style="justify-content:space-between">
+      <h2 style="margin:0">خطة {{ plan.name }}</h2>
+      {% if plan.code == 'free' %}<a class="btn orange sm" href="{% url 'iot:plans' %}">⭐ رقِّ خطتك</a>{% endif %}
+    </div>
+    <div class="use" style="margin-top:10px">
+      <div>الحقول: <b>{{ usage.fields }}</b> / {{ plan.max_fields }}
+        <div class="bar"><i class="{% if usage.fields >= plan.max_fields %}full{% endif %}" style="width:{% widthratio usage.fields plan.max_fields 100 %}%"></i></div></div>
+      <div>الأجهزة: <b>{{ usage.channels }}</b> / {{ plan.max_channels }}
+        <div class="bar"><i class="{% if usage.channels >= plan.max_channels %}full{% endif %}" style="width:{% widthratio usage.channels plan.max_channels 100 %}%"></i></div></div>
+      <div>اللوحات: <b>{{ usage.dashboards }}</b> / {{ plan.max_dashboards }}
+        <div class="bar"><i class="{% if usage.dashboards >= plan.max_dashboards %}full{% endif %}" style="width:{% widthratio usage.dashboards plan.max_dashboards 100 %}%"></i></div></div>
+      <div>الإرسال: كل <b>{{ plan.min_interval|secs }}</b> ثانية كحد أدنى<br><span class="mut">الحفظ {{ plan.keep_days }} يوماً</span></div>
+    </div>
+    {% for p in payments %}{% if p.status == 'pending' %}<div class="msg info" style="margin:10px 0 0">💳 طلب «{{ p.plan }}» × {{ p.months }} شهر بانتظار تأييد الإدارة.</div>
+    {% elif p.status == 'rejected' and forloop.first %}<div class="msg error" style="margin:10px 0 0">طلب «{{ p.plan }}» رُفض{% if p.admin_note %}: {{ p.admin_note }}{% endif %} — تواصل معنا.</div>{% endif %}{% endfor %}
+  </div>
+
+  <div class="row" style="justify-content:space-between;margin:4px 0 8px">
+    <h2 style="margin:0">أجهزتي</h2>
+    <form method="post" class="row">{% csrf_token %}<input type="hidden" name="action" value="new_channel">
+      <input class="inp" name="name" placeholder="اسم الجهاز (مثلاً: غرفة النوم)" maxlength="80">
+      <button class="btn ok" {% if usage.channels >= plan.max_channels %}disabled title="وصلت حد خطتك"{% endif %}>＋ جهاز جديد</button></form>
+  </div>
+  <div class="grid">
+    {% for c in channels %}
+    <div class="card dev">
+      <div class="top">
+        <div><a class="name" href="{% url 'iot:channel' c.pk %}">{{ c.name }}</a>
+          <div class="mut">#{{ c.pk }} · {{ c.fields.all|length }} حقول · {% if c.last_entry_id %}{{ c.last_entry_id }} قراءة{% else %}لم يرسل بعد{% endif %}</div></div>
+        {% if c.frozen %}<span class="tag frozen">متجمّد (خارج الخطة)</span>{% elif c.last_at %}<span class="tag live">متصل</span>{% endif %}
+      </div>
+      <div class="vals">
+        {% for f, val in c.vals %}<span>{{ f.name }}: <b>{{ val|default_if_none:"—" }}</b> {{ f.unit }}</span>{% endfor %}
+      </div>
+      <div class="row" style="margin-top:10px"><a class="btn sm ghost" href="{% url 'iot:channel' c.pk %}">⚙️ الإعداد والكود</a></div>
+    </div>
+    {% empty %}
+    <div class="card"><b>ابدأ بإضافة جهازك الأول</b><p class="mut">اكتب اسماً واضغط «جهاز جديد» — ستحصل على مفتاح وكود جاهز للنسخ إلى ESP32.</p></div>
+    {% endfor %}
+  </div>
+
+  <div class="row" style="justify-content:space-between;margin:14px 0 8px">
+    <h2 style="margin:0">لوحاتي</h2>
+    <form method="post" class="row">{% csrf_token %}<input type="hidden" name="action" value="new_dashboard">
+      <input class="inp" name="name" placeholder="اسم اللوحة" maxlength="80">
+      <button class="btn" {% if usage.dashboards >= plan.max_dashboards %}disabled title="وصلت حد خطتك"{% endif %}>＋ لوحة جديدة</button></form>
+  </div>
+  <div class="grid">
+    {% for d in dashboards %}
+      <a class="card" style="text-decoration:none;color:inherit" href="{% url 'iot:dashboard' d.pk %}"><b>📊 {{ d.name }}</b><div class="mut">{{ d.widgets.count }} أداة</div></a>
+    {% empty %}
+      <div class="card mut">لا لوحات بعد — أنشئ لوحة وأضف إليها رسوماً وعدّادات وأزرار.</div>
+    {% endfor %}
+  </div>
+</main>
+{% endwith %}
+{% endblock %}

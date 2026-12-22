@@ -939,10 +939,21 @@ def send_admin_push(title, body, url='/admin/', *, support_only=False, tag=''):
                 logger.warning('web push error for %s: %s', sub.pk, e)
 
 
+def _safe_login_next(value):
+    """وجهة ما بعد تسجيل الدخول — مسارات منصة إنترنت الأشياء فقط (لا روابط خارجية)."""
+    value = str(value or '')
+    return value if value.startswith('/iot/') and '//' not in value and '\\' not in value else ''
+
+
 @ensure_csrf_cookie
 def account(request):
     context = _base_context(request)
     phone = request.session.get('customer_phone')
+    login_next = _safe_login_next(request.GET.get('next'))
+    if login_next:
+        request.session['login_next'] = login_next
+    if phone and login_next:
+        return redirect(login_next)
     if phone:
         customer = Customer.objects.filter(phone=phone).first()
         orders = (Order.objects.filter(phone=phone).prefetch_related('items')
@@ -1128,11 +1139,14 @@ def checkout_otp(request):
         if otp and otp.is_valid():
             otp.is_used = True
             otp.save(update_fields=['is_used'])
+            login_next = _safe_login_next(request.session.pop('login_next', ''))
             _login_customer(request, phone)   # تسجيل دخول لمدة شهر
             if request.session.get('otp_next') == 'checkout':
                 request.session['otp_verified'] = True
                 return redirect('checkout_details')
             cust, _ = Customer.objects.get_or_create(phone=phone)
+            if login_next:
+                return redirect(login_next)
             return redirect('account_details')
         context['error'] = 'رمز التحقق غير صحيح أو منتهي.'
     return render(request, 'store/checkout_otp.html', context)

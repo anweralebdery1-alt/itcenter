@@ -1,0 +1,7 @@
+<nav class="iot-nav">
+  <a href="{% url 'iot:app' %}" class="{% if nav == 'app' %}on{% endif %}">🛰️ منصتي</a>
+  {% for d in account.dashboards.all|slice:":6" %}<a href="{% url 'iot:dashboard' d.pk %}" class="{% if dashboard and dashboard.pk == d.pk %}on{% endif %}">📊 {{ d.name }}</a>{% endfor %}
+  <a href="{% url 'iot:plans' %}" class="{% if nav == 'plans' %}on{% endif %}">⭐ الخطط</a>
+  <span class="plan mut">خطتك: <b>{{ plan.name }}</b>{% if account.paid_active %} · حتى {{ account.plan_expires_at|date:"Y-m-d" }}{% endif %}</span>
+</nav>
+{% if messages %}{% for m in messages %}<div class="msg {{ m.tags }}">{{ m }}</div>{% endfor %}{% endif %}

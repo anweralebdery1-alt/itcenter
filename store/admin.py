@@ -73,6 +73,8 @@ def _badge_count_for_model(object_name):
         return ProjectHelpRequest.objects.filter(status='new').count()
     if object_name == 'CourseRegistration':
         return CourseRegistration.objects.filter(status='pending').count()
+    if object_name == 'IotPayment':
+        return _iot_pending()
     return 0
 
 
@@ -88,6 +90,7 @@ _ADMIN_GROUPS = [
     ('واجهة الموقع', ['SiteSettings', 'SiteSection', 'TeamMember']),
     ('الإعدادات', ['SupportPushSettings']),
     ('البرنامج والمزامنة', ['MobilePosProfile', 'PosDevice', 'PosEvent', 'AppRelease', 'PartnerStore']),
+    ('إنترنت الأشياء', ['IotPayment', 'IotAccount', 'IotPlan', 'Channel', 'IotSettings']),
     ('المستخدمون والصلاحيات', ['User', 'Group']),
 ]
 
@@ -231,6 +234,8 @@ def _dashboard_context(request):
          'url': ws + '?f=out_visible'},
         {'icon': 'cards', 'tone': 'warn', 'count': len(_grey_ids()), 'title': 'منتجات بانتظار التأكيد بالمحل',
          'url': ws + '?f=grey', 'hint': 'القائمة الرمادية من تدقيق البطاقات'},
+        {'icon': 'receipt', 'tone': 'bad', 'count': _iot_pending(), 'title': 'اشتراكات إنترنت الأشياء بانتظار التأييد',
+         'url': '/admin/iot/iotpayment/?status__exact=pending', 'hint': 'تحقق من صورة وصل التحويل ثم أيِّد'},
         {'icon': 'star', 'tone': 'info', 'count': reviews_pending, 'title': 'تقييمات تنتظر الاعتماد',
          'url': reverse('admin:store_review_changelist') + '?is_approved__exact=0'},
         {'icon': 'clipboard', 'tone': 'info', 'count': regs_pending, 'title': 'تسجيلات دورات معلّقة',
@@ -925,6 +930,14 @@ class ProductAdmin(admin.ModelAdmin):
 # ======================= مساحة «المنتجات والأسعار» =======================
 # صفحة عمل واحدة بدل جدول Django المزدحم: فلاتر بأعداد، بحث، وتعديل الاسم
 # والأسعار في مكانها مع حفظ فوري لكل منتج — بنفس منطق الحفظ القديم تماماً.
+
+def _iot_pending():
+    try:
+        from iot.models import IotPayment
+        return IotPayment.objects.filter(status=IotPayment.PENDING).count()
+    except Exception:
+        return 0
+
 
 def _grey_ids():
     try:

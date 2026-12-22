@@ -70,6 +70,7 @@ urlpatterns = [
     path('pos/api/sale/void/', mobile_pos.api_sale_void, name='mobile_pos_sale_void'),
     path('pos/api/sale/<uuid:sale_uuid>/', mobile_pos.api_sale_get, name='mobile_pos_sale_get'),
     path('r/<uuid:sale_uuid>/', mobile_pos.public_receipt, name='public_receipt'),
+    path('iot/', include('iot.urls')),
     path('pos/api/sales/', mobile_pos.api_sales, name='mobile_pos_sales'),
     path('pos/api/projects/', mobile_pos.api_projects, name='mobile_pos_projects'),
     path('pos/api/projects/save/', mobile_pos.api_project_save, name='mobile_pos_project_save'),

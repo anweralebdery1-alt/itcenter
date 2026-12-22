@@ -68,7 +68,7 @@ _ICONS = {
 MODEL_ICONS = {
     'Product': 'package', 'ProductReview': 'tag', 'StockCheckLink': 'cards', 'Category': 'folder', 'StockMove': 'arrows',
     'Order': 'receipt', 'ChatThread': 'chat', 'SaleReservation': 'clock', 'Customer': 'users',
-    'Review': 'star', 'PushSubscription': 'bell', 'PhoneOTP': 'key',
+    'Review': 'star', 'PushSubscription': 'bell', 'IotPayment': 'receipt', 'IotAccount': 'user', 'IotPlan': 'tag', 'Channel': 'cards', 'IotSettings': 'settings', 'PhoneOTP': 'key',
     'Course': 'cap', 'CourseRegistration': 'clipboard', 'CourseReview': 'star',
     'EducationalVideo': 'video', 'DownloadableFile': 'download',
     'GraduationProject': 'briefcase', 'ProjectHelpRequest': 'help',
