@@ -100,8 +100,8 @@ def write_auth_files():
                 with open(path, encoding='utf-8') as handle:
                     if handle.read() == text:
                         continue
-            except FileNotFoundError:
-                pass
+            except (FileNotFoundError, PermissionError):
+                pass        # غير موجود، أو كتبه مستخدم آخر (root) ← نستبدله (المجلد ملكنا)
             _atomic_write(path, text)
             changed = True
         return changed
