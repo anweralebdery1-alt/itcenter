@@ -38,7 +38,19 @@
   .duo .grad-btn { white-space: nowrap; }
   .duo .grad-thumb { width: 48px; height: 48px; }
   @media (max-width: 1240px) { .duo .grad-thumbs { display: none; } }   /* الصور الصغيرة تختفي حين يضيق المكان */
-  @media (max-width: 640px) { .duo { grid-template-columns: 1fr; } }
+  .duo .btn-short { display: none; }
+  /* الهاتف: البطاقتان جنباً إلى جنب بشكل مدمج (أيقونة، عنوان، زر قصير) */
+  @media (max-width: 640px) {
+    .duo { gap: 10px; }
+    .duo .grad-card { flex-direction: column; align-items: stretch; padding: 12px; gap: 0; }
+    .duo .grad-left { flex-direction: column; align-items: flex-start; gap: 8px; height: 100%; }
+    .duo .grad-emoji { width: 38px; height: 38px; font-size: 20px; border-radius: 10px; }
+    .duo .grad-text { display: flex; flex-direction: column; height: 100%; }
+    .duo .grad-text strong { font-size: 14.5px; line-height: 1.45; }
+    .duo .grad-sub { display: none; }
+    .duo .grad-btn { margin-top: auto; align-self: flex-start; font-size: 12px; padding: 5px 11px; }
+    .duo .btn-full { display: none; } .duo .btn-short { display: inline; }
+  }
   @media (max-width: 560px) {
     .grad-card { flex-direction: column; align-items: stretch; gap: 12px; }
     .grad-thumbs { justify-content: center; }
@@ -162,7 +174,7 @@
       <div class="grad-text">
         <strong>مساعدة في مشاريع التخرّج</strong>
         <span class="grad-sub">ننفّذ ونساعدك في مشروعك — أجهزة طبية، حاسبات، اتصالات، ميكاترونكس وغيرها</span>
-        <span class="grad-btn">اطلب مساعدة في مشروع ←</span>
+        <span class="grad-btn"><span class="btn-full">اطلب مساعدة في مشروع ←</span><span class="btn-short">اطلب مساعدة ←</span></span>
       </div>
     </div>
     <div class="grad-thumbs">

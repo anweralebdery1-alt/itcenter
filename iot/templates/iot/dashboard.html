@@ -3,73 +3,85 @@
 {% block title %}{{ dashboard.name }} — إنترنت الأشياء{% endblock %}
 {% block extra_css %}{% include 'iot/_style.html' %}
 <style>
-  .dash-head { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
-  .dash-head h1 { margin: 0; flex: 1; min-width: 160px; }
-  .wgrid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); }
-  .w { background: #fff; border: 1px solid var(--line, #e6ecf5); border-radius: var(--radius, 14px); padding: 12px 14px;
-       box-shadow: var(--shadow-sm); min-height: 150px; display: flex; flex-direction: column; position: relative; }
-  .w.wide { grid-column: span 2; } @media (max-width: 560px) { .w.wide { grid-column: span 1; } }
-  .w .wt { font-weight: 800; font-size: 14px; } .w .wc { color: var(--muted, #64748b); font-size: 11.5px; }
-  .w .wb { flex: 1; display: grid; place-items: center; padding: 6px 0; }
-  .w .age { font-size: 11.5px; color: var(--muted, #64748b); text-align: center; }
-  .w .age.stale { color: #c62828; }
-  .w.frozen { opacity: .5; } .w.frozen::after { content: 'خارج حد الخطة'; position: absolute; top: 8px; left: 10px; font-size: 11px;
-       background: #f1f2f4; padding: 2px 8px; border-radius: 99px; }
-  .big { font-size: 38px; font-weight: 900; color: var(--blue, #0B4EA2); direction: ltr; }
-  .big small { font-size: 15px; color: var(--muted, #64748b); font-weight: 700; }
-  .lamp { width: 64px; height: 64px; border-radius: 50%; background: #cfd6de; box-shadow: inset 0 -6px 12px rgba(0,0,0,.15); transition: .3s; }
-  .lamp.on { background: radial-gradient(circle at 35% 35%, #b9f6ca, #2e7d32); box-shadow: 0 0 22px rgba(46,125,50,.6); }
-  .sw { width: 92px; height: 46px; border-radius: 99px; background: #cfd6de; border: 0; position: relative; cursor: pointer; transition: .25s; }
-  .sw::after { content: ''; position: absolute; top: 5px; right: 5px; width: 36px; height: 36px; border-radius: 50%; background: #fff;
-               box-shadow: 0 2px 6px rgba(0,0,0,.25); transition: .25s; }
-  .sw.on { background: #2e7d32; } .sw.on::after { right: 51px; }
-  .sw-label { font-weight: 800; margin-top: 6px; text-align: center; }
-  .push { width: 96px; height: 96px; border-radius: 50%; border: 0; background: var(--orange, #FF8A00); color: #fff; font: inherit;
-          font-weight: 900; font-size: 15px; cursor: pointer; box-shadow: 0 6px 0 #c76a00; }
-  .push:active { transform: translateY(4px); box-shadow: 0 2px 0 #c76a00; }
-  .sl { width: 100%; } .sl input[type=range] { width: 100%; accent-color: var(--blue, #0B4EA2); }
-  .sl .v { text-align: center; font-size: 26px; font-weight: 900; color: var(--blue, #0B4EA2); }
-  .chartbox { width: 100%; height: 190px; position: relative; }
-  .edit-tools { display: none; gap: 4px; position: absolute; top: 8px; left: 8px; }
+  .dash-bar { display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap; margin: 4px 0 14px; }
+  .live { font-size: 13px; color: var(--muted); font-weight: 700; display: inline-flex; align-items: center; gap: 6px; }
+  .live i { width: 8px; height: 8px; border-radius: 50%; background: #22c55e; display: inline-block; }
+  .live.off i { background: #cbd5e1; }
+  .wgrid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); }
+  .w { background: #fff; border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px 10px;
+       box-shadow: var(--shadow-sm); min-height: 168px; display: flex; flex-direction: column; position: relative; }
+  .w.wide { grid-column: span 2; } @media (max-width: 600px) { .w.wide { grid-column: span 1; } }
+  .w .wt { font-weight: 800; font-size: 15px; padding-inline-end: 4px; }
+  .w .wc { color: var(--muted); font-size: 12px; font-weight: 700; }
+  .w .wb { flex: 1; display: grid; place-items: center; padding: 8px 0; }
+  .w .age { font-size: 12px; color: var(--muted); text-align: center; border-top: 1px solid var(--line); padding-top: 6px; }
+  .w .age.stale { color: #b91c1c; }
+  .w.frozen { opacity: .55; }
+  .big { font-size: 40px; font-weight: 800; color: var(--ink); direction: ltr; line-height: 1.1; }
+  .big small { font-size: 16px; color: var(--muted); font-weight: 700; }
+  .lamp { width: 58px; height: 58px; border-radius: 50%; background: #e2e8f0; border: 4px solid #f1f5f9; transition: .25s; }
+  .lamp.on { background: #22c55e; border-color: #dcfce7; box-shadow: 0 0 0 6px rgba(34,197,94,.12); }
+  .sw { width: 84px; height: 42px; border-radius: 99px; background: #cbd5e1; border: 0; position: relative; cursor: pointer; transition: .2s; }
+  .sw::after { content: ''; position: absolute; top: 4px; right: 4px; width: 34px; height: 34px; border-radius: 50%; background: #fff;
+               box-shadow: 0 1px 4px rgba(0,0,0,.25); transition: .2s; }
+  .sw.on { background: var(--blue); } .sw.on::after { right: 46px; }
+  .sw-label { font-weight: 800; margin-top: 8px; text-align: center; font-size: 14px; }
+  .push { min-width: 120px; padding: 14px 22px; border-radius: var(--radius-sm); border: 0; font-family: inherit; font-weight: 800; font-size: 15px;
+          color: #fff; background: linear-gradient(135deg, var(--orange), var(--orange-dark)); cursor: pointer; }
+  .push:active { transform: translateY(1px); filter: brightness(.95); }
+  .sl { width: 100%; padding: 0 4px; } .sl input[type=range] { width: 100%; accent-color: var(--blue); }
+  .sl .v { text-align: center; font-size: 28px; font-weight: 800; direction: ltr; }
+  .chartbox { width: 100%; height: 200px; position: relative; }
+  .edit-tools { display: none; gap: 4px; position: absolute; top: 10px; left: 10px; }
   body.editing .edit-tools { display: flex; }
-  .edit-tools button { border: 1px solid var(--line, #dbe3ee); background: #fff; border-radius: 7px; width: 28px; height: 28px; cursor: pointer; }
+  .edit-tools button { border: 1px solid var(--line); background: #fff; border-radius: 8px; width: 30px; height: 30px; cursor: pointer;
+                       color: #475569; display: grid; place-items: center; padding: 0; }
+  .edit-tools button:hover { border-color: var(--blue); color: var(--blue); }
+  .edit-tools button.del:hover { border-color: #dc2626; color: #dc2626; }
   #addPanel { display: none; } body.editing #addPanel { display: block; }
-  #addPanel .grid2 { display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); align-items: end; }
-  #addPanel label { font-size: 12.5px; color: var(--muted, #64748b); display: block; margin-bottom: 3px; }
-  #addPanel .inp, #addPanel select { width: 100%; }
-  .live { font-size: 12.5px; } .live i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #2e7d32; margin-inline-end: 4px; }
-  .live.off i { background: #9aa3ae; }
 </style>{% endblock %}
 {% block content %}
-<main class="iot">
+{% with page_title=dashboard.name crumb='اللوحات' %}
+<main class="iot-wrap">
   {% include 'iot/_nav.html' %}
-  <div class="dash-head">
-    <h1 id="dname">📊 {{ dashboard.name }}</h1>
-    <span class="live" id="live"><i></i>تحديث كل {{ interval|secs }} ث</span>
-    <button class="btn sm ghost" id="editBtn">✏️ تعديل اللوحة</button>
+  <div class="dash-bar">
+    <span class="live" id="live"><i></i>تحديث تلقائي كل {{ interval|secs }} ثانية</span>
+    <span class="d-flex gap-2">
+      <button class="btn btn-outline-primary btn-sm" id="editBtn" type="button">{% iot_icon 'edit' 16 %} تعديل اللوحة</button>
+    </span>
   </div>
+  <span id="dname" hidden>{{ dashboard.name }}</span>
 
-  <div class="card" id="addPanel">
-    <h2>＋ إضافة أداة</h2>
-    <div class="grid2">
-      <div><label>الحقل</label><select id="fField"></select></div>
-      <div><label>نوع الأداة</label><select id="fKind"></select></div>
-      <div><label>العنوان (اختياري)</label><input class="inp" id="fTitle" maxlength="60"></div>
-      <div id="oMinutes"><label>مدة الرسم</label><select id="fMinutes">{% for m, label in windows %}<option value="{{ m }}" {% if m == 60 %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
-      <div id="oThreshold"><label>يضيء عند قيمة ≥</label><input class="inp" id="fThreshold" value="1"></div>
-      <div id="oOnOff"><label>قيمة التشغيل / الإطفاء</label><div class="row"><input class="inp" id="fOn" value="1" style="width:45%"><input class="inp" id="fOff" value="0" style="width:45%"></div></div>
-      <div id="oValue"><label>القيمة التي يرسلها الزر</label><input class="inp" id="fValue" value="1"></div>
-      <div id="oStep"><label>خطوة المنزلق</label><input class="inp" id="fStep" value="1"></div>
-      <div><label><input type="checkbox" id="fWide"> عريضة (عمودان)</label><button class="btn ok" id="addBtn" style="width:100%">إضافة</button></div>
+  <div class="panel p-3 mb-3" id="addPanel">
+    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+      <div class="fw-bold">إضافة أداة</div>
+      <div class="d-flex gap-2">
+        <button class="btn btn-outline-primary btn-sm" id="renameDash" type="button">تغيير اسم اللوحة</button>
+        <button class="btn btn-outline-danger btn-sm" id="delDash" type="button">حذف اللوحة</button>
+      </div>
     </div>
-    <p class="mut" style="margin-bottom:0">أدوات التحكم (مفتاح، زر، منزلق) تحتاج حقلاً نوعه «تحكم» — حدّده من صفحة الجهاز.
-      <button class="btn sm bad" id="delDash" style="float:left">حذف اللوحة</button>
-      <button class="btn sm ghost" id="renameDash" style="float:left;margin-left:6px">تغيير الاسم</button></p>
+    <div class="row g-2 align-items-end">
+      <div class="col-md-4"><label class="form-label">الحقل</label><select class="form-select" id="fField"></select></div>
+      <div class="col-md-3"><label class="form-label">نوع الأداة</label><select class="form-select" id="fKind"></select></div>
+      <div class="col-md-3"><label class="form-label">العنوان (اختياري)</label><input class="form-control" id="fTitle" maxlength="60"></div>
+      <div class="col-md-2" id="oMinutes"><label class="form-label">مدة الرسم</label><select class="form-select" id="fMinutes">{% for m, label in windows %}<option value="{{ m }}" {% if m == 60 %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
+      <div class="col-md-2" id="oThreshold"><label class="form-label">يضيء عند ≥</label><input class="form-control ltr" id="fThreshold" value="1"></div>
+      <div class="col-md-3" id="oOnOff"><label class="form-label">قيمة التشغيل / الإطفاء</label>
+        <div class="d-flex gap-2"><input class="form-control ltr" id="fOn" value="1"><input class="form-control ltr" id="fOff" value="0"></div></div>
+      <div class="col-md-2" id="oValue"><label class="form-label">قيمة الضغطة</label><input class="form-control ltr" id="fValue" value="1"></div>
+      <div class="col-md-2" id="oStep"><label class="form-label">خطوة المنزلق</label><input class="form-control ltr" id="fStep" value="1"></div>
+      <div class="col-md-3 d-flex align-items-center gap-3">
+        <label class="d-flex align-items-center gap-1 fw-bold" style="font-size:13.5px;white-space:nowrap"><input type="checkbox" id="fWide" class="form-check-input m-0"> عريضة</label>
+        <button class="btn btn-orange flex-grow-1" id="addBtn" type="button">إضافة الأداة</button>
+      </div>
+    </div>
+    <div class="muted-note mt-2">المفتاح والزر والمنزلق تحتاج حقلاً نوعه «تحكم» — تغيّره من صفحة الجهاز ← الحقول.</div>
   </div>
 
   <div class="wgrid" id="grid"></div>
-  <div class="card mut" id="empty" style="display:none">اللوحة فارغة — اضغط «✏️ تعديل اللوحة» ثم أضف رسوماً وعدّادات وأزرار.</div>
+  <div class="panel empty-box" id="empty" style="display:none"><b>اللوحة فارغة</b>اضغط «تعديل اللوحة» ثم أضف رسماً بيانياً أو عدّاداً أو زر تحكم.</div>
 </main>
+{% endwith %}
 {{ widgets_json|json_script:"wjson" }}
 {{ fields_json|json_script:"fjson" }}
 {{ kinds|json_script:"kjson" }}
@@ -82,6 +94,9 @@
   const DATA_URL = '{% url "iot:dashboard_data" dashboard.pk %}';
   const SET_URL = id => '{% url "iot:control_set" 0 %}'.replace('/0/', '/' + id + '/');
   const KIND_LABEL = Object.fromEntries(JSON.parse(document.getElementById('kjson').textContent));
+  const svg = d => `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+  const ICON = { up: svg('<path d="m6 15 6-6 6 6"/>'), down: svg('<path d="m6 9 6 6 6-6"/>'),
+                 wide: svg('<path d="M3 12h18M7 8l-4 4 4 4M17 8l4 4-4 4"/>'), del: svg('<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>') };
   const FIELDS = JSON.parse(document.getElementById('fjson').textContent);
   let WIDGETS = JSON.parse(document.getElementById('wjson').textContent);
   let interval = {{ interval|stringformat:"g" }};
@@ -126,7 +141,7 @@
       case 'number': return `<div class="big" id="n${w.id}">—</div>`;
       case 'lamp': return `<div class="lamp" id="l${w.id}"></div>`;
       case 'switch': return `<div><button class="sw" id="s${w.id}" aria-label="تشغيل/إطفاء"></button><div class="sw-label" id="sl${w.id}">—</div></div>`;
-      case 'button': return `<button class="push" id="b${w.id}">اضغط</button>`;
+      case 'button': return `<button class="push" id="b${w.id}">${esc(w.title)}</button>`;
       case 'slider': {
         const min = num(w.min) ?? 0, max = num(w.max) ?? 100, step = num(w.options.step) ?? 1;
         return `<div class="sl"><div class="v" id="sv${w.id}">—</div><input type="range" id="r${w.id}" min="${min}" max="${max}" step="${step}"></div>`;
@@ -138,9 +153,9 @@
     Object.values(charts).forEach(c => c.destroy());
     for (const k in charts) delete charts[k];
     $('grid').innerHTML = WIDGETS.map(w => `<div class="w ${w.wide ? 'wide' : ''}" id="w${w.id}">
-      <div class="edit-tools"><button data-a="move" data-dir="up" title="تقديم">↑</button><button data-a="move" data-dir="down" title="تأخير">↓</button>
-        <button data-a="resize" title="عرض">↔</button><button data-a="delete" title="حذف">🗑</button></div>
-      <div class="wt">${esc(w.title)}</div><div class="wc">${esc(w.channel_name)} · field${w.number} · ${esc(KIND_LABEL[w.kind] || '')}</div>
+      <div class="edit-tools"><button data-a="move" data-dir="up" title="تقديم">${ICON.up}</button><button data-a="move" data-dir="down" title="تأخير">${ICON.down}</button>
+        <button data-a="resize" title="عريضة / عادية">${ICON.wide}</button><button data-a="delete" class="del" title="حذف">${ICON.del}</button></div>
+      <div class="wt">${esc(w.title)}</div><div class="wc">${esc(w.channel_name)} · ${esc(KIND_LABEL[w.kind] || '')}</div>
       <div class="wb">${body(w)}</div><div class="age" id="a${w.id}"></div></div>`).join('');
     $('empty').style.display = WIDGETS.length ? 'none' : 'block';
     WIDGETS.forEach(bind);
@@ -246,8 +261,11 @@
   document.addEventListener('visibilitychange', () => { if (!document.hidden) poll(); });
 
   // ---------------- وضع التعديل وإضافة الأدوات
+  const editHtml = $('editBtn').innerHTML;
   $('editBtn').onclick = () => { document.body.classList.toggle('editing');
-    $('editBtn').textContent = document.body.classList.contains('editing') ? '✓ إنهاء التعديل' : '✏️ تعديل اللوحة'; };
+    const on = document.body.classList.contains('editing');
+    $('editBtn').innerHTML = on ? 'إنهاء التعديل' : editHtml;
+    $('editBtn').classList.toggle('btn-blue', on); $('editBtn').classList.toggle('btn-outline-primary', !on); };
   $('fField').innerHTML = FIELDS.length ? FIELDS.map(f => `<option value="${f.id}" data-kind="${f.kind}">${esc(f.label)}${f.kind === 'control' ? ' (تحكم)' : ''}${f.frozen ? ' — متجمّد' : ''}</option>`).join('')
                                         : '<option value="">أضف جهازاً وحقولاً أولاً</option>';
   function kindsFor() {
@@ -278,10 +296,10 @@
   };
   $('delDash').onclick = async () => { if (!confirm('حذف هذه اللوحة؟ (الأجهزة وبياناتها لا تُحذف)')) return;
     try { const d = await post(location.pathname, { action: 'delete_dashboard' }); location.href = d.redirect; } catch (e) { alert(e.message); } };
-  $('renameDash').onclick = async () => { const n = prompt('اسم اللوحة', $('dname').textContent.replace('📊', '').trim()); if (!n) return;
-    try { await post(location.pathname, { action: 'rename', name: n }); $('dname').textContent = '📊 ' + n; } catch (e) { alert(e.message); } };
+  $('renameDash').onclick = async () => { const n = prompt('اسم اللوحة', $('dname').textContent.trim()); if (!n) return;
+    try { await post(location.pathname, { action: 'rename', name: n }); location.reload(); } catch (e) { alert(e.message); } };
 
-  if (!WIDGETS.length) document.body.classList.add('editing');
+  if (!WIDGETS.length) $('editBtn').click();
   draw();
 })();
 </script>

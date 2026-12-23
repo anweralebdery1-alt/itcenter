@@ -1,0 +1,15 @@
+<style>
+  .plan-card { padding: 20px; height: 100%; display: flex; flex-direction: column; position: relative; }
+  .plan-card.current { border: 2px solid var(--blue); }
+  .plan-card.popular { border: 2px solid var(--orange); }
+  .plan-card .pname { font-size: 18px; font-weight: 800; }
+  .plan-card .price { font-size: 30px; font-weight: 800; margin: 6px 0 2px; }
+  .plan-card .price small { font-size: 14px; color: var(--muted); font-weight: 700; }
+  .plan-card .ptag { position: absolute; top: -11px; inset-inline-start: 16px; font-size: 12px; font-weight: 800; color: #fff;
+                     background: var(--orange); padding: 3px 10px; border-radius: 999px; }
+  .plan-card.current .ptag { background: var(--blue); }
+  .plan-feats { list-style: none; padding: 0; margin: 14px 0 18px; flex: 1; font-size: 14.5px; }
+  .plan-feats li { padding: 5px 0; display: flex; gap: 8px; align-items: center; }
+  .plan-feats li .iot-ico { color: #16a34a; }
+  .plan-feats li.off { color: #94a3b8; } .plan-feats li.off .iot-ico { color: #cbd5e1; }
+</style>

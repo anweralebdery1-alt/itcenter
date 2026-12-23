@@ -63,8 +63,12 @@ def _json_body(request):
 
 
 def _num(value):
+    """«12.5» أو «12,5» (فاصلة عشرية عربية) أو «1,250.5» (فاصل آلاف) → رقم."""
     try:
-        text = str(value).strip().replace(',', '')
+        text = str(value).strip().replace('٫', '.').replace('٬', '')
+        if ',' in text and '.' not in text and text.count(',') == 1 and len(text.split(',')[1]) != 3:
+            text = text.replace(',', '.')          # 12,5 → 12.5
+        text = text.replace(',', '')
         return float(text) if text != '' else None
     except (TypeError, ValueError):
         return None
@@ -107,7 +111,7 @@ def app_home(request):
                 channel = Channel.objects.create(account=account, name=name or f'جهاز {stats["channels"] + 1}')
                 if stats['fields'] < plan.max_fields:
                     ChannelField.objects.create(channel=channel, number=1, name='حساس 1')
-                return redirect('iot:channel', pk=channel.pk)
+                return redirect(reverse('iot:channel', args=[channel.pk]) + '#connect')
         elif action == 'new_dashboard':
             if stats['dashboards'] >= plan.max_dashboards:
                 messages.error(request, f'خطتك تسمح بـ {plan.max_dashboards} لوحة فقط.')
@@ -176,7 +180,11 @@ def channel_detail(request, pk):
             channel.delete()
             messages.success(request, 'حُذف الجهاز وكل بياناته')
             return redirect('iot:app')
-        return redirect('iot:channel', pk=channel.pk)
+        tab = {'info': 'settings', 'field': 'fields', 'delete_field': 'fields', 'regen': 'connect',
+               'add_alert': 'alerts', 'delete_alert': 'alerts', 'toggle_alert': 'alerts',
+               'add_schedule': 'schedules', 'delete_schedule': 'schedules',
+               'toggle_schedule': 'schedules'}.get(action, 'overview')
+        return redirect(reverse('iot:channel', args=[channel.pk]) + '#' + tab)   # يبقى على نفس التبويب
     allowed = core.active_field_ids(account, plan)
     fields = list(channel.fields.all())
     last = channel.last_values or {}
@@ -345,7 +353,7 @@ def dashboard_view(request, pk):
         'widgets_json': [_widget_json(w) for w in widgets],
         'fields_json': [{'id': f.pk, 'label': f'{f.channel.name} · field{f.number} {f.name}', 'kind': f.kind,
                          'frozen': f.pk not in allowed} for f in fields],
-        'kinds': Widget.KINDS, 'windows': [(m, label) for m, label in CHART_WINDOWS if m <= max_minutes],
+        'kinds': [(k, label.split(' ', 1)[-1]) for k, label in Widget.KINDS], 'windows': [(m, label) for m, label in CHART_WINDOWS if m <= max_minutes],
         'interval': max(plan.min_interval, 1),
         'dashboards': account.dashboards.all(),
     })

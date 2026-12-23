@@ -354,3 +354,16 @@ class LibraryTests(IotBase):
         self.assertContains(page, 'iot.onControl(2, on_field2)')
         self.assertContains(page, f'channels/{self.channel.pk}/subscribe/fields/+')
         self.assertEqual(self.client.get('/iot/sw.js').status_code, 200)
+
+
+
+class LocalizedNumberTests(IotBase):
+    def test_field_range_round_trips_without_arabic_comma(self):
+        self.login()
+        ChannelField.objects.filter(pk=self.temp.pk).update(min_value=0.5, max_value=50)
+        page = self.client.get(f'/iot/app/channel/{self.channel.pk}/').content.decode()
+        self.assertIn('value="50"', page)
+        self.assertIn('value="0.5"', page)
+        self.assertNotIn('value="50,0"', page)
+        from .views import _num
+        self.assertEqual((_num('12,5'), _num('1,250'), _num('1,250.5'), _num('50')), (12.5, 1250.0, 1250.5, 50.0))

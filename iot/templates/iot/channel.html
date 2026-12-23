@@ -3,85 +3,138 @@
 {% block title %}{{ channel.name }} — إنترنت الأشياء{% endblock %}
 {% block extra_css %}{% include 'iot/_style.html' %}
 <style>
-  .keys { display: grid; gap: 10px; grid-template-columns: 1fr 1fr; }
-  @media (max-width: 700px) { .keys { grid-template-columns: 1fr; } }
-  .keys .card { margin: 0; }
-  .fld-form { display: grid; gap: 6px; grid-template-columns: 70px 1.4fr 1.2fr .8fr .8fr .8fr auto; align-items: center; }
-  @media (max-width: 860px) { .fld-form { grid-template-columns: 1fr 1fr; } }
-  .fld-form .inp { width: 100%; }
-  .copy { cursor: pointer; }
+  .tabs-strip { border-bottom: 1px solid var(--line); margin: 6px 0 16px; }
+  .fld-table input, .fld-table select { min-width: 70px; }
+  .fld-table td { white-space: nowrap; }
+  .sub-tabs .chip { padding: 5px 12px; font-size: 12.5px; }
+  .day-checks label { font-size: 13px; font-weight: 700; margin-inline-end: 10px; white-space: nowrap; }
 </style>{% endblock %}
 {% block content %}
-<main class="iot">
+{% with page_title=channel.name crumb='الأجهزة' %}
+<main class="iot-wrap">
   {% include 'iot/_nav.html' %}
-  {% if frozen %}<div class="msg warning">هذا الجهاز خارج حد خطتك الحالية فهو متجمّد: لا يستقبل قراءات حتى ترقّي خطتك أو تحذف جهازاً آخر. بياناته محفوظة.</div>{% endif %}
+  {% if frozen %}<div class="alert alert-warning py-2">هذا الجهاز خارج حد خطتك الحالية فلا يستقبل قراءات حتى ترقّي خطتك أو تحذف جهازاً آخر. بياناته محفوظة.</div>{% endif %}
 
-  <div class="card">
-    <form method="post" class="row">{% csrf_token %}<input type="hidden" name="action" value="info">
-      <span class="tag">جهاز #{{ channel.pk }}</span>
-      <input class="inp" name="name" value="{{ channel.name }}" maxlength="80" style="font-weight:800">
-      <input class="inp" name="description" value="{{ channel.description }}" placeholder="وصف (اختياري)" maxlength="250" style="flex:1">
-      <button class="btn sm">حفظ</button>
-    </form>
-    <div class="mut" style="margin-top:6px">{% if online %}<span class="tag live">🟢 متصل</span>{% elif channel.last_entry_id %}<span class="tag frozen">🔴 منقطع</span>{% endif %}
-      آخر قراءة: {% if last_at %}<b>{{ last_at }}</b>{% else %}لم يرسل الجهاز شيئاً بعد{% endif %} · مجموع القراءات {{ channel.last_entry_id }}</div>
+  <div class="d-flex align-items-center gap-3 flex-wrap mb-1 muted-note">
+    {% if frozen %}<span class="status frozen">متجمّد</span>{% elif online %}<span class="status on">متصل</span>{% else %}<span class="status">غير متصل</span>{% endif %}
+    <span>رقم الجهاز: <b class="ltr" style="color:var(--ink)">{{ channel.pk }}</b></span>
+    <span>آخر قراءة: <b style="color:var(--ink)">{{ last_at|default:"لم يرسل بعد" }}</b></span>
+    <span>عدد القراءات: <b style="color:var(--ink)">{{ channel.last_entry_id }}</b></span>
   </div>
 
-  <div class="keys">
-    <div class="card"><b>🔑 مفتاح الكتابة</b> <span class="mut">(للجهاز: إرسال القراءات وقراءة أوامر التحكم)</span>
-      <div class="row" style="margin-top:6px"><span class="key copy" data-copy="{{ channel.write_key }}">{{ channel.write_key }}</span>
-        <form method="post">{% csrf_token %}<input type="hidden" name="action" value="regen"><input type="hidden" name="which" value="write">
-          <button class="btn sm ghost" onclick="return confirm('مفتاح جديد؟ الجهاز سيتوقف حتى تضع المفتاح الجديد في كوده')">مفتاح جديد</button></form></div></div>
-    <div class="card"><b>👁️ مفتاح القراءة</b> <span class="mut">(لقراءة البيانات فقط — آمن لمشاركته)</span>
-      <div class="row" style="margin-top:6px"><span class="key copy" data-copy="{{ channel.read_key }}">{{ channel.read_key }}</span>
-        <form method="post">{% csrf_token %}<input type="hidden" name="action" value="regen"><input type="hidden" name="which" value="read">
-          <button class="btn sm ghost" onclick="return confirm('إنشاء مفتاح قراءة جديد؟')">مفتاح جديد</button></form></div></div>
-  </div>
+  <nav class="filter-strip tabs-strip" id="tabs">
+    <a class="chip" href="#overview" data-tab="overview">{% iot_icon 'trend' 16 %} نظرة عامة</a>
+    <a class="chip" href="#fields" data-tab="fields">{% iot_icon 'grid' 16 %} الحقول</a>
+    <a class="chip" href="#connect" data-tab="connect">{% iot_icon 'link' 16 %} الربط والمفاتيح</a>
+    <a class="chip" href="#alerts" data-tab="alerts">{% iot_icon 'bell' 16 %} التنبيهات</a>
+    <a class="chip" href="#schedules" data-tab="schedules">{% iot_icon 'clock' 16 %} الجدولة</a>
+    <a class="chip" href="#settings" data-tab="settings">{% iot_icon 'settings' 16 %} الإعدادات</a>
+  </nav>
 
-  <div class="card" style="margin-top:14px">
-    <h2>الحقول <span class="mut">({{ usage.fields }} من {{ plan.max_fields }} في خطتك — القراءة والتحكم معاً)</span></h2>
-    <p class="mut" style="margin-top:-6px">«قراءة»: الجهاز يرسل قيمتها (حرارة، رطوبة…). «تحكم»: تغيّرها من اللوحة بزر أو منزلق، والجهاز يقرأها وينفّذ.</p>
-    {% for f in fields %}
-    <form method="post" class="fld-form" style="padding:6px 0;border-bottom:1px solid #eef2f7">{% csrf_token %}
-      <input type="hidden" name="action" value="field"><input type="hidden" name="field" value="{{ f.pk }}">
-      <span><code>field{{ f.number }}</code>{% if f.frozen %}<br><span class="tag frozen">متجمّد</span>{% endif %}</span>
-      <input class="inp" name="name" value="{{ f.name }}" maxlength="60" placeholder="الاسم">
-      <select name="kind" class="inp">{% for k, label in kinds %}<option value="{{ k }}" {% if f.kind == k %}selected{% endif %}>{{ label }}</option>{% endfor %}</select>
-      <input class="inp" name="unit" value="{{ f.unit }}" placeholder="الوحدة" maxlength="15">
-      <input class="inp" name="min_value" value="{{ f.min_value|default_if_none:'' }}" placeholder="أقل">
-      <input class="inp" name="max_value" value="{{ f.max_value|default_if_none:'' }}" placeholder="أعلى">
-      <span class="row"><button class="btn sm">حفظ</button>
-        <button class="btn sm bad" name="action" value="delete_field" onclick="return confirm('حذف الحقل field{{ f.number }}؟')">حذف</button>
-        <span class="mut">آخر: <b>{{ f.last|default_if_none:"—" }}</b></span></span>
-    </form>
-    {% endfor %}
+  {# ---------------- نظرة عامة ---------------- #}
+  <section class="iot-pane" data-pane="overview">
+    <div class="row g-3">
+      {% for f in fields %}
+      <div class="col-6 col-md-4 col-lg-3"><div class="panel val-tile">
+        <div class="lbl"><span>{{ f.name }}</span><span class="ltr">field{{ f.number }}</span></div>
+        <div class="num">{{ f.last|iot_val }}{% if f.last is not None and f.unit %} <small>{{ f.unit }}</small>{% endif %}</div>
+        <div class="muted-note">{% if f.frozen %}متجمّد{% elif f.kind == 'control' %}تحكم{% else %}قراءة{% endif %}</div>
+      </div></div>
+      {% empty %}
+      <div class="col-12"><div class="panel empty-box"><b>لا حقول بعد</b>أضف حقلاً من تبويب «الحقول».</div></div>
+      {% endfor %}
+    </div>
+    <div class="iot-section"><span>آخر القراءات</span>
+      {% if plan.export %}<a class="btn btn-outline-primary btn-sm" href="{% url 'iot:export' channel.pk %}">{% iot_icon 'download' 16 %} تصدير Excel</a>{% endif %}</div>
+    <div class="panel" style="overflow:auto">
+      <table class="table iot-table">
+        <thead><tr><th>#</th><th>الوقت</th>{% for f in fields %}<th>{{ f.name }}</th>{% endfor %}</tr></thead>
+        <tbody>
+        {% for e in recent %}<tr><td class="ltr">{{ e.entry_id }}</td><td class="ltr">{{ e.created_at|date:"m-d H:i:s" }}</td>
+          {% for f in fields %}<td class="ltr">{% for k, v in e.values.items %}{% if k == f.key %}{{ v|iot_val }}{% endif %}{% endfor %}</td>{% endfor %}</tr>
+        {% empty %}<tr><td colspan="12" class="text-center text-muted py-4">لا قراءات بعد — اربط جهازك من تبويب «الربط والمفاتيح».</td></tr>{% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  {# ---------------- الحقول ---------------- #}
+  <section class="iot-pane" data-pane="fields" hidden>
+    <p class="muted-note mb-2">الحقول المستعملة {{ usage.fields }} من {{ plan.max_fields }} في خطتك. <b>قراءة</b>: قيمة يرسلها الجهاز. <b>تحكم</b>: تغيّرها من اللوحة والجهاز ينفّذها.</p>
+    <div class="panel" style="overflow:auto">
+      <table class="table iot-table fld-table">
+        <thead><tr><th>الحقل</th><th>الاسم</th><th>النوع</th><th>الوحدة</th><th>أقل قيمة</th><th>أعلى قيمة</th><th></th></tr></thead>
+        <tbody>
+        {% for f in fields %}
+        <tr>
+          <td class="ltr fw-bold">field{{ f.number }}{% if f.frozen %} <span class="badge-soft badge-warn">متجمّد</span>{% endif %}</td>
+          <td><input form="ff{{ f.pk }}" class="form-control form-control-sm" name="name" value="{{ f.name }}" maxlength="60"></td>
+          <td><select form="ff{{ f.pk }}" class="form-select form-select-sm" name="kind">{% for k, label in kinds %}<option value="{{ k }}" {% if f.kind == k %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></td>
+          <td><input form="ff{{ f.pk }}" class="form-control form-control-sm" name="unit" value="{{ f.unit }}" maxlength="15" style="width:80px"></td>
+          <td><input form="ff{{ f.pk }}" class="form-control form-control-sm ltr" name="min_value" value="{{ f.min_value|num_input }}" style="width:90px"></td>
+          <td><input form="ff{{ f.pk }}" class="form-control form-control-sm ltr" name="max_value" value="{{ f.max_value|num_input }}" style="width:90px"></td>
+          <td><form method="post" id="ff{{ f.pk }}" class="d-flex gap-1">{% csrf_token %}<input type="hidden" name="action" value="field"><input type="hidden" name="field" value="{{ f.pk }}">
+            <button class="btn btn-blue btn-sm">حفظ</button>
+            <button class="btn btn-outline-danger btn-sm" name="action" value="delete_field" onclick="return confirm('حذف الحقل field{{ f.number }}؟')">حذف</button></form></td>
+        </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
     {% if next_number %}
-    <form method="post" class="fld-form" style="padding-top:10px">{% csrf_token %}
-      <input type="hidden" name="action" value="field">
-      <input class="inp" name="number" value="{{ next_number }}" type="number" min="1" max="50" title="رقم الحقل">
-      <input class="inp" name="name" placeholder="اسم الحقل الجديد" maxlength="60">
-      <select name="kind" class="inp">{% for k, label in kinds %}<option value="{{ k }}">{{ label }}</option>{% endfor %}</select>
-      <input class="inp" name="unit" placeholder="الوحدة" maxlength="15">
-      <input class="inp" name="min_value" placeholder="أقل">
-      <input class="inp" name="max_value" placeholder="أعلى">
-      <button class="btn ok sm" {% if usage.fields >= plan.max_fields %}disabled title="وصلت حد خطتك"{% endif %}>＋ إضافة حقل</button>
+    <form method="post" class="panel p-3 mt-3">{% csrf_token %}<input type="hidden" name="action" value="field">
+      <div class="fw-bold mb-2">إضافة حقل</div>
+      <div class="row g-2 align-items-end">
+        <div class="col-4 col-md-1"><label class="form-label">الرقم</label><input class="form-control ltr" name="number" type="number" min="1" max="50" value="{{ next_number }}"></div>
+        <div class="col-8 col-md-3"><label class="form-label">الاسم</label><input class="form-control" name="name" maxlength="60" placeholder="مثلاً: الحرارة"></div>
+        <div class="col-6 col-md-2"><label class="form-label">النوع</label><select class="form-select" name="kind">{% for k, label in kinds %}<option value="{{ k }}">{{ label }}</option>{% endfor %}</select></div>
+        <div class="col-6 col-md-2"><label class="form-label">الوحدة</label><input class="form-control" name="unit" maxlength="15" placeholder="°C"></div>
+        <div class="col-6 col-md-1"><label class="form-label">أقل</label><input class="form-control ltr" name="min_value"></div>
+        <div class="col-6 col-md-1"><label class="form-label">أعلى</label><input class="form-control ltr" name="max_value"></div>
+        <div class="col-12 col-md-2"><button class="btn btn-orange w-100" {% if usage.fields >= plan.max_fields %}disabled title="وصلت حد خطتك"{% endif %}>إضافة</button></div>
+      </div>
+      {% if usage.fields >= plan.max_fields %}<div class="muted-note mt-2">وصلت حد الحقول في خطتك. <a href="{% url 'iot:plans' %}">ترقية الخطة</a></div>{% endif %}
     </form>
     {% endif %}
-  </div>
+  </section>
 
-  <div class="card">
-    <h2>🔌 ربط الجهاز</h2>
-    <p class="mut">أقل فترة بين إرسالين في خطتك: <b>{{ plan.min_interval|secs }} ثانية</b> — الإرسال الأسرع يُهمل.
-      الأفضل <b>مكتبتنا ITCenterIoT</b> (MQTT): أوامر الأزرار تصل جهازك فوراً، وتعرف المنصة لحظة انقطاعه.</p>
-    <div class="tabs" id="codeTabs">
-      <button class="on" data-t="lib">⭐ مكتبة ITCenterIoT</button><button data-t="mqtt">MQTT (أي جهاز)</button>
-      <button data-t="url">رابط HTTP</button><button data-t="esp32">ESP32 (HTTP)</button><button data-t="esp8266">ESP8266 (HTTP)</button><button data-t="mpy">MicroPython</button>
+  {# ---------------- الربط والمفاتيح ---------------- #}
+  <section class="iot-pane" data-pane="connect" hidden>
+    <div class="row g-3">
+      <div class="col-md-6"><div class="panel p-3 h-100">
+        <div class="fw-bold">مفتاح الكتابة</div><div class="muted-note mb-2">يضعه الجهاز في الكود لإرسال القراءات وقراءة أوامر التحكم. لا تنشره.</div>
+        <div class="key-box"><span>{{ channel.write_key }}</span><button type="button" data-copy="{{ channel.write_key }}">نسخ</button></div>
+        <form method="post" class="mt-2">{% csrf_token %}<input type="hidden" name="action" value="regen"><input type="hidden" name="which" value="write">
+          <button class="btn btn-link btn-sm p-0 text-danger" onclick="return confirm('إنشاء مفتاح جديد؟ سيتوقف الجهاز حتى تضع المفتاح الجديد في كوده.')">إنشاء مفتاح جديد</button></form>
+      </div></div>
+      <div class="col-md-6"><div class="panel p-3 h-100">
+        <div class="fw-bold">مفتاح القراءة</div><div class="muted-note mb-2">لقراءة البيانات فقط من تطبيق أو موقع آخر.</div>
+        <div class="key-box"><span>{{ channel.read_key }}</span><button type="button" data-copy="{{ channel.read_key }}">نسخ</button></div>
+        <form method="post" class="mt-2">{% csrf_token %}<input type="hidden" name="action" value="regen"><input type="hidden" name="which" value="read">
+          <button class="btn btn-link btn-sm p-0 text-danger" onclick="return confirm('إنشاء مفتاح قراءة جديد؟')">إنشاء مفتاح جديد</button></form>
+      </div></div>
     </div>
-    <div data-c="lib" class="code-note">
-      <p class="mut" style="margin:0 0 6px">١) حمّل <a href="{% url 'iot:library' %}" class="btn sm ok">⬇️ ITCenterIoT.zip</a> وأضفها من Arduino IDE: <b>Sketch ← Include Library ← Add .ZIP Library</b>.
-        ٢) ثبّت <b>PubSubClient</b> (Nick O'Leary) من مدير المكتبات. ٣) انسخ الكود:</p>
-    </div>
-<pre class="code" data-c="lib">#include &lt;ITCenterIoT.h&gt;
+
+    <div class="panel p-3 mt-3">
+      <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+        <div><div class="fw-bold">كود الربط</div>
+          <div class="muted-note">أقل فترة بين إرسالين في خطتك {{ plan.min_interval|secs }} ثانية، والإرسال الأسرع يُهمل.</div></div>
+        <a href="{% url 'iot:library' %}" class="btn btn-orange btn-sm">{% iot_icon 'download' 16 %} تحميل مكتبة ITCenterIoT</a>
+      </div>
+      <div class="filter-strip sub-tabs" id="codeTabs">
+        <a class="chip active" href="#" data-t="lib">مكتبة ITCenterIoT (موصى بها)</a>
+        <a class="chip" href="#" data-t="mqtt">MQTT لأي جهاز</a>
+        <a class="chip" href="#" data-t="url">روابط HTTP</a>
+        <a class="chip" href="#" data-t="esp32">ESP32 بدون مكتبة</a>
+        <a class="chip" href="#" data-t="esp8266">ESP8266 بدون مكتبة</a>
+        <a class="chip" href="#" data-t="mpy">MicroPython</a>
+      </div>
+      <ol class="muted-note mb-2 ps-3" data-c="lib">
+        <li>حمّل المكتبة وأضفها في Arduino IDE من <b>Sketch ← Include Library ← Add .ZIP Library</b>.</li>
+        <li>ثبّت مكتبة <b>PubSubClient</b> (Nick O'Leary) من مدير المكتبات.</li>
+        <li>انسخ الكود واكتب اسم شبكتك وكلمة سرها. أوامر التحكم تصل جهازك فوراً.</li>
+      </ol>
+<pre class="code-block" data-c="lib">#include &lt;ITCenterIoT.h&gt;
 
 const char *WIFI_NAME = "اسم_شبكة_الواي_فاي";
 const char *WIFI_PASS = "كلمة_السر";
@@ -109,32 +162,32 @@ void loop() {
 {% endif %}{% endfor %}    iot.send();
   }
 }</pre>
-<pre class="code" data-c="mqtt" hidden>الخادم:       {{ mqtt_host }}
-المنفذ:        1883  (عادي)   ·   8883  (مشفّر TLS)
-اسم المستخدم:  {{ channel.pk }}
-كلمة السر:     {{ channel.write_key }}
-Client ID:     أي اسم فريد (مثلاً itc-{{ channel.pk }}-1)
+<pre class="code-block" data-c="mqtt" hidden>الخادم:        {{ mqtt_host }}
+المنفذ:         1883 (عادي) · 8883 (مشفّر TLS)
+اسم المستخدم:   {{ channel.pk }}
+كلمة السر:      {{ channel.write_key }}
+Client ID:      أي اسم فريد، مثل itc-{{ channel.pk }}-1
 
-إرسال القراءات:     channels/{{ channel.pk }}/publish
-                     الرسالة: field1=23.5&amp;field2=60   أو  {"field1": 23.5}
-حقل واحد:           channels/{{ channel.pk }}/publish/fields/field1   (الرسالة = القيمة)
-أوامر التحكم:       اشترك في  channels/{{ channel.pk }}/subscribe/fields/+   (آخر قيمة محفوظة retain)
-حالة الاتصال:       channels/{{ channel.pk }}/status  ← انشر online، واجعل الوصية (LWT) offline مع retain
+إرسال القراءات:   channels/{{ channel.pk }}/publish
+                   الرسالة: field1=23.5&amp;field2=60   أو   {"field1": 23.5}
+حقل واحد:         channels/{{ channel.pk }}/publish/fields/field1   (الرسالة = القيمة)
+أوامر التحكم:     اشترك في channels/{{ channel.pk }}/subscribe/fields/+   (آخر قيمة محفوظة)
+حالة الاتصال:     channels/{{ channel.pk }}/status   ← انشر online، واجعل الوصية (LWT) offline
 
-تجربة من الحاسبة (mosquitto_pub):
+تجربة من الحاسبة:
 mosquitto_pub -h {{ mqtt_host }} -u {{ channel.pk }} -P {{ channel.write_key }} -t channels/{{ channel.pk }}/publish -m "field1=25"</pre>
-<pre class="code" data-c="url" hidden>كتابة قراءة:
+<pre class="code-block" data-c="url" hidden>إرسال قراءة (يُجرَّب من المتصفح أيضاً):
 http://{{ server }}/iot/api/update?api_key={{ channel.write_key }}&amp;field{{ sensor_field.number|default:1 }}=25.3
 {% if control_field %}
-قراءة قيمة التحكم (field{{ control_field.number }}):
+قيمة حقل التحكم field{{ control_field.number }}:
 http://{{ server }}/iot/api/channels/{{ channel.pk }}/fields/{{ control_field.number }}/last.txt?api_key={{ channel.write_key }}
 {% endif %}
-كل حقول التحكم دفعة واحدة (JSON):
+كل حقول التحكم (JSON):
 http://{{ server }}/iot/api/control?api_key={{ channel.write_key }}
 
 آخر 100 قراءة (JSON):
 https://{{ server }}/iot/api/channels/{{ channel.pk }}/feeds.json?api_key={{ channel.read_key }}&amp;results=100</pre>
-<pre class="code" data-c="esp32" hidden>#include &lt;WiFi.h&gt;
+<pre class="code-block" data-c="esp32" hidden>#include &lt;WiFi.h&gt;
 #include &lt;HTTPClient.h&gt;
 
 const char* WIFI_NAME = "اسم_شبكة_الواي_فاي";
@@ -149,26 +202,22 @@ void setup() {
 {% if control_field %}  pinMode(OUT_PIN, OUTPUT);
 {% endif %}  WiFi.begin(WIFI_NAME, WIFI_PASS);
   while (WiFi.status() != WL_CONNECTED) { delay(500); Serial.print("."); }
-  Serial.println("\nconnected");
 }
 
 void loop() {
   float value = analogRead(34) * 0.1;   // ضع قراءة حساسك هنا
   HTTPClient http;
   http.begin(SERVER + "/update?api_key=" + WRITE_KEY + "&amp;field{{ sensor_field.number|default:1 }}=" + String(value));
-  int code = http.GET();          // 200 = تم، 429 = أسرع من حد الخطة
-  Serial.printf("send %d\n", code);
+  Serial.println(http.GET());           // 200 = تم، 429 = أسرع من حد الخطة
   http.end();
 {% if control_field %}
   http.begin(SERVER + "/channels/{{ channel.pk }}/fields/{{ control_field.number }}/last.txt?api_key=" + WRITE_KEY);
-  if (http.GET() == 200) {
-    digitalWrite(OUT_PIN, http.getString().toInt() == 1 ? HIGH : LOW);
-  }
+  if (http.GET() == 200) digitalWrite(OUT_PIN, http.getString().toInt() == 1 ? HIGH : LOW);
   http.end();
 {% endif %}
   delay(INTERVAL_MS);
 }</pre>
-<pre class="code" data-c="esp8266" hidden>#include &lt;ESP8266WiFi.h&gt;
+<pre class="code-block" data-c="esp8266" hidden>#include &lt;ESP8266WiFi.h&gt;
 #include &lt;ESP8266HTTPClient.h&gt;
 
 const char* WIFI_NAME = "اسم_شبكة_الواي_فاي";
@@ -199,7 +248,7 @@ void loop() {
 {% endif %}
   delay(INTERVAL_MS);
 }</pre>
-<pre class="code" data-c="mpy" hidden>import network, time, urequests
+<pre class="code-block" data-c="mpy" hidden>import network, time, urequests
 from machine import ADC, Pin
 
 WRITE_KEY = "{{ channel.write_key }}"
@@ -218,75 +267,119 @@ sensor = ADC(Pin(34))
 {% if control_field %}    r = urequests.get(SERVER + "/channels/{{ channel.pk }}/fields/{{ control_field.number }}/last.txt?api_key=" + WRITE_KEY)
     out.value(1 if r.text.strip() == "1" else 0); r.close()
 {% endif %}    time.sleep(INTERVAL)</pre>
-    <div class="row"><button class="btn sm ghost" id="copyCode">📋 نسخ الكود</button></div>
-  </div>
+      <button class="btn btn-outline-primary btn-sm mt-2" id="copyCode" type="button">نسخ الكود</button>
+    </div>
+  </section>
 
-  <div class="card">
-    <h2>🔔 التنبيهات <span class="mut">({{ alert_used }} من {{ plan.max_alerts }} في خطتك)</span></h2>
-    <p class="mut" style="margin-top:-6px">إشعار على هاتفك عند تجاوز قيمة أو انقطاع الجهاز — فعّل الإشعارات من «منصتي» أولاً.</p>
-    {% for a in alerts %}
-    <form method="post" class="row" style="padding:5px 0;border-bottom:1px solid #eef2f7">{% csrf_token %}<input type="hidden" name="rule" value="{{ a.pk }}">
-      <span style="flex:1">{% if a.enabled %}🔔{% else %}🔕{% endif %} {{ a.describe }}
-        <span class="mut">· كل {{ a.cooldown }} د كحد أدنى{% if a.last_fired_at %} · آخر تنبيه {{ a.last_fired_at|date:"m-d H:i" }}{% endif %}</span></span>
-      <button class="btn sm ghost" name="action" value="toggle_alert">{% if a.enabled %}إيقاف{% else %}تشغيل{% endif %}</button>
-      <button class="btn sm bad" name="action" value="delete_alert">حذف</button>
+  {# ---------------- التنبيهات ---------------- #}
+  <section class="iot-pane" data-pane="alerts" hidden>
+    <p class="muted-note mb-2">إشعار على هاتفك عند تحقق الشرط ({{ alert_used }} من {{ plan.max_alerts }} في خطتك). فعّل الإشعارات من صفحة <a href="{% url 'iot:app' %}">منصتي</a> أولاً.</p>
+    <div class="panel">
+      {% for a in alerts %}
+      <form method="post" class="d-flex align-items-center gap-2 flex-wrap px-3 py-2 border-bottom">{% csrf_token %}<input type="hidden" name="rule" value="{{ a.pk }}">
+        <span class="flex-grow-1"><b>{{ a.describe }}</b>
+          <span class="muted-note d-block">{% if not a.enabled %}موقوف · {% endif %}فترة الهدوء {{ a.cooldown }} دقيقة{% if a.last_fired_at %} · آخر تنبيه {{ a.last_fired_at|date:"m-d H:i" }}{% endif %}</span></span>
+        <button class="btn btn-outline-primary btn-sm" name="action" value="toggle_alert">{% if a.enabled %}إيقاف{% else %}تشغيل{% endif %}</button>
+        <button class="btn btn-outline-danger btn-sm" name="action" value="delete_alert">حذف</button>
+      </form>
+      {% empty %}<div class="empty-box"><b>لا تنبيهات</b>مثال: «الحرارة أعلى من 40» أو «الجهاز منقطع أكثر من 10 دقائق».</div>{% endfor %}
+    </div>
+    <form method="post" class="panel p-3 mt-3">{% csrf_token %}<input type="hidden" name="action" value="add_alert">
+      <div class="fw-bold mb-2">تنبيه جديد</div>
+      <div class="row g-2 align-items-end">
+        <div class="col-md-3"><label class="form-label">الشرط</label>
+          <select class="form-select" name="kind" id="alKind">{% for k, label in alert_kinds %}<option value="{{ k }}">{{ label }}</option>{% endfor %}</select></div>
+        <div class="col-md-3" id="alFieldBox"><label class="form-label">الحقل</label>
+          <select class="form-select" name="field">{% for f in fields %}<option value="{{ f.pk }}">{{ f.name }} (field{{ f.number }})</option>{% endfor %}</select></div>
+        <div class="col-6 col-md-2"><label class="form-label" id="alValLbl">القيمة</label><input class="form-control ltr" name="threshold"></div>
+        <div class="col-6 col-md-2"><label class="form-label">فترة الهدوء (دقيقة)</label><input class="form-control ltr" name="cooldown" type="number" min="1" max="1440" value="15"></div>
+        <div class="col-md-2"><button class="btn btn-orange w-100" {% if alert_used >= plan.max_alerts %}disabled title="وصلت حد خطتك"{% endif %}>إضافة</button></div>
+      </div>
+      {% if alert_used >= plan.max_alerts %}<div class="muted-note mt-2">وصلت حد التنبيهات في خطتك. <a href="{% url 'iot:plans' %}">ترقية الخطة</a></div>{% endif %}
     </form>
-    {% empty %}<div class="mut">لا تنبيهات بعد.</div>{% endfor %}
-    <form method="post" class="row" style="margin-top:10px">{% csrf_token %}<input type="hidden" name="action" value="add_alert">
-      <select name="field" class="inp">{% for f in fields %}<option value="{{ f.pk }}">field{{ f.number }} {{ f.name }}</option>{% endfor %}</select>
-      <select name="kind" class="inp" onchange="this.form.field.disabled = this.value === 'offline'">{% for k, label in alert_kinds %}<option value="{{ k }}">{{ label }}</option>{% endfor %}</select>
-      <input class="inp" name="threshold" placeholder="القيمة (أو الدقائق)" style="width:130px">
-      <input class="inp" name="cooldown" value="15" type="number" min="1" max="1440" style="width:80px" title="أقل فترة بين تنبيهين (دقيقة)">
-      <button class="btn ok sm" {% if alert_used >= plan.max_alerts %}disabled title="وصلت حد خطتك"{% endif %}>＋ تنبيه</button>
-    </form>
-  </div>
+  </section>
 
-  <div class="card">
-    <h2>⏰ الجدولة <span class="mut">({{ schedule_used }} من {{ plan.max_schedules }} في خطتك)</span></h2>
+  {# ---------------- الجدولة ---------------- #}
+  <section class="iot-pane" data-pane="schedules" hidden>
     {% if plan.max_schedules %}
-    {% for sc in schedules %}
-    <form method="post" class="row" style="padding:5px 0;border-bottom:1px solid #eef2f7">{% csrf_token %}<input type="hidden" name="schedule" value="{{ sc.pk }}">
-      <span style="flex:1">{% if sc.enabled %}⏰{% else %}⏸️{% endif %} <b>{{ sc.at|time:"H:i" }}</b> — field{{ sc.field.number }} {{ sc.field.name }} = <b>{{ sc.value }}</b> <span class="mut">· {{ sc.days_label }}</span></span>
-      <button class="btn sm ghost" name="action" value="toggle_schedule">{% if sc.enabled %}إيقاف{% else %}تشغيل{% endif %}</button>
-      <button class="btn sm bad" name="action" value="delete_schedule">حذف</button>
-    </form>
-    {% empty %}<div class="mut">مثال: شغّل الإنارة 18:00 وأطفئها 23:30 كل يوم — دون أي كود في جهازك.</div>{% endfor %}
+    <p class="muted-note mb-2">يضبط السيرفر حقل التحكم في الوقت المحدد دون أي كود في جهازك ({{ schedule_used }} من {{ plan.max_schedules }}).</p>
+    <div class="panel">
+      {% for sc in schedules %}
+      <form method="post" class="d-flex align-items-center gap-2 flex-wrap px-3 py-2 border-bottom">{% csrf_token %}<input type="hidden" name="schedule" value="{{ sc.pk }}">
+        <span class="flex-grow-1"><b class="ltr">{{ sc.at|time:"H:i" }}</b> — {{ sc.field.name }} = <b>{{ sc.value }}</b>
+          <span class="muted-note d-block">{% if not sc.enabled %}موقوفة · {% endif %}{{ sc.days_label }}</span></span>
+        <button class="btn btn-outline-primary btn-sm" name="action" value="toggle_schedule">{% if sc.enabled %}إيقاف{% else %}تشغيل{% endif %}</button>
+        <button class="btn btn-outline-danger btn-sm" name="action" value="delete_schedule">حذف</button>
+      </form>
+      {% empty %}<div class="empty-box"><b>لا جدولات</b>مثال: شغّل الإنارة 18:00 وأطفئها 23:30 كل يوم.</div>{% endfor %}
+    </div>
     {% if control_fields %}
-    <form method="post" class="row" style="margin-top:10px">{% csrf_token %}<input type="hidden" name="action" value="add_schedule">
-      <select name="field" class="inp">{% for f in control_fields %}<option value="{{ f.pk }}">field{{ f.number }} {{ f.name }}</option>{% endfor %}</select>
-      <input class="inp" name="at" type="time" required>
-      <input class="inp" name="value" value="1" style="width:70px" title="القيمة">
-      <span class="row" style="gap:4px">{% for i, d in day_names %}<label class="mut"><input type="checkbox" name="days" value="{{ i }}" checked> {{ d }}</label>{% endfor %}</span>
-      <button class="btn ok sm" {% if schedule_used >= plan.max_schedules %}disabled{% endif %}>＋ جدولة</button>
+    <form method="post" class="panel p-3 mt-3">{% csrf_token %}<input type="hidden" name="action" value="add_schedule">
+      <div class="fw-bold mb-2">جدولة جديدة</div>
+      <div class="row g-2 align-items-end">
+        <div class="col-md-4"><label class="form-label">حقل التحكم</label>
+          <select class="form-select" name="field">{% for f in control_fields %}<option value="{{ f.pk }}">{{ f.name }} (field{{ f.number }})</option>{% endfor %}</select></div>
+        <div class="col-6 col-md-2"><label class="form-label">الوقت</label><input class="form-control ltr" name="at" type="time" required></div>
+        <div class="col-6 col-md-2"><label class="form-label">القيمة</label><input class="form-control ltr" name="value" value="1"></div>
+        <div class="col-md-4"><button class="btn btn-orange w-100" {% if schedule_used >= plan.max_schedules %}disabled{% endif %}>إضافة</button></div>
+        <div class="col-12 day-checks">{% for i, d in day_names %}<label><input type="checkbox" name="days" value="{{ i }}" checked> {{ d }}</label>{% endfor %}</div>
+      </div>
     </form>
-    {% else %}<div class="mut" style="margin-top:6px">أضف حقلاً نوعه «تحكم» لتجدوله.</div>{% endif %}
-    {% else %}<div class="mut">الجدولة متاحة في <a href="{% url 'iot:plans' %}">الخطة الاحترافية</a>: «شغّل الإنارة 18:00 يومياً» من السيرفر دون كود في الجهاز.</div>{% endif %}
-  </div>
+    {% else %}<div class="muted-note mt-3">أضف حقلاً نوعه «تحكم» من تبويب «الحقول» لتجدوله.</div>{% endif %}
+    {% else %}
+    <div class="panel empty-box"><b>الجدولة متاحة في الخطة الاحترافية</b>«شغّل الإنارة 18:00 يومياً» من السيرفر دون أي كود في جهازك.
+      <div class="mt-3"><a class="btn btn-orange btn-sm" href="{% url 'iot:plans' %}">عرض الخطط</a></div></div>
+    {% endif %}
+  </section>
 
-  <div class="card">
-    <div class="row" style="justify-content:space-between"><h2 style="margin:0">آخر القراءات</h2>
-      {% if plan.export %}<a class="btn sm ghost" href="{% url 'iot:export' channel.pk %}">⬇️ تصدير Excel (CSV)</a>{% else %}<span class="mut">التصدير في الخطط المدفوعة</span>{% endif %}</div>
-    <div style="overflow:auto"><table class="t" style="margin-top:8px">
-      <tr><th>#</th><th>الوقت</th>{% for f in fields %}<th>field{{ f.number }} {{ f.name }}</th>{% endfor %}</tr>
-      {% for e in recent %}<tr><td>{{ e.entry_id }}</td><td>{{ e.created_at|date:"m-d H:i:s" }}</td>
-        {% for f in fields %}<td>{% for k, v in e.values.items %}{% if k == f.key %}{{ v }}{% endif %}{% endfor %}</td>{% endfor %}</tr>
-      {% empty %}<tr><td colspan="9" class="mut">لا قراءات بعد — جرّب رابط الكتابة أعلاه من المتصفح.</td></tr>{% endfor %}
-    </table></div>
-  </div>
-
-  <details class="card"><summary style="cursor:pointer;font-weight:800;color:#c62828">حذف الجهاز</summary>
-    <form method="post" class="row" style="margin-top:10px">{% csrf_token %}<input type="hidden" name="action" value="delete_channel">
-      <input class="inp" name="confirm" placeholder="اكتب اسم الجهاز للتأكيد: {{ channel.name }}">
-      <button class="btn bad sm">حذف نهائي مع كل بياناته</button></form>
-  </details>
+  {# ---------------- الإعدادات ---------------- #}
+  <section class="iot-pane" data-pane="settings" hidden>
+    <form method="post" class="panel p-3">{% csrf_token %}<input type="hidden" name="action" value="info">
+      <div class="row g-2 align-items-end">
+        <div class="col-md-4"><label class="form-label">اسم الجهاز</label><input class="form-control" name="name" value="{{ channel.name }}" maxlength="80"></div>
+        <div class="col-md-6"><label class="form-label">وصف (اختياري)</label><input class="form-control" name="description" value="{{ channel.description }}" maxlength="250"></div>
+        <div class="col-md-2"><button class="btn btn-blue w-100">حفظ</button></div>
+      </div>
+    </form>
+    <form method="post" class="panel p-3 mt-3" style="border-color:#f3c7c7">{% csrf_token %}<input type="hidden" name="action" value="delete_channel">
+      <div class="fw-bold text-danger mb-1">حذف الجهاز</div>
+      <div class="muted-note mb-2">يُحذف الجهاز وكل قراءاته وتنبيهاته نهائياً. اكتب اسمه للتأكيد: <b>{{ channel.name }}</b></div>
+      <div class="d-flex gap-2 flex-wrap"><input class="form-control" name="confirm" style="max-width:320px" placeholder="{{ channel.name }}">
+        <button class="btn btn-outline-danger">حذف نهائي</button></div>
+    </form>
+  </section>
 </main>
+{% endwith %}
 <script>
-document.querySelectorAll('#codeTabs button').forEach(b => b.onclick = () => {
-  document.querySelectorAll('#codeTabs button').forEach(x => x.classList.toggle('on', x === b));
-  document.querySelectorAll('pre.code, .code-note').forEach(p => p.hidden = p.dataset.c !== b.dataset.t);
-});
-function copyText(t, el) { navigator.clipboard.writeText(t).then(() => { if (el) { const o = el.textContent; el.textContent = '✓ نُسخ'; setTimeout(() => el.textContent = o, 1200); } }); }
-document.querySelectorAll('.copy').forEach(el => el.onclick = () => copyText(el.dataset.copy, el));
-document.getElementById('copyCode').onclick = e => copyText([...document.querySelectorAll('pre.code')].find(p => !p.hidden).innerText, e.target);
+(function () {
+  const tabs = [...document.querySelectorAll('#tabs .chip')], panes = [...document.querySelectorAll('.iot-pane')];
+  function show(name) {
+    if (!panes.some(p => p.dataset.pane === name)) name = 'overview';
+    tabs.forEach(t => { const on = t.dataset.tab === name; t.classList.toggle('active', on);
+      if (on) t.scrollIntoView({ inline: 'nearest', block: 'nearest' }); });
+    panes.forEach(p => p.hidden = p.dataset.pane !== name);
+  }
+  tabs.forEach(t => t.addEventListener('click', e => { e.preventDefault(); history.replaceState(null, '', '#' + t.dataset.tab); show(t.dataset.tab); }));
+  show(location.hash.slice(1));
+  window.addEventListener('hashchange', () => show(location.hash.slice(1)));
+
+  const codeTabs = [...document.querySelectorAll('#codeTabs .chip')];
+  codeTabs.forEach(b => b.onclick = e => {
+    e.preventDefault();
+    codeTabs.forEach(x => x.classList.toggle('active', x === b));
+    document.querySelectorAll('[data-c]').forEach(p => p.hidden = p.dataset.c !== b.dataset.t);
+  });
+  const copy = (t, el) => navigator.clipboard.writeText(t).then(() => { const o = el.textContent; el.textContent = 'نُسخ'; setTimeout(() => el.textContent = o, 1200); });
+  document.querySelectorAll('[data-copy]').forEach(el => el.onclick = () => copy(el.dataset.copy, el));
+  document.getElementById('copyCode').onclick = e => copy([...document.querySelectorAll('pre[data-c]')].find(p => !p.hidden).innerText, e.target);
+
+  const kind = document.getElementById('alKind');
+  if (kind) {
+    const sync = () => { const off = kind.value === 'offline';
+      document.getElementById('alFieldBox').style.display = off ? 'none' : '';
+      document.getElementById('alValLbl').textContent = off ? 'الدقائق' : 'القيمة'; };
+    kind.onchange = sync; sync();
+  }
+})();
 </script>
 {% endblock %}

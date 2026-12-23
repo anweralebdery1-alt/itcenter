@@ -1,0 +1,11 @@
+{% load iot_tags %}
+<ul class="plan-feats">
+  <li>{% iot_icon 'check' 16 %} {{ p.max_fields }} حقول قراءة وتحكم</li>
+  <li>{% iot_icon 'check' 16 %} {{ p.max_channels }} {% if p.max_channels == 1 %}جهاز{% else %}أجهزة{% endif %}</li>
+  <li>{% iot_icon 'check' 16 %} إرسال كل {{ p.min_interval|secs }} {% if p.min_interval == 1 %}ثانية{% else %}ثوانٍ{% endif %}</li>
+  <li>{% iot_icon 'check' 16 %} {% if p.max_dashboards >= 50 %}لوحات بلا حد{% else %}{{ p.max_dashboards }} {% if p.max_dashboards == 1 %}لوحة{% else %}لوحات{% endif %}{% endif %}</li>
+  <li>{% iot_icon 'check' 16 %} {% if p.max_alerts >= 100 %}تنبيهات بلا حد{% else %}{{ p.max_alerts }} {% if p.max_alerts == 1 %}تنبيه{% else %}تنبيهات{% endif %}{% endif %} على الهاتف</li>
+  <li>{% iot_icon 'check' 16 %} حفظ البيانات {% if p.keep_days >= 90 %}3 أشهر{% else %}شهر{% endif %}</li>
+  <li class="{% if not p.export %}off{% endif %}">{% if p.export %}{% iot_icon 'check' 16 %}{% else %}{% iot_icon 'x' 16 %}{% endif %} تصدير البيانات Excel</li>
+  <li class="{% if not p.max_schedules %}off{% endif %}">{% if p.max_schedules %}{% iot_icon 'check' 16 %}{% else %}{% iot_icon 'x' 16 %}{% endif %} الجدولة التلقائية</li>
+</ul>

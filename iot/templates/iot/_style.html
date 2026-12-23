@@ -1,44 +1,51 @@
 <style>
-  .iot { max-width: 1100px; margin: 0 auto; padding: 14px 14px 60px; }
-  .iot h1 { font-size: 22px; margin: 6px 0 4px; }
-  .iot h2 { font-size: 17px; margin: 0 0 10px; }
-  .iot .mut { color: var(--muted, #64748b); font-size: 13px; }
-  .iot-nav { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 4px 0 14px; }
-  .iot-nav a { text-decoration: none; padding: 7px 12px; border-radius: 999px; background: #fff; border: 1px solid var(--line, #e6ecf5);
-               color: var(--ink, #0f172a); font-size: 13.5px; font-weight: 700; }
-  .iot-nav a.on { background: var(--blue, #0B4EA2); color: #fff; border-color: transparent; }
-  .iot-nav .plan { margin-inline-start: auto; font-size: 12.5px; }
-  .card { background: #fff; border: 1px solid var(--line, #e6ecf5); border-radius: var(--radius, 14px); padding: 14px 16px;
-          box-shadow: var(--shadow-sm); margin-bottom: 14px; }
-  .grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); }
-  .btn { display: inline-block; border: 0; border-radius: 10px; padding: 9px 14px; font: inherit; font-weight: 800; font-size: 14px;
-         background: var(--blue, #0B4EA2); color: #fff; cursor: pointer; text-decoration: none; }
-  .btn.ok { background: #2e7d32; } .btn.bad { background: #c62828; } .btn.orange { background: var(--orange, #FF8A00); }
-  .btn.ghost { background: #eef3fb; color: var(--blue, #0B4EA2); } .btn.sm { padding: 6px 10px; font-size: 12.5px; }
-  .btn:disabled { opacity: .5; cursor: default; }
-  .inp, .iot select, .iot input[type=text], .iot input[type=number] { font: inherit; font-size: 14px; padding: 8px 10px; border: 1px solid var(--line, #dbe3ee);
-         border-radius: 9px; background: #fff; min-width: 0; }
-  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-  /* Bootstrap في قالب الموقع يعطي أبناء .row عرضاً كاملاً وهوامش — نلغيه داخل المنصة */
-  .iot .row { margin: 0; }
-  .iot .row > * { width: auto; max-width: none; padding-left: 0; padding-right: 0; margin-top: 0; flex-shrink: 1; }
-  .bar { height: 8px; background: #eef2f7; border-radius: 99px; overflow: hidden; margin-top: 4px; }
-  .bar i { display: block; height: 100%; background: var(--blue, #0B4EA2); border-radius: 99px; }
-  .bar i.full { background: #ef6c00; }
-  .msg { padding: 10px 12px; border-radius: 10px; margin-bottom: 10px; font-weight: 700; font-size: 14px; }
-  .msg.success { background: #e8f5e9; color: #1b5e20; } .msg.error { background: #fdecea; color: #b71c1c; }
-  .msg.warning { background: #fff3e0; color: #8a4b00; } .msg.info { background: #e8f0fb; color: #0b4ea2; }
-  .tag { display: inline-block; font-size: 11.5px; font-weight: 800; padding: 2px 8px; border-radius: 99px; background: #eef3fb; color: var(--blue, #0B4EA2); }
-  .tag.frozen { background: #f1f2f4; color: #6b7280; } .tag.ctl { background: #fff3e0; color: #b45309; }
-  .tag.live { background: #e8f5e9; color: #1b5e20; }
-  table.t { width: 100%; border-collapse: collapse; font-size: 13.5px; }
-  table.t th, table.t td { border-bottom: 1px solid var(--line, #eef2f7); padding: 7px 6px; text-align: right; }
-  table.t th { color: var(--muted, #64748b); font-size: 12px; }
-  code, .key { font-family: Consolas, monospace; direction: ltr; unicode-bidi: embed; }
-  .key { background: #f4f6fb; padding: 4px 8px; border-radius: 7px; font-weight: 700; letter-spacing: .5px; }
-  pre.code { direction: ltr; text-align: left; background: #0f172a; color: #e2e8f0; padding: 12px; border-radius: 10px;
-             overflow: auto; font-size: 12.5px; line-height: 1.55; max-height: 420px; }
-  .tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
-  .tabs button { border: 1px solid var(--line, #dbe3ee); background: #fff; border-radius: 8px; padding: 6px 10px; font: inherit; font-size: 13px; cursor: pointer; }
-  .tabs button.on { background: var(--blue, #0B4EA2); color: #fff; border-color: transparent; }
+  /* منصة إنترنت الأشياء — طبقة خفيفة فوق Bootstrap ومتغيّرات الموقع (panel / btn-orange / chip) */
+  .iot-wrap { max-width: 1180px; margin: 18px auto 70px; padding: 0 16px; }
+  .iot-ico { vertical-align: -3px; flex: none; }
+  .iot-crumb { font-size: 13px; color: var(--muted); font-weight: 700; margin-bottom: 2px; }
+  .iot-crumb a { color: var(--blue); }
+  .iot-title { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 6px; }
+  .iot-title h1 { font-size: 24px; font-weight: 800; margin: 0; }
+  .iot-plan { font-size: 13px; color: var(--muted); font-weight: 700; }
+  .iot-plan b { color: var(--ink); }
+  .iot-section { font-size: 17px; font-weight: 800; margin: 22px 0 10px; display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+
+  .stat { padding: 14px 16px; height: 100%; }
+  .stat .lbl { font-size: 13px; color: var(--muted); font-weight: 700; }
+  .stat .val { font-size: 22px; font-weight: 800; margin: 2px 0 8px; }
+  .stat .val small { font-size: 14px; color: var(--muted); font-weight: 700; }
+  .stat .progress { height: 6px; background: var(--soft); }
+  .stat .progress-bar { background: var(--blue); }
+  .stat .progress-bar.full { background: var(--orange); }
+
+  .iot-table { margin: 0; }
+  .iot-table th { font-size: 12.5px; color: var(--muted); font-weight: 800; background: #fafbfe; white-space: nowrap; }
+  .iot-table td, .iot-table th { padding: 11px 14px; vertical-align: middle; }
+  .iot-table tr:last-child td { border-bottom: 0; }
+  .iot-table a.name { font-weight: 800; color: var(--ink); }
+  .iot-table a.name:hover { color: var(--blue); }
+
+  .status { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 700; color: var(--muted); white-space: nowrap; }
+  .status::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: #cbd5e1; }
+  .status.on { color: #15803d; } .status.on::before { background: #22c55e; }
+  .status.frozen { color: #a16207; } .status.frozen::before { background: #f59e0b; }
+
+  .val-tile { padding: 12px 14px; height: 100%; }
+  .val-tile .lbl { font-size: 13px; color: var(--muted); font-weight: 700; display: flex; justify-content: space-between; gap: 6px; }
+  .val-tile .num { font-size: 26px; font-weight: 800; direction: ltr; text-align: right; margin-top: 4px; }
+  .val-tile .num small { font-size: 14px; color: var(--muted); font-weight: 700; }
+
+  .key-box { display: flex; align-items: center; gap: 8px; background: var(--soft); border: 1px dashed #cfd8e6; border-radius: 10px;
+             padding: 8px 12px; font-family: Consolas, "Courier New", monospace; font-weight: 700; direction: ltr; justify-content: space-between; }
+  .key-box button { border: 0; background: none; color: var(--blue); font-family: "Tajawal", sans-serif; font-weight: 800; font-size: 13px; padding: 0; }
+  .code-block { direction: ltr; text-align: left; background: #0f172a; color: #e2e8f0; padding: 14px 16px; border-radius: 12px;
+                font-size: 12.5px; line-height: 1.6; max-height: 440px; overflow: auto; margin: 0; white-space: pre; }
+  .ltr { direction: ltr; unicode-bidi: embed; }
+  .muted-note { font-size: 13px; color: var(--muted); }
+  .empty-box { padding: 28px 18px; text-align: center; color: var(--muted); }
+  .empty-box b { display: block; color: var(--ink); font-size: 16px; margin-bottom: 4px; }
+  .iot-pane[hidden] { display: none !important; }
+  .form-label { font-weight: 700; font-size: 13.5px; margin-bottom: 4px; }
+  .badge-soft { background: #eef3fb; color: var(--blue); font-weight: 800; font-size: 12px; padding: 4px 9px; border-radius: 999px; }
+  .badge-warn { background: #fff4e5; color: #b45309; }
 </style>

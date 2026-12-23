@@ -1,7 +1,18 @@
-<nav class="iot-nav">
-  <a href="{% url 'iot:app' %}" class="{% if nav == 'app' %}on{% endif %}">🛰️ منصتي</a>
-  {% for d in account.dashboards.all|slice:":6" %}<a href="{% url 'iot:dashboard' d.pk %}" class="{% if dashboard and dashboard.pk == d.pk %}on{% endif %}">📊 {{ d.name }}</a>{% endfor %}
-  <a href="{% url 'iot:plans' %}" class="{% if nav == 'plans' %}on{% endif %}">⭐ الخطط</a>
-  <span class="plan mut">خطتك: <b>{{ plan.name }}</b>{% if account.paid_active %} · حتى {{ account.plan_expires_at|date:"Y-m-d" }}{% endif %}</span>
+{% load iot_tags %}
+<div class="iot-crumb"><a href="{% url 'iot:landing' %}">منصة إنترنت الأشياء</a>{% if crumb %} / {{ crumb }}{% endif %}</div>
+<div class="iot-title">
+  <h1>{{ page_title|default:"منصتي" }}</h1>
+  <div class="iot-plan">الخطة: <b>{{ plan.name }}</b>{% if account.paid_active %} حتى {{ account.plan_expires_at|date:"Y-m-d" }}{% endif %}
+    {% if plan.code == 'free' %} · <a href="{% url 'iot:plans' %}" class="fw-bold" style="color:var(--orange)">ترقية</a>{% endif %}</div>
+</div>
+<nav class="filter-strip">
+  <a class="chip {% if nav == 'app' %}active{% endif %}" href="{% url 'iot:app' %}">{% iot_icon 'cpu' 16 %} الأجهزة</a>
+  {% for d in account.dashboards.all|slice:":8" %}
+    <a class="chip {% if dashboard and dashboard.pk == d.pk %}active{% endif %}" href="{% url 'iot:dashboard' d.pk %}">{% iot_icon 'layout' 16 %} {{ d.name }}</a>
+  {% endfor %}
+  <span class="chip-divider"></span>
+  <a class="chip {% if nav == 'plans' %}active{% endif %}" href="{% url 'iot:plans' %}">{% iot_icon 'star' 16 %} الخطط والاشتراك</a>
 </nav>
-{% if messages %}{% for m in messages %}<div class="msg {{ m.tags }}">{{ m }}</div>{% endfor %}{% endif %}
+{% for m in messages %}
+  <div class="alert {% if m.tags == 'error' %}alert-danger{% elif m.tags == 'success' %}alert-success{% elif m.tags == 'warning' %}alert-warning{% else %}alert-info{% endif %} py-2 my-2">{{ m }}</div>
+{% endfor %}
