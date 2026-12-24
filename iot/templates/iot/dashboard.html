@@ -113,7 +113,11 @@
   const LIVE = JSON.parse(document.getElementById('ljson').textContent);
   const charts = {}, state = {}, lastSeries = {};
   const liveAt = {}, liveBuf = {}, livePeak = {}, devOnline = {};
-  let liveDirty = true;
+  let liveFrame = 0;
+  function liveDirty() {                                  // رسم عند وصول بيانات فقط (لا حلقة دائمة تستهلك البطارية)
+    if (liveFrame || !LIVE) return;
+    liveFrame = requestAnimationFrame(() => { liveFrame = 0; WIDGETS.forEach(w => w.kind === 'live' && drawLive(w)); });
+  }
   const $ = id => document.getElementById(id);
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const num = v => (v === null || v === undefined || v === '' || isNaN(Number(v))) ? null : Number(v);
@@ -174,7 +178,7 @@
       <div class="wb">${body(w)}</div><div class="age" id="a${w.id}"></div></div>`).join('');
     $('empty').style.display = WIDGETS.length ? 'none' : 'block';
     WIDGETS.forEach(bind);
-    liveDirty = true;
+    liveDirty();
     ensureLive();
     poll(true);
   }
@@ -359,6 +363,7 @@
     if (parts[2] === 'status') { devOnline[pk] = ['online', '1', 'connected'].includes(text.trim().toLowerCase()); streamState(); return; }
     let d; try { d = JSON.parse(text); } catch (e) { return; }
     if (!d || typeof d !== 'object') return;
+    if (!devOnline[pk]) { devOnline[pk] = true; streamState(); }      // يبث الآن ← متصل
     const now = Date.now(), at = new Date(now).toISOString(), dt = num(d.dt), ms = num(d.ms);
     for (const key in d) {
       const m = /^field(\d+)$/.exec(key); if (!m) continue;
@@ -386,7 +391,7 @@
     const cut = end - 65000;
     let k = 0; while (k < b.pts.length && b.pts[k].t < cut) k++;
     if (k) b.pts.splice(0, k);
-    liveDirty = true;
+    liveDirty();
   }
   function niceStep(raw) {
     if (!(raw > 0)) return 1;
@@ -419,8 +424,9 @@
       g.beginPath(); g.moveTo(padL, y); g.lineTo(W - padR, y); g.stroke();
       g.fillText(String(+v.toFixed(2)), padL - 6, y);
     }
-    g.textAlign = 'center'; g.textBaseline = 'top';
-    for (let s = 0; s <= win / 1000 + 1e-9; s += win / 5000) g.fillText(s === 0 ? 'الآن' : `-${+s.toFixed(1)} ث`, X(tEnd - s * 1000), H - padB + 6);
+    g.textAlign = 'center'; g.textBaseline = 'top'; g.direction = 'rtl';
+    for (let s = 0; s <= win / 1000 + 1e-9; s += win / 5000) g.fillText(s === 0 ? 'الآن' : `${+s.toFixed(1)} ث`, X(tEnd - s * 1000), H - padB + 6);
+    g.direction = 'ltr';
     if (!pts.length) { g.textBaseline = 'middle'; g.font = '13px Tajawal, sans-serif'; g.fillText('بانتظار البث من الجهاز…', padL + pw / 2, padT + ph / 2); return; }
     let first = 0; while (first < pts.length - 1 && pts[first + 1].t < tStart) first++;
     g.save(); g.beginPath(); g.rect(padL, padT, pw, ph); g.clip();
@@ -432,15 +438,8 @@
     grad.addColorStop(0, 'rgba(11,78,162,.20)'); grad.addColorStop(1, 'rgba(11,78,162,.02)');
     g.fillStyle = grad; g.fill(); g.restore();
   }
-  function liveLoop() {
-    requestAnimationFrame(liveLoop);
-    if (!liveDirty) return;
-    liveDirty = false;
-    WIDGETS.forEach(w => w.kind === 'live' && drawLive(w));
-  }
   if (LIVE) {
-    requestAnimationFrame(liveLoop);
-    new ResizeObserver(() => { liveDirty = true; }).observe($('grid'));
+    new ResizeObserver(liveDirty).observe($('grid'));
     setInterval(() => WIDGETS.forEach(w => {                     // سطر الحالة أسفل الرسم اللحظي
       if (w.kind !== 'live') return;
       const age = $('a' + w.id); if (!age) return;
