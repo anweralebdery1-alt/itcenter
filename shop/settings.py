@@ -157,6 +157,8 @@ IOT_MQTT_PASSWORD = os.environ.get("IOT_MQTT_PASSWORD", "")
 IOT_MQTT_PASSWD_FILE = os.environ.get("IOT_MQTT_PASSWD_FILE", "")
 IOT_MQTT_ACL_FILE = os.environ.get("IOT_MQTT_ACL_FILE", "")
 IOT_MQTT_PUBLIC_HOST = os.environ.get("IOT_MQTT_PUBLIC_HOST", "itcenterstore.com")
+# البث اللحظي: المتصفح يتصل بالوسيط عبر WebSocket (nginx ← Mosquitto 127.0.0.1:9001)
+IOT_MQTT_WS_URL = os.environ.get("IOT_MQTT_WS_URL", f"wss://{IOT_MQTT_PUBLIC_HOST}/iot/ws")
 SESSION_COOKIE_SECURE = env_bool("SESSION_COOKIE_SECURE", not DEBUG)
 CSRF_COOKIE_SECURE = env_bool("CSRF_COOKIE_SECURE", not DEBUG)
 SESSION_COOKIE_HTTPONLY = True

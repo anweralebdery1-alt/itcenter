@@ -57,9 +57,10 @@ def iot_login_required(view):
 
 def _json_body(request):
     try:
-        return json.loads(request.body.decode('utf-8') or '{}')
+        data = json.loads(request.body.decode('utf-8') or '{}')
     except (ValueError, UnicodeDecodeError):
         return {}
+    return data if isinstance(data, dict) else {}
 
 
 def _num(value):
@@ -347,6 +348,13 @@ def dashboard_view(request, pk):
     fields = list(ChannelField.objects.filter(channel__account=account).select_related('channel'))
     allowed = core.active_field_ids(account, plan)
     max_minutes = plan.keep_days * 1440
+    live = None
+    if plan.realtime and mqtt.ws_url():
+        # المتصفح يشترك في channels/<id>/live بمستخدم مشاهدة للقراءة فقط (لا مفتاح كتابة في الصفحة)
+        active = core.active_channel_ids(account, plan)
+        live = {'url': mqtt.ws_url(), 'channels': {
+            str(c.pk): {'user': mqtt.viewer_user(c.pk), 'key': c.read_key}
+            for c in account.channels.filter(pk__in=active)}}
     context = _base(request)
     context.update({
         'account': account, 'plan': plan, 'dashboard': dashboard,
@@ -356,6 +364,7 @@ def dashboard_view(request, pk):
         'kinds': [(k, label.split(' ', 1)[-1]) for k, label in Widget.KINDS], 'windows': [(m, label) for m, label in CHART_WINDOWS if m <= max_minutes],
         'interval': max(plan.min_interval, 1),
         'dashboards': account.dashboards.all(),
+        'live': live, 'realtime': plan.realtime,
     })
     return render(request, 'iot/dashboard.html', context)
 
@@ -368,13 +377,15 @@ def _dashboard_action(request, dashboard, plan):
         kind = data.get('kind')
         if not field or kind not in dict(Widget.KINDS):
             return JsonResponse({'ok': False, 'error': 'اختر الحقل ونوع الأداة'}, status=400)
+        if kind == 'live' and not plan.realtime:
+            return JsonResponse({'ok': False, 'error': 'الرسم اللحظي متاح في الخطة الاحترافية'}, status=400)
         if kind in Widget.CONTROL_KINDS and field.kind != ChannelField.CONTROL:
             return JsonResponse({'ok': False, 'error': 'أدوات التحكم تحتاج حقل «تحكم» — غيّر نوع الحقل من صفحة الجهاز'},
                                 status=400)
         if dashboard.widgets.count() >= 40:
             return JsonResponse({'ok': False, 'error': 'وصلت أقصى عدد أدوات في اللوحة'}, status=400)
         options = {}
-        for key in ('minutes', 'threshold', 'on', 'off', 'value', 'color', 'step'):
+        for key in ('minutes', 'threshold', 'on', 'off', 'value', 'color', 'step', 'seconds'):
             if data.get(key) not in (None, ''):
                 options[key] = data.get(key)
         sort = (dashboard.widgets.aggregate(m=Max('sort'))['m'] or 0) + 1
@@ -447,7 +458,8 @@ def control_set(request, pk):
         return JsonResponse({'ok': False, 'error': 'هذا الحقل للقراءة فقط'}, status=400)
     if field.pk not in core.active_field_ids(account):
         return JsonResponse({'ok': False, 'error': 'الحقل خارج حد خطتك'}, status=403)
-    value = core.clean_value(_json_body(request).get('value'))
+    body = _json_body(request)
+    value = core.clean_value(body.get('value'))
     if value is None:
         return JsonResponse({'ok': False, 'error': 'قيمة فارغة'}, status=400)
     if isinstance(value, (int, float)):
@@ -457,7 +469,8 @@ def control_set(request, pk):
             value = field.max_value
         value = core.clean_value(value)       # 1.0 → 1
     entry = core.record(field.channel, {field.number: value})
-    mqtt.push_control(field.channel_id, field.number, value)      # فوري للأجهزة المتصلة بـ MQTT
+    # فوري للأجهزة المتصلة بـ MQTT. زر الضغطة حدث لحظي (بلا retain) فلا يتكرر عند إعادة اتصال الجهاز
+    mqtt.push_control(field.channel_id, field.number, value, retain=not body.get('momentary'))
     return JsonResponse({'ok': True, 'value': value, 'entry_id': entry.entry_id})
 
 

@@ -33,7 +33,8 @@ class IotPlan(models.Model):
     export = models.BooleanField(default=False, verbose_name='تصدير البيانات')
     max_alerts = models.PositiveSmallIntegerField(default=1, verbose_name='عدد التنبيهات')
     max_schedules = models.PositiveSmallIntegerField(default=0, verbose_name='عدد الجدولات')
-    realtime = models.BooleanField(default=False, verbose_name='زمن حقيقي (قريباً)')
+    realtime = models.BooleanField(default=False, verbose_name='بث لحظي',
+                                   help_text='رسم سريع حي عبر MQTT (حتى 50 قراءة/ث) — لا يُخزَّن فلا يثقل القرص')
     is_active = models.BooleanField(default=True, verbose_name='معروضة')
     sort = models.PositiveSmallIntegerField(default=0, verbose_name='الترتيب')
 
@@ -188,7 +189,7 @@ class Widget(models.Model):
     KINDS = [
         ('chart', '📈 رسم بياني'), ('gauge', '⏲️ عدّاد دائري'), ('number', '🔢 رقم'),
         ('lamp', '💡 مصباح حالة'), ('switch', '🔘 مفتاح تشغيل/إطفاء'), ('button', '👆 زر ضغطة'),
-        ('slider', '🎚️ منزلق قيمة'),
+        ('slider', '🎚️ منزلق قيمة'), ('live', '〰️ رسم لحظي'),
     ]
     CONTROL_KINDS = ('switch', 'button', 'slider')
     dashboard = models.ForeignKey(Dashboard, on_delete=models.CASCADE, related_name='widgets')
@@ -216,7 +217,8 @@ class IotPayment(models.Model):
     plan = models.ForeignKey(IotPlan, on_delete=models.PROTECT, verbose_name='الخطة')
     months = models.PositiveSmallIntegerField(default=1, verbose_name='الأشهر')
     amount = models.PositiveIntegerField(verbose_name='المبلغ (د.ع)')
-    receipt = models.ImageField(upload_to=receipt_path, verbose_name='صورة وصل التحويل')
+    receipt = models.ImageField(upload_to=receipt_path, blank=True, verbose_name='صورة وصل التحويل',
+                                help_text='فارغ للدفع النقدي في المحل')
     note = models.CharField(max_length=250, blank=True, verbose_name='ملاحظة الزبون')
     status = models.CharField(max_length=10, choices=STATUS, default=PENDING, verbose_name='الحالة')
     admin_note = models.CharField(max_length=250, blank=True, verbose_name='ملاحظة الإدارة')

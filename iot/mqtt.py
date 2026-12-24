@@ -6,9 +6,11 @@
                      channels/<id>/publish/fields/field<n>  القيمة وحدها
   المنصة ← الجهاز:  channels/<id>/subscribe/fields/field<n>  قيمة حقل التحكم (محفوظة retain)
   الحالة:           channels/<id>/status                    online / offline (وصية الجهاز LWT)
+  البث اللحظي:      channels/<id>/live   {"ms":..,"dt":20,"field5":[..]} — لا يُخزَّن، يمر من الوسيط
+                     إلى لوحات المتصفح مباشرة (WebSocket) للخطط ذات «بث لحظي» فقط.
 
 الدخول: اسم المستخدم = رقم الجهاز، كلمة السر = مفتاح الكتابة. الصلاحيات بنمط %u في ملف ACL،
-فكل جهاز لا يرى إلا مواضيعه. Django يكتب ملفي كلمات السر والصلاحيات كاملين من القاعدة،
+فكل جهاز لا يرى إلا مواضيعه. للبث اللحظي مستخدم مشاهدة للقراءة فقط: v<id> بكلمة سر = مفتاح القراءة. Django يكتب ملفي كلمات السر والصلاحيات كاملين من القاعدة،
 وخدمة systemd تراقب الملف وتعيد تحميل الوسيط (SIGHUP) فوراً.
 """
 
@@ -43,6 +45,19 @@ def topic_status(channel_id):
     return f'channels/{channel_id}/status'
 
 
+def topic_live(channel_id):
+    return f'channels/{channel_id}/live'
+
+
+def viewer_user(channel_id):
+    """مستخدم المتصفح للبث اللحظي: يقرأ فقط (كلمة سره مفتاح القراءة)."""
+    return f'v{channel_id}'
+
+
+def ws_url():
+    return getattr(settings, 'IOT_MQTT_WS_URL', '') if enabled() else ''
+
+
 # ---------------------------------------------------------------- كلمات السر والصلاحيات
 def hash_password(password, salt=None, iterations=101):
     """نفس صيغة mosquitto_passwd في Mosquitto 2.0: $7$<دورات>$<ملح>$<PBKDF2-SHA512>."""
@@ -59,6 +74,14 @@ pattern write channels/%u/publish
 pattern write channels/%u/publish/fields/+
 pattern read channels/%u/subscribe/#
 pattern readwrite channels/%u/status
+"""
+
+LIVE_ACL = """
+user {pk}
+topic write channels/{pk}/live
+user v{pk}
+topic read channels/{pk}/live
+topic read channels/{pk}/status
 """
 
 
@@ -87,12 +110,18 @@ def write_auth_files():
         from . import core
         from .models import IotAccount
         lines = [f'{BRIDGE_USER}:{_stable_hash(BRIDGE_USER, settings.IOT_MQTT_PASSWORD)}']
+        live = []
         for account in IotAccount.objects.select_related('plan').prefetch_related('channels'):
-            active = set(core.active_channel_ids(account))
+            plan = account.effective_plan()
+            active = set(core.active_channel_ids(account, plan))
             for channel in account.channels.all():
                 if channel.pk in active:
                     lines.append(f'{channel.pk}:{_stable_hash(str(channel.pk), channel.write_key)}')
-        acl = ACL.format(bridge=BRIDGE_USER)
+                    if plan.realtime:          # بث لحظي: كتابة للجهاز، ومشاهد للقراءة فقط
+                        viewer = viewer_user(channel.pk)
+                        lines.append(f'{viewer}:{_stable_hash(viewer, channel.read_key)}')
+                        live.append(LIVE_ACL.format(pk=channel.pk))
+        acl = ACL.format(bridge=BRIDGE_USER) + ''.join(live)
         passwd = '\n'.join(lines) + '\n'
         changed = False
         for path, text in ((acl_path, acl), (passwd_path, passwd)):   # كلمات السر أخيراً: تغييرها يُطلق إعادة التحميل
@@ -129,8 +158,9 @@ def publish(topic, payload, retain=True):
         return False
 
 
-def push_control(channel_id, number, value):
-    return publish(topic_control(channel_id, number), value, retain=True)
+def push_control(channel_id, number, value, retain=True):
+    """retain=False لزر الضغطة: حدث لحظي لا يُعاد تسليمه للجهاز عند كل إعادة اتصال."""
+    return publish(topic_control(channel_id, number), value, retain=retain)
 
 
 # ---------------------------------------------------------------- تفسير رسائل الأجهزة

@@ -39,13 +39,19 @@
   .edit-tools button:hover { border-color: var(--blue); color: var(--blue); }
   .edit-tools button.del:hover { border-color: #dc2626; color: #dc2626; }
   #addPanel { display: none; } body.editing #addPanel { display: block; }
+  .livebox { width: 100%; height: 220px; position: relative; direction: ltr; }
+  .livebox canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .live.stream i { background: #cbd5e1; } .live.stream.on i { background: #22c55e; box-shadow: 0 0 0 3px rgba(34,197,94,.18); }
 </style>{% endblock %}
 {% block content %}
 {% with page_title=dashboard.name crumb='اللوحات' %}
 <main class="iot-wrap">
   {% include 'iot/_nav.html' %}
   <div class="dash-bar">
-    <span class="live" id="live"><i></i>تحديث تلقائي كل {{ interval|secs }} ثانية</span>
+    <span class="d-flex gap-3 flex-wrap">
+      <span class="live" id="live"><i></i>تحديث تلقائي كل {{ interval|secs }} ثانية</span>
+      {% if live %}<span class="live stream" id="stream" hidden><i></i><span id="streamText">البث اللحظي: جارٍ الاتصال</span></span>{% endif %}
+    </span>
     <span class="d-flex gap-2">
       <button class="btn btn-outline-primary btn-sm" id="editBtn" type="button">{% iot_icon 'edit' 16 %} تعديل اللوحة</button>
     </span>
@@ -70,12 +76,14 @@
         <div class="d-flex gap-2"><input class="form-control ltr" id="fOn" value="1"><input class="form-control ltr" id="fOff" value="0"></div></div>
       <div class="col-md-2" id="oValue"><label class="form-label">قيمة الضغطة</label><input class="form-control ltr" id="fValue" value="1"></div>
       <div class="col-md-2" id="oStep"><label class="form-label">خطوة المنزلق</label><input class="form-control ltr" id="fStep" value="1"></div>
+      <div class="col-md-2" id="oSeconds"><label class="form-label">مدة الرسم</label><select class="form-select" id="fSeconds"><option value="10">10 ثوانٍ</option><option value="30" selected>30 ثانية</option><option value="60">دقيقة</option></select></div>
       <div class="col-md-3 d-flex align-items-center gap-3">
         <label class="d-flex align-items-center gap-1 fw-bold" style="font-size:13.5px;white-space:nowrap"><input type="checkbox" id="fWide" class="form-check-input m-0"> عريضة</label>
         <button class="btn btn-orange flex-grow-1" id="addBtn" type="button">إضافة الأداة</button>
       </div>
     </div>
-    <div class="muted-note mt-2">المفتاح والزر والمنزلق تحتاج حقلاً نوعه «تحكم» — تغيّره من صفحة الجهاز ← الحقول.</div>
+    <div class="muted-note mt-2">المفتاح والزر والمنزلق تحتاج حقلاً نوعه «تحكم» — تغيّره من صفحة الجهاز ← الحقول.
+      {% if realtime %}«الرسم اللحظي» يعرض ما يرسله الجهاز على موضوع البث اللحظي (حتى 50 قراءة في الثانية) ولا يُخزَّن.{% else %}«الرسم اللحظي» (حتى 50 قراءة في الثانية) متاح في الخطة الاحترافية.{% endif %}</div>
   </div>
 
   <div class="wgrid" id="grid"></div>
@@ -85,6 +93,7 @@
 {{ widgets_json|json_script:"wjson" }}
 {{ fields_json|json_script:"fjson" }}
 {{ kinds|json_script:"kjson" }}
+{{ live|json_script:"ljson" }}
 {% endblock %}
 {% block extra_js %}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
@@ -100,7 +109,11 @@
   const FIELDS = JSON.parse(document.getElementById('fjson').textContent);
   let WIDGETS = JSON.parse(document.getElementById('wjson').textContent);
   let interval = {{ interval|stringformat:"g" }};
+  const REALTIME = {{ realtime|yesno:"true,false" }};
+  const LIVE = JSON.parse(document.getElementById('ljson').textContent);
   const charts = {}, state = {}, lastSeries = {};
+  const liveAt = {}, liveBuf = {}, livePeak = {}, devOnline = {};
+  let liveDirty = true;
   const $ = id => document.getElementById(id);
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const num = v => (v === null || v === undefined || v === '' || isNaN(Number(v))) ? null : Number(v);
@@ -142,6 +155,8 @@
       case 'lamp': return `<div class="lamp" id="l${w.id}"></div>`;
       case 'switch': return `<div><button class="sw" id="s${w.id}" aria-label="تشغيل/إطفاء"></button><div class="sw-label" id="sl${w.id}">—</div></div>`;
       case 'button': return `<button class="push" id="b${w.id}">${esc(w.title)}</button>`;
+      case 'live': return LIVE ? `<div class="livebox"><canvas id="lc${w.id}"></canvas></div>`
+                               : '<div class="muted-note text-center">الرسم اللحظي متاح في الخطة الاحترافية</div>';
       case 'slider': {
         const min = num(w.min) ?? 0, max = num(w.max) ?? 100, step = num(w.options.step) ?? 1;
         return `<div class="sl"><div class="v" id="sv${w.id}">—</div><input type="range" id="r${w.id}" min="${min}" max="${max}" step="${step}"></div>`;
@@ -159,6 +174,8 @@
       <div class="wb">${body(w)}</div><div class="age" id="a${w.id}"></div></div>`).join('');
     $('empty').style.display = WIDGETS.length ? 'none' : 'block';
     WIDGETS.forEach(bind);
+    liveDirty = true;
+    ensureLive();
     poll(true);
   }
   function bind(w) {
@@ -182,15 +199,15 @@
                    scales: { x: { type: 'linear', ticks: { maxTicksLimit: 5, callback: v => fmtTime(v, w) } },
                              y: { ticks: { maxTicksLimit: 5 } } } } });
     }
-    const send = async (value) => {
-      try { const d = await post(SET_URL(w.field), { value }); apply(w, { value: d.value, at: new Date().toISOString() }); poll(); }
+    const send = async (value, momentary) => {
+      try { const d = await post(SET_URL(w.field), { value, momentary: !!momentary }); apply(w, { value: d.value, at: new Date().toISOString() }); poll(); }
       catch (e) { alert(e.message); }
     };
     if (w.kind === 'switch') $('s' + w.id).onclick = () => {
       const on = !$('s' + w.id).classList.contains('on');
       send(on ? (w.options.on ?? 1) : (w.options.off ?? 0));
     };
-    if (w.kind === 'button') $('b' + w.id).onclick = () => send(w.options.value ?? 1);
+    if (w.kind === 'button') $('b' + w.id).onclick = () => send(w.options.value ?? 1, true);   // ضغطة لحظية
     if (w.kind === 'slider') {
       const r = $('r' + w.id);
       r.oninput = () => { $('sv' + w.id).textContent = r.value; state[w.id] = 'dragging'; };
@@ -212,6 +229,7 @@
     const v = row.value, el = $('w' + w.id);
     if (!el) return;
     el.classList.toggle('frozen', !!row.frozen);
+    if (w.kind === 'live') return;                        // عمره يكتبه مؤقت البث أدناه
     const a = ago(row.at), age = $('a' + w.id);
     age.textContent = a.text; age.classList.toggle('stale', a.stale);
     if (w.kind === 'number') $('n' + w.id).innerHTML = v === null || v === undefined ? '—' : `${esc(num(v) !== null ? +Number(v).toFixed(3) : v)} <small>${esc(w.unit || '')}</small>`;
@@ -251,7 +269,8 @@
       if (d.ok) {
         interval = d.interval;
         const byId = Object.fromEntries(d.widgets.map(x => [x.id, x]));
-        WIDGETS.forEach(w => byId[w.id] && apply(w, byId[w.id]));
+        const fresh = id => liveAt[id] && Date.now() - liveAt[id] < 3000;   // البث أحدث من القيمة المخزّنة
+        WIDGETS.forEach(w => byId[w.id] && !fresh(w.id) && apply(w, byId[w.id]));
         $('live').classList.remove('off');
       }
     } catch (e) { $('live').classList.add('off'); }
@@ -259,6 +278,178 @@
     timer = setTimeout(poll, Math.max(1, interval) * 1000);
   }
   document.addEventListener('visibilitychange', () => { if (!document.hidden) poll(); });
+
+  // ---------------- البث اللحظي: MQTT فوق WebSocket (عميل صغير مدمج، قراءة فقط)
+  class MqttWs {
+    constructor(url, user, pass, topics, onMsg, onState) {
+      Object.assign(this, { url, user, pass, topics, onMsg, onState, delay: 1000, buf: new Uint8Array(0) });
+      this.open();
+    }
+    static str(s) { const b = new TextEncoder().encode(s); return [b.length >> 8, b.length & 255, ...b]; }
+    static pkt(type, body) {
+      const len = []; let n = body.length;
+      do { let d = n % 128; n = Math.floor(n / 128); if (n > 0) d |= 128; len.push(d); } while (n > 0);
+      return new Uint8Array([type, ...len, ...body]);
+    }
+    open() {
+      let ws;
+      try { ws = this.ws = new WebSocket(this.url, ['mqtt']); } catch (e) { return this.later(); }
+      ws.binaryType = 'arraybuffer';
+      this.buf = new Uint8Array(0);
+      ws.onopen = () => ws.send(MqttWs.pkt(0x10, [...MqttWs.str('MQTT'), 4, 0xC2, 0, 60,
+        ...MqttWs.str('itc-web-' + Math.random().toString(16).slice(2, 10)), ...MqttWs.str(this.user), ...MqttWs.str(this.pass)]));
+      ws.onmessage = e => this.feed(new Uint8Array(e.data));
+      ws.onclose = () => { clearInterval(this.ping); this.onState(false); this.later(); };
+    }
+    later() { clearTimeout(this.retry); this.retry = setTimeout(() => this.open(), this.delay); this.delay = Math.min(60000, this.delay * 2); }
+    feed(chunk) {
+      const b = new Uint8Array(this.buf.length + chunk.length); b.set(this.buf); b.set(chunk, this.buf.length);
+      let i = 0;
+      while (i + 2 <= b.length) {
+        let j = i + 1, len = 0, mult = 1, d, ok = true;
+        do { if (j >= b.length) { ok = false; break; } d = b[j++]; len += (d & 127) * mult; mult *= 128; } while (d & 128);
+        if (!ok || j + len > b.length) break;
+        this.packet(b[i], b.subarray(j, j + len));
+        i = j + len;
+      }
+      this.buf = b.slice(i);
+    }
+    packet(h, p) {
+      const type = h >> 4;
+      if (type === 2) {                                   // CONNACK
+        if (p[1] !== 0) { this.delay = 60000; this.ws.close(); return; }   // رفض الدخول: نعيد بعد دقيقة
+        this.delay = 1000;
+        const body = [0, 1]; this.topics.forEach(t => body.push(...MqttWs.str(t), 0));
+        this.ws.send(MqttWs.pkt(0x82, body));             // SUBSCRIBE QoS 0
+        this.ping = setInterval(() => this.ws.readyState === 1 && this.ws.send(new Uint8Array([0xC0, 0])), 25000);
+        this.onState(true);
+      } else if (type === 3) {                            // PUBLISH
+        const tl = (p[0] << 8) | p[1], qos = (h >> 1) & 3, off = 2 + tl + (qos ? 2 : 0);
+        const dec = new TextDecoder();
+        this.onMsg(dec.decode(p.subarray(2, 2 + tl)), dec.decode(p.subarray(off)));
+      }
+    }
+  }
+
+  const conns = {};
+  function ensureLive() {
+    if (!LIVE || !window.WebSocket) return;
+    WIDGETS.forEach(w => {
+      const pk = String(w.channel), c = LIVE.channels[pk];
+      if (!c || conns[pk]) return;
+      conns[pk] = new MqttWs(LIVE.url, c.user, c.key, [`channels/${pk}/live`, `channels/${pk}/status`], onLive, on => {
+        conns[pk].up = on; streamState();
+      });
+    });
+    streamState();
+  }
+  function streamState() {
+    const el = $('stream'); if (!el) return;
+    const list = Object.entries(conns);
+    el.hidden = !list.length;
+    const up = list.some(([, c]) => c.up);
+    el.classList.toggle('on', up);
+    let text = up ? 'البث اللحظي متصل' : 'البث اللحظي: جارٍ الاتصال';
+    const known = list.filter(([pk]) => pk in devOnline);
+    if (up && list.length === 1 && known.length) text += devOnline[known[0][0]] ? ' · الجهاز متصل' : ' · الجهاز غير متصل';
+    $('streamText').textContent = text;
+  }
+  function onLive(topic, text) {
+    const parts = topic.split('/'), pk = parts[1];
+    if (parts[2] === 'status') { devOnline[pk] = ['online', '1', 'connected'].includes(text.trim().toLowerCase()); streamState(); return; }
+    let d; try { d = JSON.parse(text); } catch (e) { return; }
+    if (!d || typeof d !== 'object') return;
+    const now = Date.now(), at = new Date(now).toISOString(), dt = num(d.dt), ms = num(d.ms);
+    for (const key in d) {
+      const m = /^field(\d+)$/.exec(key); if (!m) continue;
+      const n = Number(m[1]), raw = d[key];
+      const vals = (Array.isArray(raw) ? raw : [raw]).map(num).filter(x => x !== null);
+      if (!vals.length) continue;
+      pushLive(pk + ':' + n, vals, dt, ms, now);
+      WIDGETS.forEach(w => {
+        if (String(w.channel) !== pk || w.number !== n || w.kind === 'chart') return;
+        liveAt[w.id] = now;
+        if (w.kind !== 'live') apply(w, { value: vals[vals.length - 1], at });
+      });
+    }
+  }
+  // خط زمني متصل: بتوقيت الجهاز (ms) إن أرسله، وإلا بوقت الوصول. dt = الفاصل بين عينات المصفوفة
+  function pushLive(key, vals, dt, ms, now) {
+    const b = liveBuf[key] || (liveBuf[key] = { pts: [], dev: ms !== null });
+    const n = vals.length;
+    if (b.dev !== (ms !== null)) { b.pts.length = 0; b.dev = ms !== null; }
+    let end = ms !== null ? ms : now;
+    const prev = b.pts.length ? b.pts[b.pts.length - 1].t : null;
+    if (prev !== null && end < prev - 2000) { b.pts.length = 0; }          // الجهاز أُعيد تشغيله
+    const step = dt !== null ? dt : (prev !== null && n > 1 ? Math.max(1, (end - prev) / n) : 0);
+    for (let i = 0; i < n; i++) b.pts.push({ t: end - (n - 1 - i) * step, v: vals[i] });
+    const cut = end - 65000;
+    let k = 0; while (k < b.pts.length && b.pts[k].t < cut) k++;
+    if (k) b.pts.splice(0, k);
+    liveDirty = true;
+  }
+  function niceStep(raw) {
+    if (!(raw > 0)) return 1;
+    const p = Math.pow(10, Math.floor(Math.log10(raw))), m = raw / p;
+    return (m <= 1 ? 1 : m <= 2 ? 2 : m <= 5 ? 5 : 10) * p;
+  }
+  function drawLive(w) {
+    const c = $('lc' + w.id); if (!c) return;
+    const dpr = window.devicePixelRatio || 1, W = c.clientWidth, H = c.clientHeight;
+    if (!W || !H) return;
+    if (c.width !== Math.round(W * dpr) || c.height !== Math.round(H * dpr)) { c.width = Math.round(W * dpr); c.height = Math.round(H * dpr); }
+    const g = c.getContext('2d');
+    g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
+    const padL = 42, padR = 8, padT = 8, padB = 22, pw = W - padL - padR, ph = H - padT - padB;
+    const win = (num(w.options.seconds) || 30) * 1000;
+    const pts = (liveBuf[w.channel + ':' + w.number] || { pts: [] }).pts;
+    const tEnd = pts.length ? pts[pts.length - 1].t : 0, tStart = tEnd - win;
+    let lo = Infinity, hi = -Infinity;
+    for (const p of pts) if (p.t >= tStart) { if (p.v < lo) lo = p.v; if (p.v > hi) hi = p.v; }
+    livePeak[w.id] = isFinite(hi) ? hi : null;
+    let yMin = num(w.min) ?? Math.min(0, isFinite(lo) ? lo : 0), yMax = num(w.max) ?? (isFinite(hi) ? hi * 1.15 : 1);
+    if (yMax <= yMin) yMax = yMin + 1;
+    const st = niceStep((yMax - yMin) / 4);
+    yMin = Math.floor(yMin / st) * st; yMax = Math.ceil(yMax / st) * st;
+    const X = t => padL + (t - tStart) / win * pw, Y = v => padT + ph - (v - yMin) / (yMax - yMin) * ph;
+    g.font = '11px Tajawal, sans-serif'; g.lineWidth = 1; g.strokeStyle = '#e6ecf5'; g.fillStyle = '#94a3b8';
+    g.textAlign = 'right'; g.textBaseline = 'middle';
+    for (let v = yMin; v <= yMax + st / 1000; v += st) {
+      const y = Math.round(Y(v)) + .5;
+      g.beginPath(); g.moveTo(padL, y); g.lineTo(W - padR, y); g.stroke();
+      g.fillText(String(+v.toFixed(2)), padL - 6, y);
+    }
+    g.textAlign = 'center'; g.textBaseline = 'top';
+    for (let s = 0; s <= win / 1000 + 1e-9; s += win / 5000) g.fillText(s === 0 ? 'الآن' : `-${+s.toFixed(1)} ث`, X(tEnd - s * 1000), H - padB + 6);
+    if (!pts.length) { g.textBaseline = 'middle'; g.font = '13px Tajawal, sans-serif'; g.fillText('بانتظار البث من الجهاز…', padL + pw / 2, padT + ph / 2); return; }
+    let first = 0; while (first < pts.length - 1 && pts[first + 1].t < tStart) first++;
+    g.save(); g.beginPath(); g.rect(padL, padT, pw, ph); g.clip();
+    g.beginPath();
+    for (let i = first; i < pts.length; i++) { const x = X(pts[i].t), y = Y(pts[i].v); i === first ? g.moveTo(x, y) : g.lineTo(x, y); }
+    g.strokeStyle = w.options.color || '#0B4EA2'; g.lineWidth = 2; g.lineJoin = 'round'; g.stroke();
+    g.lineTo(X(pts[pts.length - 1].t), Y(yMin)); g.lineTo(X(pts[first].t), Y(yMin)); g.closePath();
+    const grad = g.createLinearGradient(0, padT, 0, padT + ph);
+    grad.addColorStop(0, 'rgba(11,78,162,.20)'); grad.addColorStop(1, 'rgba(11,78,162,.02)');
+    g.fillStyle = grad; g.fill(); g.restore();
+  }
+  function liveLoop() {
+    requestAnimationFrame(liveLoop);
+    if (!liveDirty) return;
+    liveDirty = false;
+    WIDGETS.forEach(w => w.kind === 'live' && drawLive(w));
+  }
+  if (LIVE) {
+    requestAnimationFrame(liveLoop);
+    new ResizeObserver(() => { liveDirty = true; }).observe($('grid'));
+    setInterval(() => WIDGETS.forEach(w => {                     // سطر الحالة أسفل الرسم اللحظي
+      if (w.kind !== 'live') return;
+      const age = $('a' + w.id); if (!age) return;
+      const t = liveAt[w.id], s = t ? (Date.now() - t) / 1000 : null, pk = livePeak[w.id];
+      age.textContent = t ? (s < 2 ? 'مباشر' : `آخر بث منذ ${Math.round(s)} ث`) + (pk !== null && pk !== undefined ? ` · أعلى قيمة ${+pk.toFixed(2)} ${w.unit || ''}` : '')
+                          : 'لم يصل بث بعد — الجهاز يرسل على موضوع البث اللحظي';
+      age.classList.toggle('stale', !t || s > 3);
+    }), 500);
+  }
 
   // ---------------- وضع التعديل وإضافة الأدوات
   const editHtml = $('editBtn').innerHTML;
@@ -271,6 +462,7 @@
   function kindsFor() {
     const opt = $('fField').selectedOptions[0], ctl = opt && opt.dataset.kind === 'control';
     const list = ctl ? ['switch', 'button', 'slider', 'number', 'lamp', 'chart', 'gauge'] : ['chart', 'gauge', 'number', 'lamp'];
+    if (!ctl && REALTIME) list.push('live');
     $('fKind').innerHTML = list.map(k => `<option value="${k}">${esc(KIND_LABEL[k])}</option>`).join('');
     opts();
   }
@@ -281,6 +473,7 @@
     $('oOnOff').style.display = k === 'switch' ? '' : 'none';
     $('oValue').style.display = k === 'button' ? '' : 'none';
     $('oStep').style.display = k === 'slider' ? '' : 'none';
+    $('oSeconds').style.display = k === 'live' ? '' : 'none';
   }
   $('fField').onchange = kindsFor; $('fKind').onchange = opts; kindsFor();
   $('addBtn').onclick = async () => {
@@ -291,6 +484,7 @@
     if (k === 'switch') { body.on = $('fOn').value; body.off = $('fOff').value; }
     if (k === 'button') body.value = $('fValue').value;
     if (k === 'slider') body.step = $('fStep').value;
+    if (k === 'live') body.seconds = Number($('fSeconds').value);
     try { const d = await post(location.pathname, body); WIDGETS.push(d.widget); $('fTitle').value = ''; draw(); }
     catch (e) { alert(e.message); }
   };

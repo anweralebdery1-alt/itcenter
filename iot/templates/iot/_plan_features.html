@@ -7,5 +7,6 @@
   <li>{% iot_icon 'check' 16 %} {% if p.max_alerts >= 100 %}تنبيهات بلا حد{% else %}{{ p.max_alerts }} {% if p.max_alerts == 1 %}تنبيه{% else %}تنبيهات{% endif %}{% endif %} على الهاتف</li>
   <li>{% iot_icon 'check' 16 %} حفظ البيانات {% if p.keep_days >= 90 %}3 أشهر{% else %}شهر{% endif %}</li>
   <li class="{% if not p.export %}off{% endif %}">{% if p.export %}{% iot_icon 'check' 16 %}{% else %}{% iot_icon 'x' 16 %}{% endif %} تصدير البيانات Excel</li>
+  <li class="{% if not p.realtime %}off{% endif %}">{% if p.realtime %}{% iot_icon 'check' 16 %}{% else %}{% iot_icon 'x' 16 %}{% endif %} بث لحظي حتى 50 قراءة/ث</li>
   <li class="{% if not p.max_schedules %}off{% endif %}">{% if p.max_schedules %}{% iot_icon 'check' 16 %}{% else %}{% iot_icon 'x' 16 %}{% endif %} الجدولة التلقائية</li>
 </ul>

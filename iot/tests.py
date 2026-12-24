@@ -367,3 +367,85 @@ class LocalizedNumberTests(IotBase):
         self.assertNotIn('value="50,0"', page)
         from .views import _num
         self.assertEqual((_num('12,5'), _num('1,250'), _num('1,250.5'), _num('50')), (12.5, 1250.0, 1250.5, 50.0))
+
+
+class LiveStreamTests(IotBase):
+    """البث اللحظي: صلاحيات الوسيط للخطط ذات realtime فقط، وإعداد اللوحة، وزر الضغطة بلا retain."""
+
+    def make_pro(self):
+        pro = IotPlan.objects.get(code='pro')
+        self.assertTrue(pro.realtime)
+        self.account.plan = pro
+        self.account.plan_expires_at = timezone.now() + timedelta(days=30)
+        self.account.save()
+        return pro
+
+    def auth_files(self):
+        import os
+        import tempfile
+        d = tempfile.mkdtemp()
+        with override_settings(IOT_MQTT_PASSWD_FILE=os.path.join(d, 'passwd'), IOT_MQTT_ACL_FILE=os.path.join(d, 'acl'),
+                               IOT_MQTT_PASSWORD='bridge-pw'):
+            mqtt.write_auth_files()
+            passwd = open(os.path.join(d, 'passwd')).read()
+            acl = open(os.path.join(d, 'acl')).read()
+        return [l.split(':')[0] for l in passwd.split()], passwd, acl
+
+    def test_free_plan_has_no_live_permissions(self):
+        users, _, acl = self.auth_files()
+        self.assertNotIn(f'v{self.channel.pk}', users)
+        self.assertNotIn('/live', acl)
+
+    def test_pro_plan_gets_device_write_and_read_only_viewer(self):
+        self.make_pro()
+        users, passwd, acl = self.auth_files()
+        pk = self.channel.pk
+        self.assertIn(f'v{pk}', users)
+        self.assertIn(f'user {pk}\ntopic write channels/{pk}/live\n', acl)
+        self.assertIn(f'user v{pk}\ntopic read channels/{pk}/live\ntopic read channels/{pk}/status\n', acl)
+        self.assertNotIn(f'topic write channels/{pk}/publish', acl)       # المشاهد لا يكتب شيئاً
+        import base64
+        line = next(l for l in passwd.split() if l.startswith(f'v{pk}:'))
+        salt = base64.b64decode(line.split('$')[3])
+        self.assertEqual(mqtt.hash_password(self.channel.read_key, salt=salt), line.split(':', 1)[1])
+
+    def test_dashboard_live_config_and_widget_rules(self):
+        self.login()
+        dash = Dashboard.objects.create(account=self.account, name='لوحة')
+        url = f'/iot/app/d/{dash.pk}/'
+        add = lambda: self.client.post(url, data=json.dumps({'action': 'add', 'field': self.temp.pk, 'kind': 'live',
+                                                             'seconds': 30}), content_type='application/json')
+        self.assertEqual(add().status_code, 400)                      # المجانية: لا رسم لحظي
+        with override_settings(IOT_MQTT_ENABLED=True):
+            self.assertNotContains(self.client.get(url), 'wss://')
+        self.make_pro()
+        r = add()
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.json()['widget']['options'], {'seconds': 30})
+        with override_settings(IOT_MQTT_ENABLED=True, IOT_MQTT_WS_URL='wss://example.test/iot/ws'):
+            page = self.client.get(url)
+        self.assertContains(page, 'wss://example.test/iot/ws')
+        self.assertContains(page, self.channel.read_key)
+        self.assertNotContains(page, self.channel.write_key)          # مفتاح الكتابة لا يظهر في اللوحة
+        with override_settings(IOT_MQTT_ENABLED=False):
+            self.assertNotContains(self.client.get(url), self.channel.read_key)
+
+    @mock.patch.object(mqtt, 'publish', return_value=True)
+    def test_momentary_button_is_not_retained(self, publish):
+        self.login()
+        with override_settings(IOT_MQTT_ENABLED=True):
+            self.client.post(f'/iot/app/field/{self.led.pk}/set/', data=json.dumps({'value': 1, 'momentary': True}),
+                             content_type='application/json')
+        publish.assert_called_with(f'channels/{self.channel.pk}/subscribe/fields/field2', 1, retain=False)
+
+    def test_live_topic_is_ignored_by_bridge(self):
+        from . import bridge
+        self.assertEqual(bridge.handle(f'channels/{self.channel.pk}/live', b'{"field1":[1,2,3]}'), 'ignored')
+        self.assertFalse(Entry.objects.exists())
+
+    def test_cash_payment_without_receipt(self):
+        pay = IotPayment.objects.create(account=self.account, plan=IotPlan.objects.get(code='pro'), months=1,
+                                        amount=15000, note='نقداً في المحل')
+        pay.approve(by='admin')
+        self.account.refresh_from_db()
+        self.assertEqual(self.account.effective_plan().code, 'pro')

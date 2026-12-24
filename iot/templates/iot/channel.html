@@ -128,6 +128,7 @@
         <a class="chip" href="#" data-t="esp32">ESP32 بدون مكتبة</a>
         <a class="chip" href="#" data-t="esp8266">ESP8266 بدون مكتبة</a>
         <a class="chip" href="#" data-t="mpy">MicroPython</a>
+        <a class="chip" href="#" data-t="live">بث لحظي</a>
       </div>
       <ol class="muted-note mb-2 ps-3" data-c="lib">
         <li>حمّل المكتبة وأضفها في Arduino IDE من <b>Sketch ← Include Library ← Add .ZIP Library</b>.</li>
@@ -176,6 +177,21 @@ Client ID:      أي اسم فريد، مثل itc-{{ channel.pk }}-1
 
 تجربة من الحاسبة:
 mosquitto_pub -h {{ mqtt_host }} -u {{ channel.pk }} -P {{ channel.write_key }} -t channels/{{ channel.pk }}/publish -m "field1=25"</pre>
+<div class="muted-note mb-2" data-c="live" hidden>{% if plan.realtime %}للرسوم السريعة (موجة ضغط، نبض، اهتزاز…): يمر من الوسيط إلى لوحتك فوراً ولا يُخزَّن، فلا يُحسب على حد الإرسال. أضف في اللوحة أداة «رسم لحظي».{% else %}البث اللحظي متاح في الخطة الاحترافية — <a href="{% url 'iot:plans' %}">الخطط</a>.{% endif %}</div>
+<pre class="code-block" data-c="live" hidden>الموضوع:   channels/{{ channel.pk }}/live
+الرسالة:   {"ms": 123456, "dt": 20, "field1": [12.1, 13.4, 15.0, 14.2], "field2": 1}
+
+  fieldN   قيمة واحدة أو مصفوفة عينات متتالية
+  dt       الفاصل بين عينات المصفوفة بالملي ثانية (20 = خمسون قراءة في الثانية)
+  ms       وقت آخر عينة بالملي ثانية من millis() — اختياري، يجعل الرسم متصلاً بلا تقطع
+
+حتى 10 رسائل في الثانية (مثلاً كل 200ms مصفوفة من 10 عينات).
+الأرقام والعدادات والمصابيح في اللوحة تتحدث لحظياً أيضاً من هذه الرسائل.
+للحفظ والرسوم التاريخية والتنبيهات استمر بالإرسال على channels/{{ channel.pk }}/publish كل {{ plan.min_interval|secs }} ثانية.
+
+// ESP32 + PubSubClient (بنفس اتصال MQTT):
+String msg = "{\"ms\":" + String(millis()) + ",\"dt\":20,\"field1\":[" + samples + "]}";
+mqtt.publish("channels/{{ channel.pk }}/live", msg.c_str());</pre>
 <pre class="code-block" data-c="url" hidden>إرسال قراءة (يُجرَّب من المتصفح أيضاً):
 http://{{ server }}/iot/api/update?api_key={{ channel.write_key }}&amp;field{{ sensor_field.number|default:1 }}=25.3
 {% if control_field %}
