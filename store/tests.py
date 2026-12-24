@@ -1946,3 +1946,47 @@ class AdminPushRoutingTests(TestCase):
                 pilot_chat.record_message(thread.pk, 'عندكم اردوينو؟')
         self.assertEqual(len(calls), 1)          # المحادثة الجديدة مرة واحدة فقط
         self.assertIn('سارة', calls[0][1])
+
+
+@override_settings(STATICFILES_STORAGE='django.contrib.staticfiles.storage.StaticFilesStorage', SHOW_OTP=False)
+class OtpSendTests(TestCase):
+    """مزوّد الرسائل البطيء والضغط المزدوج: صفحة إدخال الرمز تفتح ولا تعلق على صفحة الرقم."""
+
+    def test_double_submit_opens_code_page_without_second_sms(self):
+        from unittest import mock
+        from .models import PhoneOTP
+        with mock.patch('store.views._send_otp_sms', return_value=(True, '')) as send:
+            r1 = self.client.post('/account/?next=/iot/app/', {'phone': '07701234567'})
+            self.assertRedirects(r1, '/checkout/otp/', fetch_redirect_response=False)
+            other = Client()                                  # الضغطة الثانية (جلسة لم تُحفظ بعد)
+            r2 = other.post('/account/?next=/iot/app/', {'phone': '07701234567'})
+            self.assertRedirects(r2, '/checkout/otp/', fetch_redirect_response=False)
+            self.assertEqual(send.call_count, 1)               # رسالة واحدة فقط
+        self.assertEqual(PhoneOTP.objects.filter(is_used=False).count(), 1)
+        code = PhoneOTP.objects.get(is_used=False).code
+        r3 = other.post('/checkout/otp/', {'code': code})
+        self.assertRedirects(r3, '/iot/app/', fetch_redirect_response=False)
+
+    def test_slow_provider_still_opens_code_page(self):
+        import threading
+        from unittest import mock
+        from . import views
+        from .models import PhoneOTP
+        release = threading.Event()
+
+        def slow(phone, code):
+            release.wait(5)
+            return (True, '')
+        with mock.patch.object(views, 'OTP_SEND_WAIT', 0.2), mock.patch('store.views._send_otp_sms', side_effect=slow):
+            r = self.client.post('/account/', {'phone': '07701234568'})
+            self.assertRedirects(r, '/checkout/otp/', fetch_redirect_response=False)
+            release.set()
+        self.assertTrue(PhoneOTP.objects.filter(phone='9647701234568', is_used=False).exists())
+
+    def test_failed_send_shows_error(self):
+        from unittest import mock
+        with mock.patch('store.views._send_otp_sms', return_value=(False, 'otpiq 500')):
+            r = self.client.post('/account/', {'phone': '07701234569'})
+        self.assertEqual(r.status_code, 200)
+        self.assertContains(r, 'تعذر إرسال رمز التحقق')
+        self.assertContains(r, 'جارٍ إرسال الرمز')                # زر يتعطّل بعد أول ضغطة

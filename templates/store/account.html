@@ -67,6 +67,12 @@
         <small class="text-muted d-block mt-1">سيصلك رمز التحقق برسالة نصية 📩</small>
         <button class="btn btn-orange px-5 mt-3" type="submit">إرسال الرمز</button>
       </form>
+      <script>document.querySelectorAll('form.phone-form').forEach(f => f.addEventListener('submit', () => {
+  const b = f.querySelector('button[type=submit]'); if (!b || b.disabled) return;
+  setTimeout(() => { b.disabled = true; b.dataset.label = b.textContent; b.textContent = 'جارٍ إرسال الرمز…'; }, 0);
+}));
+window.addEventListener('pageshow', () => document.querySelectorAll('form.phone-form button[type=submit]').forEach(b => {
+  if (b.dataset.label) { b.disabled = false; b.textContent = b.dataset.label; } }));</script>
     {% endif %}
 
   </div>

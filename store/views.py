@@ -75,6 +75,54 @@ def _phone_display(norm):
     return '0' + d if d else ''
 
 
+OTP_SEND_WAIT = 4        # ثوانٍ ننتظر فيها نتيجة الإرسال، ثم نفتح صفحة الرمز والرسالة تكمل في الخلفية
+
+
+def _send_otp_bounded(phone, code):
+    """مزوّد الرسائل يتأخر أحياناً ~15 ثانية فيظن الزبون أن الزر لم يعمل ويضغط ثانية.
+    ننتظر OTP_SEND_WAIT فقط: إن لم تصل النتيجة نعدّها «قيد الإرسال»، وإن فشلت لاحقاً
+    يُبطَل الرمز في الخلفية (كما لو فشلت فوراً) فيطلب الزبون إعادة الإرسال."""
+    import threading
+    lock = threading.Lock()
+    state = {'result': None, 'late': False}
+
+    def run():
+        result = _send_otp_sms(phone, code)
+        with lock:
+            state['result'] = result
+            late = state['late']
+        if late and not result[0] and not settings.SHOW_OTP:
+            from django.db import connection
+            try:
+                PhoneOTP.objects.filter(phone=phone, code=code, is_used=False).update(is_used=True)
+            finally:
+                connection.close()
+
+    worker = threading.Thread(target=run, daemon=True)
+    worker.start()
+    worker.join(OTP_SEND_WAIT)
+    with lock:
+        if state['result'] is None:
+            state['late'] = True
+            return True, ''
+        return state['result']
+
+
+def _resume_recent_otp(request, phone, next_target, payment_method=None):
+    """ضغطة ثانية خلال مهلة الإرسال: الرمز السابق ما زال صالحاً، فنفتح صفحة إدخاله
+    بدل رسالة «انتظر» ودون إرسال رسالة جديدة. لا خطر: الصفحة تطلب الرمز الذي وصل لصاحب الرقم."""
+    last = PhoneOTP.objects.filter(phone=phone, is_used=False).order_by('-created_at').first()
+    if not last or not last.is_valid():
+        return False
+    request.session['otp_phone'] = phone
+    request.session['otp_next'] = next_target
+    if payment_method is not None:
+        request.session['otp_payment'] = payment_method
+    request.session.setdefault('otp_sms_sent', True)
+    request.session.setdefault('dev_otp_code', '')
+    return True
+
+
 def _start_otp(request, phone, next_target, payment_method=None):
     """ينشئ رمزاً ويرسله ويضبط جلسة OTP. phone بصيغة 964..."""
     code = f"{secrets.randbelow(900000) + 100000:06d}"
@@ -84,7 +132,7 @@ def _start_otp(request, phone, next_target, payment_method=None):
     request.session['otp_next'] = next_target
     if payment_method is not None:
         request.session['otp_payment'] = payment_method
-    sms_sent, detail = _send_otp_sms(phone, code)
+    sms_sent, detail = _send_otp_bounded(phone, code)
     request.session['dev_otp_code'] = code if (settings.SHOW_OTP and not sms_sent) else ''
     request.session['otp_sms_sent'] = sms_sent
     request.session['otp_error'] = '' if sms_sent else detail
@@ -973,6 +1021,8 @@ def account(request):
         else:
             phone = _normalize_iraqi_phone(raw)
             wait = _otp_wait_seconds(phone)
+            if wait > 0 and _resume_recent_otp(request, phone, 'account'):
+                return redirect('checkout_otp')
             if wait > 0:
                 context['error'] = f'لقد طلبت رمزاً مؤخراً. حاول بعد {wait} ثانية (بحد أقصى 3 رسائل في الساعة).'
             else:
@@ -1109,6 +1159,8 @@ def checkout_phone(request):
             request.session['otp_verified'] = True
             return redirect('checkout_details')
         wait = _otp_wait_seconds(phone)
+        if wait > 0 and _resume_recent_otp(request, phone, 'checkout', payment_method):
+            return redirect('checkout_otp')
         if wait > 0:
             context['error'] = f'لقد طلبت رمزاً مؤخراً. حاول بعد {wait} ثانية (بحد أقصى 3 رسائل في الساعة).'
             return render(request, 'store/checkout_phone.html', context)
