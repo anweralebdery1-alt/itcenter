@@ -17,6 +17,26 @@
     .dev-head { display: none; }
   }
   .add-form { display: none; } .add-form.open { display: flex; }
+  .usage { display: grid; grid-template-columns: repeat(4, 1fr); padding: 0; overflow: hidden; }
+  .usage .u { padding: 10px 14px; border-inline-start: 1px solid var(--line); }
+  .usage .u:first-child { border-inline-start: 0; }
+  .usage .lbl { font-size: 12.5px; color: var(--muted); font-weight: 700; display: block; }
+  .usage b { font-size: 19px; font-weight: 800; direction: ltr; display: inline-block; }
+  .usage b small { font-size: 13px; color: var(--muted); font-weight: 700; }
+  .usage b.rtl { direction: rtl; }
+  .usage .bar { height: 4px; border-radius: 99px; background: var(--soft); margin-top: 6px; overflow: hidden; }
+  .usage .bar i { display: block; height: 100%; background: var(--blue); border-radius: 99px; }
+  .usage .bar i.full { background: var(--orange); }
+  @media (max-width: 640px) {
+    .usage { grid-template-columns: 1fr 1fr; }
+    .usage .u:nth-child(3) { border-inline-start: 0; }
+    .usage .u:nth-child(n+3) { border-top: 1px solid var(--line); }
+    .usage b { font-size: 17px; }
+  }
+  .push-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  .alog { display: flex; gap: 10px; padding: 7px 0; border-top: 1px solid var(--line); font-size: 13px; }
+  .alog:first-child { border-top: 0; }
+  .alog .t { color: var(--muted); min-width: 78px; direction: ltr; text-align: right; flex: none; }
 </style>{% endblock %}
 {% block content %}
 {% with nav='app' page_title='منصتي' %}
@@ -31,19 +51,15 @@
     <div class="alert alert-danger py-2">رُفض طلب «{{ p.plan }}»{% if p.admin_note %}: {{ p.admin_note }}{% endif %}. تواصل معنا عبر الدردشة.</div>
   {% endif %}{% endfor %}
 
-  <div class="row g-3 mt-1">
-    <div class="col-6 col-lg-3"><div class="panel stat"><div class="lbl">الحقول</div>
-      <div class="val">{{ usage.fields }} <small>/ {{ plan.max_fields }}</small></div>
-      <div class="progress"><div class="progress-bar {% if usage.fields >= plan.max_fields %}full{% endif %}" style="width:{% widthratio usage.fields plan.max_fields 100 %}%"></div></div></div></div>
-    <div class="col-6 col-lg-3"><div class="panel stat"><div class="lbl">الأجهزة</div>
-      <div class="val">{{ usage.channels }} <small>/ {{ plan.max_channels }}</small></div>
-      <div class="progress"><div class="progress-bar {% if usage.channels >= plan.max_channels %}full{% endif %}" style="width:{% widthratio usage.channels plan.max_channels 100 %}%"></div></div></div></div>
-    <div class="col-6 col-lg-3"><div class="panel stat"><div class="lbl">اللوحات</div>
-      <div class="val">{{ usage.dashboards }} <small>/ {{ plan.max_dashboards }}</small></div>
-      <div class="progress"><div class="progress-bar {% if usage.dashboards >= plan.max_dashboards %}full{% endif %}" style="width:{% widthratio usage.dashboards plan.max_dashboards 100 %}%"></div></div></div></div>
-    <div class="col-6 col-lg-3"><div class="panel stat"><div class="lbl">أسرع إرسال</div>
-      <div class="val">{{ plan.min_interval|secs }} <small>ثانية</small></div>
-      <div class="muted-note">تُحفظ البيانات {{ plan.keep_days }} يوماً</div></div></div>
+  <div class="panel usage mt-2">
+    <div class="u"><span class="lbl">الأجهزة</span><b>{{ usage.channels }}<small> / {{ plan.max_channels }}</small></b>
+      <div class="bar"><i class="{% if usage.channels >= plan.max_channels %}full{% endif %}" style="width:{% widthratio usage.channels plan.max_channels 100 %}%"></i></div></div>
+    <div class="u"><span class="lbl">الحقول</span><b>{{ usage.fields }}<small> / {{ plan.max_fields }}</small></b>
+      <div class="bar"><i class="{% if usage.fields >= plan.max_fields %}full{% endif %}" style="width:{% widthratio usage.fields plan.max_fields 100 %}%"></i></div></div>
+    <div class="u"><span class="lbl">اللوحات</span><b>{{ usage.dashboards }}<small> / {{ plan.max_dashboards }}</small></b>
+      <div class="bar"><i class="{% if usage.dashboards >= plan.max_dashboards %}full{% endif %}" style="width:{% widthratio usage.dashboards plan.max_dashboards 100 %}%"></i></div></div>
+    <div class="u"><span class="lbl">أسرع إرسال</span><b class="rtl">{{ plan.min_interval|secs }} <small>ثانية</small></b>
+      <div class="muted-note" style="font-size:11.5px">الحفظ {{ plan.keep_days }} يوماً</div></div>
   </div>
 
   <div class="iot-section">
@@ -54,6 +70,7 @@
       <a class="btn btn-outline-primary btn-sm" href="{% url 'iot:plans' %}">وصلت حد خطتك — ترقية</a>
     {% endif %}
   </div>
+  <div class="sec-hint">الجهاز هو لوحتك الإلكترونية (ESP32 مثلاً): له مفتاح وحقول يرسل قيمها.</div>
   <form method="post" id="addDev" class="add-form panel p-3 mb-3 gap-2 align-items-end flex-wrap">{% csrf_token %}
     <input type="hidden" name="action" value="new_channel">
     <div class="flex-grow-1" style="min-width:220px"><label class="form-label">اسم الجهاز</label>
@@ -69,7 +86,8 @@
       <div><a class="nm" href="{% url 'iot:channel' c.pk %}">{{ c.name }}</a>
         <div class="sub">رقم {{ c.pk }} · {{ c.fields.all|length }} حقول</div></div>
       <div>{% if account.archived_at %}<span class="status frozen">مؤرشف</span>{% elif c.frozen %}<span class="status frozen">متجمّد</span>{% elif c.online %}<span class="status on">متصل</span>{% else %}<span class="status">غير متصل</span>{% endif %}</div>
-      <div class="vals c-vals">{% for f, val in c.vals %}<span>{{ f.name }}: <b>{{ val|iot_val }}{% if val is not None and f.unit %} {{ f.unit }}{% endif %}</b></span>{% empty %}<span class="sub">لا حقول بعد</span>{% endfor %}</div>
+      <div class="vals c-vals">{% for f, val in c.vals|slice:":4" %}<span>{{ f.name }}: <b>{{ val|iot_val }}{% if val is not None and f.unit %} {{ f.unit }}{% endif %}</b></span>{% empty %}<span class="sub">لا حقول بعد</span>{% endfor %}
+        {% if c.vals|length > 4 %}<span class="sub">+{{ c.vals|length|add:"-4" }} حقول</span>{% endif %}</div>
       <div class="sub c-time">{% if c.last_entry_id %}{{ c.last_activity|ago }}{% else %}لم يرسل بعد{% endif %}</div>
       <div class="d-flex gap-1"><a class="btn btn-outline-primary btn-sm" href="{% url 'iot:history' c.pk %}">السجل</a><a class="btn btn-outline-primary btn-sm" href="{% url 'iot:channel' c.pk %}">فتح</a></div>
     </div>
@@ -85,6 +103,7 @@
       <button class="btn btn-blue btn-sm" type="button" onclick="document.getElementById('addDash').classList.toggle('open');document.querySelector('#addDash input').focus()">{% iot_icon 'plus' 16 %} إضافة لوحة</button>
     {% endif %}
   </div>
+  <div class="sec-hint">اللوحة شاشة عرض ترتّبها بنفسك: رسوم وعدّادات وأزرار من حقول جهاز أو أكثر.</div>
   <form method="post" id="addDash" class="add-form panel p-3 mb-3 gap-2 align-items-end flex-wrap">{% csrf_token %}
     <input type="hidden" name="action" value="new_dashboard">
     <div class="flex-grow-1" style="min-width:220px"><label class="form-label">اسم اللوحة</label>
@@ -103,19 +122,22 @@
 
   <div class="iot-section"><span>إشعارات الهاتف</span></div>
   <div class="panel p-3" id="pushCard">
-    <div class="d-flex justify-content-between align-items-center gap-3 flex-wrap">
+    <div class="push-row">
       <div><div class="fw-bold">تنبيهات أجهزتك على هاتفك</div>
-        <div class="muted-note">عند تجاوز قيمة أو انقطاع جهاز (تضبطها من صفحة الجهاز). الأجهزة المفعّلة: <b id="pushCount">{{ push_count }}</b></div></div>
+        <div class="muted-note">الأجهزة المفعّلة: <b id="pushCount">{{ push_count }}</b></div></div>
       <div class="d-flex gap-2"><button class="btn btn-blue btn-sm" id="pushBtn" type="button">تفعيل على هذا الجهاز</button>
         <button class="btn btn-outline-primary btn-sm" id="pushTest" type="button" {% if not push_count %}hidden{% endif %}>إرسال تجربة</button></div>
     </div>
-    <div class="muted-note mt-2" id="pushMsg">على الآيفون: احفظ المتجر على الشاشة الرئيسية من Safari (مشاركة ← إضافة إلى الشاشة الرئيسية)، افتحه من الأيقونة، ثم فعّل.</div>
-    {% if alert_logs %}
-    <div class="mt-3 border-top pt-2">
-      {% for a in alert_logs %}<div class="d-flex gap-3 py-1 muted-note"><span class="ltr" style="min-width:86px">{{ a.created_at|date:"m-d H:i" }}</span><span style="color:var(--ink)">{{ a.message }}</span></div>{% endfor %}
-    </div>
-    {% endif %}
+    <div class="muted-note mt-2" id="pushMsg"></div>
+    <details class="fold mt-1"><summary class="muted-note fw-bold">على الآيفون؟ <span class="chev">{% iot_icon 'chevd' 14 %}</span></summary>
+      <div class="muted-note mt-1">احفظ المتجر على الشاشة الرئيسية من Safari (مشاركة ← إضافة إلى الشاشة الرئيسية)، افتحه من الأيقونة، ثم اضغط «تفعيل».</div></details>
   </div>
+  {% if alert_logs %}
+  <div class="iot-section"><span>آخر التنبيهات</span></div>
+  <div class="panel px-3 py-1">
+    {% for a in alert_logs %}<div class="alog"><span class="t">{{ a.created_at|date:"m-d H:i" }}</span><span>{{ a.message }}</span></div>{% endfor %}
+  </div>
+  {% endif %}
 </main>
 {% endwith %}
 <script>

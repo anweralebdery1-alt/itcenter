@@ -112,6 +112,49 @@ def terms(request):
     return render(request, 'iot/terms.html', context)
 
 
+AI_PROMPT = ('أنا أستخدم منصة ITCenter IoT حسب الدليل المرفق. عندي ESP32 وحساس DHT22 على المنفذ 4. '
+             'أريد إرسال الحرارة إلى field1 والرطوبة إلى field2، وزر في اللوحة على field3 يشغّل ريلي على المنفذ 26. '
+             'اكتب الكود كاملاً بمكتبة ITCenterIoT مع شرح التوصيل.')
+
+
+def ai_guide(request):
+    """دليل Markdown للمساعدات الذكية (ChatGPT / Claude / Gemini) — عام، وبلا مفاتيح أبداً.
+    ?channel=<pk> لصاحب الجهاز فقط: يضيف رقم الجهاز وحقوله. يُقدَّم أيضاً على /iot/llms.txt."""
+    from django.template.loader import render_to_string
+    channel, fields, plan = None, [], IotPlan.free()
+    account = _account(request) if request.session.get('customer_phone') else None
+    if account:
+        plan = account.effective_plan()
+        try:
+            pk = int(request.GET.get('channel') or 0)
+        except ValueError:
+            pk = 0
+        channel = Channel.objects.filter(pk=pk, account=account).first() if pk else None
+        if channel:
+            fields = list(channel.fields.all())
+    text = render_to_string('iot/ai_guide.md', {
+        'base': f'https://{_server()}', 'mqtt_host': getattr(settings, 'IOT_MQTT_PUBLIC_HOST', _server()),
+        'plans': IotPlan.objects.filter(is_active=True), 'plan': plan, 'channel': channel, 'fields': fields,
+        'channel_id': channel.pk if channel else 'YOUR_DEVICE_ID',
+        'interval_ms': int(max(plan.min_interval, 1) * 1000),
+    })
+    response = HttpResponse(text, content_type='text/markdown; charset=utf-8')
+    if request.GET.get('download'):
+        name = f'itcenter-iot-device-{channel.pk}.md' if channel else 'itcenter-iot-ai-guide.md'
+        response['Content-Disposition'] = f'attachment; filename="{name}"'
+    response['X-Robots-Tag'] = 'noindex'
+    return response
+
+
+@iot_login_required
+def help_page(request):
+    account = request.iot
+    context = _base(request)
+    context.update({'account': account, 'plan': account.effective_plan(),
+                    'channels': list(account.channels.all()), 'ai_prompt': AI_PROMPT})
+    return render(request, 'iot/help.html', context)
+
+
 # ---------------------------------------------------------------- لوحة المشترك
 @iot_login_required
 def app_home(request):

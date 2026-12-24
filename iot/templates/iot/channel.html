@@ -34,12 +34,12 @@
 
   {# ---------------- نظرة عامة ---------------- #}
   <section class="iot-pane" data-pane="overview">
-    <div class="row g-3">
+    <div class="row g-2 g-md-3">
       {% for f in fields %}
-      <div class="col-6 col-md-4 col-lg-3"><div class="panel val-tile">
+      <div class="col-6 col-md-4 col-lg-3"><div class="panel val-tile{% if f.frozen %} is-frozen{% endif %}">
         <div class="lbl"><span>{{ f.name }}</span><span class="ltr">field{{ f.number }}</span></div>
         <div class="num">{{ f.last|iot_val }}{% if f.last is not None and f.unit %} <small>{{ f.unit }}</small>{% endif %}</div>
-        <div class="muted-note">{% if f.frozen %}متجمّد{% elif f.kind == 'control' %}تحكم{% else %}قراءة{% endif %}</div>
+        {% if f.frozen %}<span class="tag-mini warn">متجمّد</span>{% elif f.kind == 'control' %}<span class="tag-mini">تحكم</span>{% endif %}
       </div></div>
       {% empty %}
       <div class="col-12"><div class="panel empty-box"><b>لا حقول بعد</b>أضف حقلاً من تبويب «الحقول».</div></div>
@@ -117,10 +117,19 @@
       </div></div>
     </div>
 
-    <div class="panel p-3 mt-3">
+    <div class="panel p-3 mt-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
+      <div><div class="fw-bold">{% iot_icon 'spark' 16 %} مساعدك الذكي يبرمج معك</div>
+        <div class="muted-note">نزّل دليل هذا الجهاز وأرفقه في ChatGPT أو Claude أو Gemini، واطلب الكود الذي تريده. الدليل لا يحتوي مفاتيحك.</div></div>
+      <a class="btn btn-outline-primary btn-sm" href="{% url 'iot:ai_guide' %}?channel={{ channel.pk }}&amp;download=1">{% iot_icon 'download' 16 %} دليل الذكاء الاصطناعي</a>
+    </div>
+
+    <details class="panel fold mt-3" id="codeGuide">
+      <summary class="p-3"><span><span class="fw-bold">{% iot_icon 'code' 16 %} كود الربط والشرح</span>
+        <span class="muted-note d-block">أمثلة جاهزة: مكتبتنا، MQTT، HTTP، ESP32، ESP8266، MicroPython</span></span>
+        <span class="chev">{% iot_icon 'chevd' 18 %}</span></summary>
+    <div class="px-3 pb-3">
       <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
-        <div><div class="fw-bold">كود الربط</div>
-          <div class="muted-note">أقل فترة بين إرسالين في خطتك {{ plan.min_interval|secs }} ثانية، والإرسال الأسرع يُهمل.</div></div>
+        <div class="muted-note">أقل فترة بين إرسالين في خطتك {{ plan.min_interval|secs }} ثانية، والإرسال الأسرع يُهمل.</div>
         <a href="{% url 'iot:library' %}" class="btn btn-orange btn-sm">{% iot_icon 'download' 16 %} تحميل مكتبة ITCenterIoT</a>
       </div>
       <div class="filter-strip sub-tabs" id="codeTabs">
@@ -287,6 +296,7 @@ sensor = ADC(Pin(34))
 {% endif %}    time.sleep(INTERVAL)</pre>
       <button class="btn btn-outline-primary btn-sm mt-2" id="copyCode" type="button">نسخ الكود</button>
     </div>
+    </details>
   </section>
 
   {# ---------------- التنبيهات ---------------- #}

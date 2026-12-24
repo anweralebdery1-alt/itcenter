@@ -38,6 +38,9 @@ _EXTRA = {
     'toggle': '<rect x="2" y="7" width="20" height="10" rx="5"/><circle cx="16" cy="12" r="3"/>',
     'code': '<path d="m8 8-4 4 4 4M16 8l4 4-4 4"/>',
     'dot': '<circle cx="12" cy="12" r="4" fill="currentColor"/>',
+    'chevd': '<path d="m6 9 6 6 6-6"/>',
+    'book': '<path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v14H6.5A2.5 2.5 0 0 0 4 19.5z"/><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5"/>',
+    'spark': '<path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 16l.7 1.8 1.8.7-1.8.7L19 21l-.7-1.8-1.8-.7 1.8-.7z"/>',
 }
 
 

@@ -619,3 +619,45 @@ class HistoryTests(IotBase):
                             {'from': self.fmt(self.now - timedelta(minutes=15))})
         lines = b''.join(r.streaming_content).decode('utf-8-sig').strip().splitlines()
         self.assertEqual(len(lines), 1 + 4)
+
+
+class HelpAndAiGuideTests(IotBase):
+    """دليل الاستخدام خلف زر، ودليل المساعد الذكي: عام، وبيانات الجهاز لصاحبه فقط، ولا مفاتيح أبداً."""
+
+    def test_help_page_and_nav_button(self):
+        self.login()
+        self.assertContains(self.client.get('/iot/app/'), '/iot/app/help/')
+        r = self.client.get('/iot/app/help/')
+        self.assertContains(r, 'المفاهيم')
+        self.assertContains(r, f'/iot/ai-guide.md?channel={self.channel.pk}')
+        self.assertNotContains(r, self.channel.write_key)
+
+    def test_public_guide_has_no_device_data(self):
+        r = self.client.get('/iot/ai-guide.md', {'channel': self.channel.pk})
+        self.assertEqual(r['Content-Type'], 'text/markdown; charset=utf-8')
+        text = r.content.decode()
+        self.assertIn('channels/<ID>/publish', text)
+        self.assertNotIn('## 8.', text)                       # غير مسجّل ← لا بيانات جهاز
+        self.assertNotIn(self.channel.write_key, text)
+        self.assertEqual(self.client.get('/iot/llms.txt').status_code, 200)
+
+    def test_owner_guide_has_fields_but_no_keys(self):
+        self.login()
+        r = self.client.get('/iot/ai-guide.md', {'channel': self.channel.pk, 'download': 1})
+        text = r.content.decode()
+        self.assertIn('attachment', r['Content-Disposition'])
+        self.assertIn(f'Device ID: **{self.channel.pk}**', text)
+        self.assertIn('| field1 | حرارة | sensor | °C |', text)
+        self.assertNotIn(self.channel.write_key, text)
+        self.assertNotIn(self.channel.read_key, text)
+        other = Customer.objects.create(phone='9647700000003')
+        session = self.client.session
+        session['customer_phone'] = other.phone
+        session.save()
+        self.assertNotIn('## 8.', self.client.get('/iot/ai-guide.md', {'channel': self.channel.pk}).content.decode())
+
+    def test_code_guide_folded_on_device_page(self):
+        self.login()
+        r = self.client.get(f'/iot/app/channel/{self.channel.pk}/')
+        self.assertContains(r, '<details class="panel fold mt-3" id="codeGuide">')
+        self.assertContains(r, 'دليل الذكاء الاصطناعي')

@@ -8,9 +8,9 @@
   .live i { width: 8px; height: 8px; border-radius: 50%; background: #22c55e; display: inline-block; }
   .live.off i { background: #cbd5e1; }
   .wgrid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); }
-  .w { background: #fff; border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px 10px;
-       box-shadow: var(--shadow-sm); min-height: 168px; display: flex; flex-direction: column; position: relative; }
-  .w.wide { grid-column: span 2; } @media (max-width: 600px) { .w.wide { grid-column: span 1; } }
+  .w { background: #fff; border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px 8px;
+       box-shadow: var(--shadow-sm); min-height: 150px; display: flex; flex-direction: column; position: relative; }
+  .w.wide { grid-column: span 2; }
   .w .wt { font-weight: 800; font-size: 15px; padding-inline-end: 4px; }
   .w .wc { color: var(--muted); font-size: 12px; font-weight: 700; }
   .w .wb { flex: 1; display: grid; place-items: center; padding: 8px 0; }
@@ -42,6 +42,21 @@
   .livebox { width: 100%; height: 220px; position: relative; direction: ltr; }
   .livebox canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
   .live.stream i { background: #cbd5e1; } .live.stream.on i { background: #22c55e; box-shadow: 0 0 0 3px rgba(34,197,94,.18); }
+  .w.k-button .wb { padding: 4px 0; }
+  /* الهاتف: عمودان للأدوات الصغيرة، والعريضة (الرسوم) بعرض الشاشة */
+  @media (max-width: 600px) {
+    .wgrid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+    .w { min-height: 0; padding: 10px 11px 7px; }
+    .w .wt { font-size: 13.5px; line-height: 1.35; }
+    .w .wb { padding: 10px 0 8px; }
+    .w .age { font-size: 11px; padding-top: 5px; }
+    .big { font-size: 27px; } .big small { font-size: 13px; }
+    .lamp { width: 40px; height: 40px; border-width: 3px; }
+    .push { min-width: 0; width: 100%; padding: 11px 8px; font-size: 14px; }
+    .sw { width: 70px; height: 36px; } .sw::after { width: 28px; height: 28px; } .sw.on::after { right: 38px; }
+    .chartbox { height: 170px; } .livebox { height: 190px; }
+    .sl .v { font-size: 22px; }
+  }
 </style>{% endblock %}
 {% block content %}
 {% with page_title=dashboard.name crumb='اللوحات' %}
@@ -160,7 +175,7 @@
       case 'switch': return `<div><button class="sw" id="s${w.id}" aria-label="تشغيل/إطفاء"></button><div class="sw-label" id="sl${w.id}">—</div></div>`;
       case 'button': return `<button class="push" id="b${w.id}">${esc(w.title)}</button>`;
       case 'live': return LIVE ? `<div class="livebox"><canvas id="lc${w.id}"></canvas></div>`
-                               : '<div class="muted-note text-center">الرسم اللحظي متاح في الخطة الاحترافية</div>';
+                               : `<div class="muted-note text-center">${REALTIME ? 'البث اللحظي غير متاح مؤقتاً' : 'الرسم اللحظي متاح في الخطة الاحترافية'}</div>`;
       case 'slider': {
         const min = num(w.min) ?? 0, max = num(w.max) ?? 100, step = num(w.options.step) ?? 1;
         return `<div class="sl"><div class="v" id="sv${w.id}">—</div><input type="range" id="r${w.id}" min="${min}" max="${max}" step="${step}"></div>`;
@@ -171,10 +186,11 @@
   function draw() {
     Object.values(charts).forEach(c => c.destroy());
     for (const k in charts) delete charts[k];
-    $('grid').innerHTML = WIDGETS.map(w => `<div class="w ${w.wide ? 'wide' : ''}" id="w${w.id}">
+    const multi = new Set(WIDGETS.map(w => w.channel)).size > 1;      // اسم الجهاز فقط إن جمعت اللوحة أكثر من جهاز
+    $('grid').innerHTML = WIDGETS.map(w => `<div class="w ${w.wide ? 'wide' : ''} k-${w.kind}" id="w${w.id}">
       <div class="edit-tools"><button data-a="move" data-dir="up" title="تقديم">${ICON.up}</button><button data-a="move" data-dir="down" title="تأخير">${ICON.down}</button>
         <button data-a="resize" title="عريضة / عادية">${ICON.wide}</button><button data-a="delete" class="del" title="حذف">${ICON.del}</button></div>
-      <div class="wt">${esc(w.title)}</div><div class="wc">${esc(w.channel_name)} · ${esc(KIND_LABEL[w.kind] || '')}</div>
+      ${w.kind === 'button' ? '' : `<div class="wt">${esc(w.title)}</div>`}${multi ? `<div class="wc">${esc(w.channel_name)}</div>` : ''}
       <div class="wb">${body(w)}</div><div class="age" id="a${w.id}"></div></div>`).join('');
     $('empty').style.display = WIDGETS.length ? 'none' : 'block';
     WIDGETS.forEach(bind);

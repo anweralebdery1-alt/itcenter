@@ -30,10 +30,12 @@
   .status.on { color: #15803d; } .status.on::before { background: #22c55e; }
   .status.frozen { color: #a16207; } .status.frozen::before { background: #f59e0b; }
 
-  .val-tile { padding: 12px 14px; height: 100%; }
-  .val-tile .lbl { font-size: 13px; color: var(--muted); font-weight: 700; display: flex; justify-content: space-between; gap: 6px; }
-  .val-tile .num { font-size: 26px; font-weight: 800; direction: ltr; text-align: right; margin-top: 4px; }
-  .val-tile .num small { font-size: 14px; color: var(--muted); font-weight: 700; }
+  .val-tile { padding: 10px 12px; height: 100%; }
+  .val-tile .lbl { font-size: 12.5px; color: var(--muted); font-weight: 700; display: flex; justify-content: space-between; gap: 6px; }
+  .val-tile .lbl span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .val-tile .num { font-size: 22px; font-weight: 800; direction: ltr; text-align: right; margin-top: 2px; line-height: 1.25; }
+  .val-tile .num small { font-size: 13px; color: var(--muted); font-weight: 700; }
+  .val-tile.is-frozen { opacity: .6; }
 
   .key-box { display: flex; align-items: center; gap: 8px; background: var(--soft); border: 1px dashed #cfd8e6; border-radius: 10px;
              padding: 8px 12px; font-family: Consolas, "Courier New", monospace; font-weight: 700; direction: ltr; justify-content: space-between; }
@@ -48,4 +50,22 @@
   .form-label { font-weight: 700; font-size: 13.5px; margin-bottom: 4px; }
   .badge-soft { background: #eef3fb; color: var(--blue); font-weight: 800; font-size: 12px; padding: 4px 9px; border-radius: 999px; }
   .badge-warn { background: #fff4e5; color: #b45309; }
+  .tag-mini { display: inline-block; font-size: 11.5px; font-weight: 800; color: var(--blue); background: #eef3fb; border-radius: 999px; padding: 1px 8px; }
+  .tag-mini.warn { color: #a16207; background: #fff4e5; }
+  .sec-hint { font-size: 12.5px; color: var(--muted); font-weight: 600; margin: -6px 0 10px; }
+  details.fold > summary { list-style: none; cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  details.fold > summary::-webkit-details-marker { display: none; }
+  details.fold > summary .chev { transition: transform .2s; color: var(--muted); }
+  details.fold[open] > summary .chev { transform: rotate(180deg); }
+
+  /* داخل المنصة على الهاتف: ترويسة المتجر لا تلتصق ولا تزاحم المحتوى */
+  @media (max-width: 768px) {
+    .market-header { position: static; padding: 8px 0; box-shadow: none; }
+    .market-header .header-contact, .category-nav, .app-bar { display: none !important; }
+    .iot-wrap { margin: 10px auto 96px; padding: 0 12px; }
+    .iot-title h1 { font-size: 20px; }
+    .iot-title .iot-plan { width: 100%; }
+    .iot-section { font-size: 15.5px; margin: 18px 0 8px; }
+    .iot-table td, .iot-table th { padding: 8px 10px; }
+  }
 </style>

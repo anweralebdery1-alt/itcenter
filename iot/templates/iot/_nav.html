@@ -12,6 +12,7 @@
   {% endfor %}
   <span class="chip-divider"></span>
   <a class="chip {% if nav == 'plans' %}active{% endif %}" href="{% url 'iot:plans' %}">{% iot_icon 'star' 16 %} الخطط والاشتراك</a>
+  <a class="chip {% if nav == 'help' %}active{% endif %}" href="{% url 'iot:help' %}">{% iot_icon 'book' 16 %} دليل الاستخدام</a>
 </nav>
 {% if account.archived_at %}
   <form method="post" action="{% url 'iot:app' %}" class="alert alert-warning py-2 my-2 d-flex align-items-center justify-content-between gap-2 flex-wrap">{% csrf_token %}
