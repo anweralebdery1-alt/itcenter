@@ -102,7 +102,8 @@ def check_offline(now=None):
     """تُستدعى دورياً (جسر MQTT): أجهزة لها قاعدة «منقطع أكثر من N دقيقة»."""
     now = now or timezone.now()
     fired = 0
-    for rule in AlertRule.objects.filter(enabled=True, kind=AlertRule.OFFLINE, active=False).select_related('channel'):
+    for rule in (AlertRule.objects.filter(enabled=True, kind=AlertRule.OFFLINE, active=False,
+                                          account__archived_at__isnull=True).select_related('channel')):
         channel = rule.channel
         last = channel.last_activity()
         offline_mqtt = channel.mqtt_status == 'offline'

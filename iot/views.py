@@ -3,13 +3,14 @@
 
 import csv
 import json
+from datetime import timedelta
 from functools import wraps
 from urllib.parse import quote
 
 from django.conf import settings
 from django.contrib import messages
 from django.db.models import Max
-from django.http import Http404, HttpResponse, JsonResponse
+from django.http import Http404, HttpResponse, JsonResponse, StreamingHttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -19,7 +20,7 @@ from store.models import Customer
 
 from . import core, mqtt
 from .models import (AlertLog, AlertRule, Channel, ChannelField, CustomerPush, Dashboard, IotAccount, IotPayment,
-                     IotPlan, IotSettings, Schedule, Widget)
+                     IotPlan, IotSettings, Schedule, Widget, archive_days, grace_days)
 
 MONTH_CHOICES = (1, 3, 6, 12)
 CHART_WINDOWS = ((10, '10 دقائق'), (60, 'ساعة'), (360, '6 ساعات'), (1440, 'يوم'), (10080, 'أسبوع'),
@@ -50,6 +51,10 @@ def iot_login_required(view):
                 return JsonResponse({'ok': False, 'error': 'سجّل الدخول أولاً'}, status=401)
             request.session['login_next'] = request.get_full_path()
             return redirect('/account/?next=' + quote(request.get_full_path()))
+        now = timezone.now()
+        if not account.last_seen_at or now - account.last_seen_at > timedelta(hours=1):
+            IotAccount.objects.filter(pk=account.pk).update(last_seen_at=now)    # نشاط يمنع الأرشفة
+            account.last_seen_at = now
         request.iot = account
         return view(request, *args, **kwargs)
     return wrapper
@@ -96,6 +101,17 @@ def landing(request):
     return render(request, 'iot/landing.html', context)
 
 
+def terms(request):
+    """شروط الاستخدام — يوافق عليها المشترك قبل إرسال وصل الدفع."""
+    context = _base(request)
+    context.update({
+        'free': IotPlan.free(), 'paid_plans': IotPlan.objects.filter(is_active=True, price_iqd__gt=0),
+        'grace_days': grace_days(), 'archive_months': max(1, round(archive_days() / 30)),
+        'logged_in': bool(request.session.get('customer_phone')),
+    })
+    return render(request, 'iot/terms.html', context)
+
+
 # ---------------------------------------------------------------- لوحة المشترك
 @iot_login_required
 def app_home(request):
@@ -113,6 +129,12 @@ def app_home(request):
                 if stats['fields'] < plan.max_fields:
                     ChannelField.objects.create(channel=channel, number=1, name='حساس 1')
                 return redirect(reverse('iot:channel', args=[channel.pk]) + '#connect')
+        elif action == 'unarchive' and account.archived_at:
+            account.archived_at = None
+            account.save(update_fields=['archived_at'])
+            from django.db import transaction
+            transaction.on_commit(mqtt.write_auth_files)        # يعود اتصال أجهزته بالوسيط
+            messages.success(request, 'أُعيد تفعيل حسابك — أجهزتك تستقبل البيانات من جديد.')
         elif action == 'new_dashboard':
             if stats['dashboards'] >= plan.max_dashboards:
                 messages.error(request, f'خطتك تسمح بـ {plan.max_dashboards} لوحة فقط.')
@@ -133,7 +155,8 @@ def app_home(request):
         'account': account, 'plan': plan, 'usage': core.usage(account, plan), 'channels': channels,
         'dashboards': account.dashboards.all(),
         'payments': account.payments.select_related('plan')[:5],
-        'expiring': account.paid_active() and account.days_left() <= 3,
+        'expiring': account.paid_active() and account.days_left() <= 7,
+        'grace': account.grace_until() if account.in_grace() else None,
         'alert_logs': account.alert_logs.all()[:8],
         'push_count': account.push_subs.count(),
         'vapid_public_key': getattr(settings, 'VAPID_PUBLIC_KEY', ''),
@@ -304,24 +327,123 @@ def _save_field(request, channel, plan):
     messages.success(request, f'حُفظ الحقل field{field.number}')
 
 
+class _Echo:
+    def write(self, value):
+        return value
+
+
+def _parse_when(text):
+    """«2026-12-24T14:30» أو «2026-12-24» بتوقيت بغداد ← وقت واعٍ بالمنطقة (أو None)."""
+    from django.utils.dateparse import parse_date, parse_datetime
+    text = (text or '').strip().replace(' ', 'T')
+    if not text:
+        return None
+    try:
+        dt = parse_datetime(text)
+        if dt is None:
+            day = parse_date(text)
+            if day is None:
+                return None
+            from datetime import datetime
+            dt = datetime(day.year, day.month, day.day)
+    except ValueError:
+        return None
+    return timezone.make_aware(dt) if timezone.is_naive(dt) else dt
+
+
+def _range(request, default_hours=24):
+    now = timezone.now()
+    end = _parse_when(request.GET.get('to')) or now
+    start = _parse_when(request.GET.get('from')) or end - timedelta(hours=default_hours)
+    if start > end:
+        start, end = end, start
+    return start, end
+
+
+def _row_values(values, fields):
+    return ['' if values.get(f.key) is None else values.get(f.key) for f in fields]
+
+
 @iot_login_required
 def export_csv(request, pk):
+    """ملف Excel (CSV) لكل القراءات المحفوظة أو لفترة: التفصيلية + متوسطات الدقائق لما أقدم."""
     channel = _own_channel(request, pk)
     plan = request.iot.effective_plan()
     if not plan.export:
         messages.error(request, 'تصدير البيانات متاح في الخطط المدفوعة')
         return redirect('iot:channel', pk=channel.pk)
     fields = list(channel.fields.all())
-    response = HttpResponse(content_type='text/csv; charset=utf-8')
-    response['Content-Disposition'] = f'attachment; filename="channel-{channel.pk}.csv"'
-    response.write('\ufeff')     # ليفتح Excel العربية صحيحة
-    writer = csv.writer(response)
-    writer.writerow(['created_at', 'entry_id'] + [f'field{f.number} {f.name}' for f in fields])
-    for entry_id, created, values in channel.entries.order_by('created_at').values_list(
-            'entry_id', 'created_at', 'values').iterator(chunk_size=2000):
-        writer.writerow([timezone.localtime(created).strftime('%Y-%m-%d %H:%M:%S'), entry_id]
-                        + [values.get(f.key, '') for f in fields])
+    start = _parse_when(request.GET.get('from'))
+    end = _parse_when(request.GET.get('to'))
+
+    def rows():
+        writer = csv.writer(_Echo())
+        yield '\ufeff'      # ليفتح Excel العربية صحيحة
+        yield writer.writerow(['created_at', 'entry_id', 'type'] + [f'field{f.number} {f.name}' for f in fields])
+        for ts, entry_id, count, values in core.iter_history(channel, start, end):
+            kind = 'reading' if entry_id is not None else f'minute avg ({count})'
+            yield writer.writerow([timezone.localtime(ts).strftime('%Y-%m-%d %H:%M:%S'),
+                                   entry_id if entry_id is not None else '', kind]
+                                  + _row_values(values or {}, fields))
+
+    name = f'channel-{channel.pk}'
+    if start or end:
+        name += '_' + '_'.join(timezone.localtime(t).strftime('%Y%m%d-%H%M') for t in (start, end) if t)
+    response = StreamingHttpResponse(rows(), content_type='text/csv; charset=utf-8')
+    response['Content-Disposition'] = f'attachment; filename="{name}.csv"'
     return response
+
+
+# ---------------------------------------------------------------- سجل القراءات
+@iot_login_required
+def channel_history(request, pk):
+    account = request.iot
+    channel = _own_channel(request, pk)
+    plan = account.effective_plan()
+    fields = list(channel.fields.all())
+    numeric = [f for f in fields if f.kind == ChannelField.SENSOR] + \
+              [f for f in fields if f.kind == ChannelField.CONTROL]
+    oldest = [t for t in (channel.minutes.order_by('minute').values_list('minute', flat=True).first(),
+                          channel.entries.order_by('created_at').values_list('created_at', flat=True).first()) if t]
+    context = _base(request)
+    context.update({
+        'account': account, 'plan': plan, 'channel': channel, 'fields': fields, 'chart_fields': numeric,
+        'oldest': min(oldest) if oldest else None,
+        'keep_days': account.retention_plan().keep_days, 'raw_days': account.retention_plan().raw_days,
+        'fields_json': [{'number': f.number, 'key': f.key, 'name': f.name, 'unit': f.unit} for f in fields],
+    })
+    return render(request, 'iot/history.html', context)
+
+
+@iot_login_required
+def channel_history_data(request, pk):
+    """JSON لصفحة السجل: part=chart (رسم حقل + إحصاء) و/أو part=rows (صفحة جدول، before للأقدم)."""
+    channel = _own_channel(request, pk)
+    start, end = _range(request)
+    part = request.GET.get('part') or 'all'
+    out = {'from': int(start.timestamp() * 1000), 'to': int(end.timestamp() * 1000)}
+    if part in ('all', 'chart'):
+        try:
+            number = int(request.GET.get('field') or 0)
+        except ValueError:
+            number = 0
+        field = channel.fields.filter(number=number).first() or channel.fields.first()
+        out['field'] = field.number if field else None
+        out['chart'] = core.field_history(channel, field.number, start, end) if field else None
+    if part in ('all', 'rows'):
+        before = None
+        try:
+            if request.GET.get('before'):
+                from datetime import datetime, timezone as dt_tz
+                before = datetime.fromtimestamp(int(request.GET['before']) / 1000, tz=dt_tz.utc)
+        except (ValueError, OverflowError, OSError):
+            before = None
+        rows, more = core.history_rows(channel, start, end, before=before)
+        out['rows'] = [{'t': int(ts.timestamp() * 1000), 'id': eid, 'avg': count, 'v': values or {}}
+                       for ts, eid, count, values in rows]
+        out['more'] = more
+        out['next'] = out['rows'][-1]['t'] if more and out['rows'] else None
+    return JsonResponse(out, json_dumps_params={'ensure_ascii': False})
 
 
 # ---------------------------------------------------------------- اللوحات
@@ -502,6 +624,8 @@ def pay(request):
         error = ''
         if pending:
             error = 'لديك طلب سابق بانتظار التأييد — انتظر مراجعته أولاً.'
+        elif not request.POST.get('agree'):
+            error = 'اقرأ شروط الاستخدام ووافق عليها أولاً.'
         elif not receipt:
             error = 'ارفع صورة وصل التحويل.'
         elif receipt.size > 8 * 1024 * 1024:
@@ -517,7 +641,8 @@ def pay(request):
             messages.error(request, error)
             return redirect(f"{reverse('iot:pay')}?plan={plan.code}&months={months}")
         payment = IotPayment.objects.create(account=account, plan=plan, months=months, amount=amount,
-                                            receipt=receipt, note=(request.POST.get('note') or '')[:250])
+                                            receipt=receipt, note=(request.POST.get('note') or '')[:250],
+                                            terms_at=timezone.now())
         try:
             from store.views import send_admin_push
             send_admin_push(title='💳 اشتراك إنترنت أشياء بانتظار التأييد',
@@ -530,7 +655,9 @@ def pay(request):
         return redirect('iot:app')
     context = _base(request)
     context.update({'account': account, 'target': plan, 'months': months, 'amount': amount,
-                    'settings_iot': IotSettings.load(), 'pending': pending, 'month_choices': MONTH_CHOICES})
+                    'settings_iot': IotSettings.load(), 'pending': pending, 'month_choices': MONTH_CHOICES,
+                    'free': IotPlan.free(), 'grace_days': grace_days(),
+                    'archive_months': max(1, round(archive_days() / 30))})
     return render(request, 'iot/pay.html', context)
 
 

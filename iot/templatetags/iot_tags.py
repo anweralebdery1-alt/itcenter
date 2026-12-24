@@ -90,3 +90,13 @@ def num_input(value):
         return f'{float(value):g}'
     except (TypeError, ValueError):
         return str(value)
+
+
+@register.filter
+def ar_days(n):
+    """«يوم واحد» / «يومين» / «4 أيام» / «15 يوماً»."""
+    from iot.lifecycle import days_ar
+    try:
+        return days_ar(int(n))
+    except (TypeError, ValueError):
+        return n

@@ -3,6 +3,7 @@
 
 1) القراءات التفصيلية الأقدم من raw_days (أسبوع) → متوسط كل دقيقة لكل حقل رقمي، ثم تُحذف.
 2) متوسطات الدقائق الأقدم من keep_days (شهر، أو 3 أشهر للاحترافية) تُحذف.
+   بعد انتهاء الاشتراك تبقى مدة الخطة المدفوعة طوال فترة السماح (IOT_GRACE_DAYS) ثم تُطبَّق المجانية.
 
 يعمل يوماً بيوم لكل جهاز حتى لا يحمّل الذاكرة مهما كبرت البيانات.
 """
@@ -22,7 +23,7 @@ def _minute(ts):
 
 def compact_channel(channel, now=None):
     now = now or timezone.now()
-    plan = channel.account.effective_plan()
+    plan = channel.account.retention_plan(now)     # المدفوعة حتى نهاية فترة السماح
     raw_cutoff = now - timedelta(days=plan.raw_days)
     keep_cutoff = now - timedelta(days=plan.keep_days)
     folded = deleted_raw = 0

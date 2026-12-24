@@ -171,11 +171,19 @@ class ConsoleTests(IotBase):
     def test_payment_upload_and_admin_approve(self):
         from django.contrib.auth.models import User
         self.login()
-        r = self.client.post('/iot/app/pay/', {'plan': 'pro', 'months': 1, 'receipt': _png(), 'note': 'حوالة'})
+        # بلا موافقة على الشروط ← لا يُقبل الطلب
+        self.client.post('/iot/app/pay/', {'plan': 'pro', 'months': 1, 'receipt': _png()})
+        self.assertFalse(IotPayment.objects.exists())
+        page = self.client.get('/iot/app/pay/?plan=pro&months=1')
+        self.assertContains(page, 'name="agree"')
+        self.assertContains(page, '/iot/terms/')
+        r = self.client.post('/iot/app/pay/', {'plan': 'pro', 'months': 1, 'receipt': _png(), 'note': 'حوالة',
+                                               'agree': '1'})
         self.assertEqual(r.status_code, 302)
         pay = IotPayment.objects.get()
         self.assertEqual((pay.amount, pay.status), (15000, 'pending'))
-        self.client.post('/iot/app/pay/', {'plan': 'pro', 'months': 1, 'receipt': _png()})
+        self.assertIsNotNone(pay.terms_at)
+        self.client.post('/iot/app/pay/', {'plan': 'pro', 'months': 1, 'receipt': _png(), 'agree': '1'})
         self.assertEqual(IotPayment.objects.count(), 1)                    # طلب واحد بانتظار التأييد
         boss = User.objects.create_superuser('boss', 'b@x.com', 'pw-12345678')
         self.client.force_login(boss)
@@ -449,3 +457,165 @@ class LiveStreamTests(IotBase):
         pay.approve(by='admin')
         self.account.refresh_from_db()
         self.assertEqual(self.account.effective_plan().code, 'pro')
+
+
+class LifecycleTests(IotBase):
+    """انتهاء الاشتراك: فترة سماح للقراءات، تذكيرات، وأرشفة الحساب الخامل وإعادة تفعيله."""
+
+    def make_paid(self, code='pro', expires_in_days=30):
+        self.account.plan = IotPlan.objects.get(code=code)
+        self.account.plan_expires_at = timezone.now() + timedelta(days=expires_in_days)
+        self.account.save()
+
+    def test_grace_keeps_paid_retention_then_free(self):
+        self.make_paid('pro', expires_in_days=-5)          # انتهى قبل 5 أيام (المجانية 30 يوماً، الاحترافية 90)
+        self.account.refresh_from_db()
+        self.assertEqual(self.account.effective_plan().code, 'free')
+        self.assertTrue(self.account.in_grace())
+        self.assertEqual(self.account.retention_plan().code, 'pro')
+        now = timezone.now()
+        MinuteEntry.objects.create(channel=self.channel, minute=now - timedelta(days=60), values={'1': 1}, count=1)
+        call_command('iot_compact', stdout=io.StringIO())
+        self.assertEqual(MinuteEntry.objects.count(), 1)                 # محفوظة في فترة السماح
+        IotAccount.objects.filter(pk=self.account.pk).update(plan_expires_at=now - timedelta(days=31))
+        call_command('iot_compact', stdout=io.StringIO())
+        self.assertEqual(MinuteEntry.objects.count(), 0)                 # بعد السماح ← مدة المجانية
+
+    def test_expiry_reminders_once_per_stage(self):
+        from . import lifecycle
+        self.make_paid('basic', expires_in_days=6)
+        with mock.patch.object(alerts_mod, 'send_push', return_value=1) as push:
+            self.assertEqual(lifecycle.remind_expiring(), 1)
+            self.assertEqual(lifecycle.remind_expiring(), 0)             # لا تكرار لنفس المرحلة
+            self.assertIn('خلال 6 أيام', push.call_args[0][2])
+            IotAccount.objects.filter(pk=self.account.pk).update(plan_expires_at=timezone.now() + timedelta(hours=5))
+            self.assertEqual(lifecycle.remind_expiring(), 1)             # قبل يوم
+            IotAccount.objects.filter(pk=self.account.pk).update(plan_expires_at=timezone.now() - timedelta(hours=1))
+            self.assertEqual(lifecycle.remind_expiring(), 1)             # انتهى
+            self.assertIn('للخطة المجانية', push.call_args[0][2])
+            self.assertEqual(lifecycle.remind_expiring(), 0)
+            # تجديد ← تاريخ انتهاء جديد فتبدأ المراحل من جديد لاحقاً
+            IotAccount.objects.filter(pk=self.account.pk).update(plan_expires_at=timezone.now() + timedelta(days=3))
+            self.assertEqual(lifecycle.remind_expiring(), 1)
+        self.assertEqual(AlertLog.objects.filter(account=self.account).count(), 4)
+
+    def test_idle_account_archived_and_reactivated(self):
+        import os
+        import tempfile
+        from . import lifecycle
+        old = timezone.now() - timedelta(days=200)
+        IotAccount.objects.filter(pk=self.account.pk).update(created_at=old)
+        Channel.objects.filter(pk=self.channel.pk).update(last_write_at=old)
+        d = tempfile.mkdtemp()
+        files = dict(IOT_MQTT_PASSWD_FILE=os.path.join(d, 'passwd'), IOT_MQTT_ACL_FILE=os.path.join(d, 'acl'),
+                     IOT_MQTT_PASSWORD='bridge-pw')
+        with override_settings(**files), mock.patch.object(alerts_mod, 'send_push', return_value=0):
+            self.assertEqual(lifecycle.archive_idle(), [self.account.pk])
+            self.assertEqual(lifecycle.archive_idle(), [])
+            users = [l.split(':')[0] for l in open(files['IOT_MQTT_PASSWD_FILE']).read().split()]
+        self.assertNotIn(str(self.channel.pk), users)                    # الجهاز لا يتصل بالوسيط
+        self.assertEqual(self.write(field1=5).status_code, 403)          # ولا يكتب عبر HTTP
+        self.assertTrue(self.channel.fields.exists())                    # الإعدادات باقية
+        self.login()
+        page = self.client.get('/iot/app/')
+        self.assertContains(page, 'حسابك مؤرشف')
+        self.client.post('/iot/app/', {'action': 'unarchive'})
+        self.account.refresh_from_db()
+        self.assertIsNone(self.account.archived_at)
+        self.assertIsNotNone(self.account.last_seen_at)
+        self.assertEqual(self.write(field1=5).status_code, 200)
+
+    def test_active_or_paid_accounts_not_archived(self):
+        from . import lifecycle
+        old = timezone.now() - timedelta(days=200)
+        IotAccount.objects.filter(pk=self.account.pk).update(created_at=old)
+        Channel.objects.filter(pk=self.channel.pk).update(last_write_at=timezone.now() - timedelta(days=3))
+        self.assertEqual(lifecycle.archive_idle(), [])                   # جهاز أرسل مؤخراً
+        Channel.objects.filter(pk=self.channel.pk).update(last_write_at=old)
+        self.make_paid('basic', expires_in_days=10)
+        IotAccount.objects.filter(pk=self.account.pk).update(created_at=old)
+        self.assertEqual(lifecycle.archive_idle(), [])                   # مشترك ساري
+
+    def test_payment_approval_unarchives(self):
+        IotAccount.objects.filter(pk=self.account.pk).update(archived_at=timezone.now())
+        pay = IotPayment.objects.create(account=self.account, plan=IotPlan.objects.get(code='basic'), months=1, amount=5000)
+        pay.approve(by='admin')
+        self.account.refresh_from_db()
+        self.assertIsNone(self.account.archived_at)
+
+    def test_terms_page_and_grace_banner(self):
+        r = self.client.get('/iot/terms/')
+        self.assertContains(r, 'شروط الاستخدام')
+        self.assertContains(r, 'فترة سماح')
+        self.make_paid('pro', expires_in_days=-2)
+        self.login()
+        self.assertContains(self.client.get('/iot/app/'), 'قراءاتك القديمة محفوظة حتى')
+
+
+class HistoryTests(IotBase):
+    """سجل القراءات لأي فترة: رسم حقل بإحصاء، جدول بصفحات، وتصدير يشمل متوسطات الدقائق."""
+
+    def setUp(self):
+        super().setUp()
+        self.now = timezone.now().replace(microsecond=0)
+        for i, v in enumerate((10, 20, 30, 'on')):
+            Entry.objects.create(channel=self.channel, entry_id=i + 1, created_at=self.now - timedelta(minutes=10 - i),
+                                 values={'1': v, '2': 1})
+        MinuteEntry.objects.create(channel=self.channel, minute=self.now - timedelta(days=20), values={'1': 5.5}, count=4)
+
+    def fmt(self, dt):
+        return timezone.localtime(dt).strftime('%Y-%m-%dT%H:%M')
+
+    def test_chart_stats_and_rows(self):
+        self.login()
+        page = self.client.get(f'/iot/app/channel/{self.channel.pk}/history/')
+        self.assertContains(page, 'سجل القراءات')
+        url = f'/iot/app/channel/{self.channel.pk}/history/data/'
+        d = self.client.get(url, {'from': self.fmt(self.now - timedelta(days=30)), 'to': self.fmt(self.now + timedelta(minutes=1)),
+                                  'field': 1}).json()
+        stats = d['chart']['stats']
+        self.assertEqual((stats['min'], stats['max']), (5.5, 30))       # النص «on» يُتجاهل في الرسم
+        self.assertEqual(stats['count'], 3 + 4)                          # 3 قراءات + دقيقة فيها 4
+        self.assertEqual(len(d['rows']), 5)
+        self.assertEqual(d['rows'][0]['v']['1'], 'on')                   # الأحدث أولاً
+        self.assertEqual(d['rows'][-1]['avg'], 4)                        # الأقدم متوسط دقيقة
+        self.assertFalse(d['more'])
+        # فترة ضيقة: آخر 15 دقيقة فقط
+        d = self.client.get(url, {'from': self.fmt(self.now - timedelta(minutes=15)), 'to': self.fmt(self.now + timedelta(minutes=1)),
+                                  'part': 'rows'}).json()
+        self.assertEqual(len(d['rows']), 4)
+        self.assertNotIn('chart', d)
+
+    def test_rows_pagination(self):
+        from . import core
+        for i in range(150):
+            Entry.objects.create(channel=self.channel, entry_id=100 + i, created_at=self.now - timedelta(hours=2, seconds=i),
+                                 values={'1': i})
+        start, end = self.now - timedelta(days=1), self.now + timedelta(minutes=1)
+        rows, more = core.history_rows(self.channel, start, end)
+        self.assertEqual((len(rows), more), (100, True))
+        rows2, more2 = core.history_rows(self.channel, start, end, before=rows[-1][0])
+        self.assertEqual((len(rows2), more2), (54, False))
+        self.assertTrue(rows2[0][0] < rows[-1][0])
+
+    def test_other_account_cannot_read_history(self):
+        other = Customer.objects.create(phone='9647700000002')
+        session = self.client.session
+        session['customer_phone'] = other.phone
+        session.save()
+        self.assertEqual(self.client.get(f'/iot/app/channel/{self.channel.pk}/history/data/').status_code, 404)
+
+    def test_export_includes_minute_averages_and_range(self):
+        self.account.plan = IotPlan.objects.get(code='basic')
+        self.account.plan_expires_at = timezone.now() + timedelta(days=30)
+        self.account.save()
+        self.login()
+        r = self.client.get(f'/iot/app/channel/{self.channel.pk}/export.csv')
+        text = b''.join(r.streaming_content).decode('utf-8-sig')
+        lines = text.strip().splitlines()
+        self.assertEqual(len(lines), 1 + 5)
+        self.assertIn('minute avg (4)', lines[1])                         # الأقدم أولاً ومعه متوسط الدقيقة
+        r = self.client.get(f'/iot/app/channel/{self.channel.pk}/export.csv',
+                            {'from': self.fmt(self.now - timedelta(minutes=15))})
+        lines = b''.join(r.streaming_content).decode('utf-8-sig').strip().splitlines()
+        self.assertEqual(len(lines), 1 + 4)

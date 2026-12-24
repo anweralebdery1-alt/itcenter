@@ -32,9 +32,9 @@ class IotPaymentAdmin(admin.ModelAdmin):
     list_filter = ('status', 'plan')
     search_fields = ('account__customer__phone', 'account__customer__full_name', 'note')
     readonly_fields = ('account', 'plan', 'months', 'amount', 'note', 'receipt_big', 'status',
-                       'created_at', 'reviewed_at', 'reviewed_by', 'account_state')
+                       'created_at', 'reviewed_at', 'reviewed_by', 'account_state', 'terms_at')
     fields = ('receipt_big', 'account', 'account_state', 'plan', 'months', 'amount', 'note', 'status',
-              'admin_note', 'created_at', 'reviewed_at', 'reviewed_by')
+              'admin_note', 'terms_at', 'created_at', 'reviewed_at', 'reviewed_by')
     actions = ('approve_selected', 'reject_selected')
     change_form_template = 'admin/iot/iotpayment/change_form.html'
 
@@ -119,12 +119,32 @@ class ChannelInline(admin.TabularInline):
 
 @admin.register(IotAccount)
 class IotAccountAdmin(admin.ModelAdmin):
-    list_display = ('__str__', 'plan', 'plan_expires_at', 'usage_text', 'created_at')
-    list_filter = ('plan',)
+    list_display = ('__str__', 'plan', 'plan_expires_at', 'state', 'usage_text', 'last_seen_at', 'created_at')
+    list_filter = ('plan', ('archived_at', admin.EmptyFieldListFilter))
+    readonly_fields = ('last_seen_at', 'archived_at')
+    actions = ('unarchive_selected',)
     search_fields = ('customer__phone', 'customer__full_name')
     autocomplete_fields = ()
     raw_id_fields = ('customer',)
     inlines = (ChannelInline,)
+
+    @admin.display(description='الحالة')
+    def state(self, obj):
+        if obj.archived_at:
+            return format_html('<b style="color:#8d6e63">مؤرشف منذ {}</b>', timezone.localtime(obj.archived_at).strftime('%Y-%m-%d'))
+        if obj.paid_active():
+            return format_html('<b style="color:#2e7d32">{}</b>', 'مدفوع')
+        if obj.in_grace():
+            return format_html('<b style="color:#ef6c00">فترة سماح حتى {}</b>',
+                               timezone.localtime(obj.grace_until()).strftime('%Y-%m-%d'))
+        return 'مجاني'
+
+    @admin.action(description='إعادة تفعيل الحسابات المؤرشفة')
+    def unarchive_selected(self, request, queryset):
+        n = queryset.filter(archived_at__isnull=False).update(archived_at=None, last_seen_at=timezone.now())
+        from . import mqtt
+        mqtt.write_auth_files()
+        messages.success(request, f'أُعيد تفعيل {n} حساب')
 
     @admin.display(description='الاستهلاك')
     def usage_text(self, obj):

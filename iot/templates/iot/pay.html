@@ -3,7 +3,10 @@
 {% block title %}الدفع — {{ target.name }}{% endblock %}
 {% block extra_css %}{% include 'iot/_style.html' %}
 <style>.step-no { width: 28px; height: 28px; border-radius: 50%; background: var(--blue); color: #fff; display: inline-grid; place-items: center;
-                   font-weight: 800; font-size: 14px; flex: none; }</style>{% endblock %}
+                   font-weight: 800; font-size: 14px; flex: none; }
+       .terms-box { background: var(--soft); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
+       .terms-box ul { margin: 0 0 10px; padding-inline-start: 18px; font-size: 13px; color: #334155; line-height: 1.8; }
+       .flex-none { flex: none; }</style>{% endblock %}
 {% block content %}
 {% with nav='plans' page_title='الاشتراك بالخطة '|add:target.name crumb='الخطط' %}
 <main class="iot-wrap" style="max-width:760px">
@@ -39,6 +42,18 @@
     <input type="file" name="receipt" accept="image/*" required class="form-control">
     <label class="form-label mt-2">ملاحظة (اختياري)</label>
     <input class="form-control" name="note" maxlength="250" placeholder="اسم المحوِّل أو وقت التحويل">
+    <div class="terms-box mt-3">
+      <div class="fw-bold mb-1">قبل الإرسال — أهم شروط الاستخدام</div>
+      <ul>
+        <li>الاشتراك 30 يوماً لكل شهر تبدأ من تأكيد الإدارة، والتجديد بنفس الخطة قبل انتهائها يُضاف إلى المدة المتبقية.</li>
+        <li>عند انتهاء المدة يرجع الحساب تلقائياً للخطة المجانية حتى تجدّد: {% if free.max_channels == 1 %}أول جهاز{% else %}أول {{ free.max_channels }} أجهزة{% endif %} و{{ free.max_fields }} حقول تعمل، والباقي يتوقف دون حذف ويعود عند التجديد.</li>
+        <li>تبقى قراءاتك بمدة حفظ خطتك {{ grace_days }} يوماً بعد الانتهاء، ثم تُطبَّق مدة المجانية ({{ free.keep_days }} يوماً) ويُحذف الأقدم.</li>
+        <li>الحساب الذي لا يرسل قراءات ولا يُدخل إليه {{ archive_months }} أشهر يُؤرشف: تتوقف أجهزته وتبقى إعداداته، ويُعاد تفعيله بزر.</li>
+      </ul>
+      <label class="d-flex gap-2 align-items-start fw-bold" style="font-size:14px;cursor:pointer">
+        <input type="checkbox" name="agree" value="1" required class="form-check-input mt-1 flex-none">
+        <span>قرأت <a href="{% url 'iot:terms' %}" target="_blank">شروط الاستخدام</a> وأوافق عليها</span></label>
+    </div>
     <button class="btn btn-orange w-100 mt-3">إرسال للتأكيد</button>
   </form>
   {% endif %}

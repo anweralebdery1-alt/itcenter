@@ -1,0 +1,241 @@
+{% extends 'store/base.html' %}
+{% load iot_tags %}
+{% block title %}سجل القراءات — {{ channel.name }}{% endblock %}
+{% block extra_css %}{% include 'iot/_style.html' %}
+<style>
+  .hist-chart { position: relative; height: 300px; }
+  .hist-chart .empty-box { position: absolute; inset: 0; display: grid; place-content: center; }
+  .hist-chart .empty-box[hidden] { display: none; }
+  .presets .chip { cursor: pointer; }
+  .rows-table td, .rows-table th { padding: 8px 12px; font-size: 13.5px; white-space: nowrap; }
+  .rows-table th small { color: var(--muted); font-weight: 700; margin-inline-start: 3px; }
+  .avg-tag { background: #eef3fb; color: var(--blue); font-weight: 800; font-size: 11.5px; padding: 2px 7px; border-radius: 999px; }
+  .stat .val { direction: ltr; text-align: right; }
+  @media (max-width: 576px) { .hist-chart { height: 240px; } }
+</style>{% endblock %}
+{% block content %}
+{% with page_title='سجل القراءات' crumb=channel.name %}
+<main class="iot-wrap">
+  {% include 'iot/_nav.html' %}
+
+  <div class="d-flex align-items-center gap-3 flex-wrap muted-note mb-2">
+    <span>الجهاز: <a class="fw-bold" href="{% url 'iot:channel' channel.pk %}">{{ channel.name }}</a></span>
+    <span>أقدم قراءة محفوظة: <b style="color:var(--ink)">{% if oldest %}{{ oldest|date:"Y-m-d H:i" }}{% else %}لا قراءات بعد{% endif %}</b></span>
+    <span>الحفظ: كل قراءة {{ raw_days }} أيام، ثم متوسط كل دقيقة حتى {{ keep_days }} يوماً</span>
+  </div>
+
+  <div class="panel p-3">
+    <div class="filter-strip presets mb-2" id="presets">
+      <a class="chip" data-p="hour">آخر ساعة</a>
+      <a class="chip" data-p="day">آخر 24 ساعة</a>
+      <a class="chip" data-p="today">اليوم</a>
+      <a class="chip" data-p="yesterday">أمس</a>
+      <a class="chip" data-p="week">آخر 7 أيام</a>
+      <a class="chip" data-p="month">آخر 30 يوماً</a>
+      <a class="chip" data-p="all">كل المحفوظ</a>
+    </div>
+    <form class="row g-2 align-items-end" id="rangeForm">
+      <div class="col-6 col-md-3"><label class="form-label" for="from">من</label><input type="datetime-local" id="from" class="form-control ltr" required></div>
+      <div class="col-6 col-md-3"><label class="form-label" for="to">إلى</label><input type="datetime-local" id="to" class="form-control ltr" required></div>
+      <div class="col-8 col-md-3"><label class="form-label" for="field">الحقل في الرسم</label>
+        <select id="field" class="form-select">{% for f in chart_fields %}<option value="{{ f.number }}">{{ f.name }} (field{{ f.number }})</option>{% empty %}<option value="">لا حقول</option>{% endfor %}</select></div>
+      <div class="col-4 col-md-1"><button class="btn btn-blue w-100">عرض</button></div>
+      <div class="col-12 col-md-2">
+        {% if plan.export %}<a class="btn btn-outline-primary w-100" id="exportBtn" href="{% url 'iot:export' channel.pk %}">{% iot_icon 'download' 16 %} تصدير الفترة</a>
+        {% else %}<a class="btn btn-outline-secondary w-100" href="{% url 'iot:plans' %}" title="التصدير متاح في الخطط المدفوعة">التصدير في المدفوعة</a>{% endif %}
+      </div>
+    </form>
+  </div>
+
+  <div class="row g-3 mt-1">
+    <div class="col-6 col-lg-3"><div class="panel stat"><div class="lbl">عدد القراءات</div><div class="val" id="sCount">—</div></div></div>
+    <div class="col-6 col-lg-3"><div class="panel stat"><div class="lbl">أقل قيمة</div><div class="val" id="sMin">—</div></div></div>
+    <div class="col-6 col-lg-3"><div class="panel stat"><div class="lbl">أعلى قيمة</div><div class="val" id="sMax">—</div></div></div>
+    <div class="col-6 col-lg-3"><div class="panel stat"><div class="lbl">المتوسط</div><div class="val" id="sAvg">—</div></div></div>
+  </div>
+
+  <div class="panel p-3 mt-3">
+    <div class="d-flex justify-content-between align-items-center gap-2 flex-wrap mb-2">
+      <b id="chartTitle"></b><span class="muted-note" id="chartNote"></span>
+    </div>
+    <div class="hist-chart"><canvas id="chart"></canvas>
+      <div class="empty-box" id="chartEmpty" hidden><b>لا قراءات في هذه الفترة</b><span id="emptyHint"></span></div></div>
+  </div>
+
+  <div class="iot-section"><span>القراءات</span><span class="muted-note" id="rowsNote"></span></div>
+  <div class="panel" style="overflow:auto">
+    <table class="table iot-table rows-table">
+      <thead><tr><th>#</th><th>الوقت</th>{% for f in fields %}<th>{{ f.name }}{% if f.unit %}<small>{{ f.unit }}</small>{% endif %}</th>{% endfor %}</tr></thead>
+      <tbody id="rows"><tr><td colspan="{{ fields|length|add:2 }}" class="text-center text-muted py-4">جارٍ التحميل…</td></tr></tbody>
+    </table>
+  </div>
+  <button class="btn btn-outline-primary w-100 mt-2" id="more" type="button" hidden>عرض قراءات أقدم</button>
+</main>
+{% endwith %}
+{{ fields_json|json_script:"fjson" }}
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js" id="chartjs" async></script>
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const FIELDS = JSON.parse($('fjson').textContent);
+  const DATA_URL = "{% url 'iot:history_data' channel.pk %}";
+  const EXPORT_URL = "{% url 'iot:export' channel.pk %}";
+  const OLDEST = {% if oldest %}{{ oldest|date:"U" }}000{% else %}null{% endif %};
+  const LAST = {% if channel.last_write_at %}{{ channel.last_write_at|date:"U" }}000{% else %}null{% endif %};
+  const COLS = FIELDS.length + 2;
+  let chart = null, pendingChart = null, nextBefore = null, current = null;
+
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const pad = n => String(n).padStart(2, '0');
+  const toInput = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  const fmtFull = ms => { const d = new Date(ms); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`; };
+  const fmtNum = v => v === null || v === undefined ? '—' : (+Number(v).toFixed(3)).toLocaleString('en-US', { maximumFractionDigits: 3 });
+  const fmtVal = v => v === null || v === undefined || v === '' ? '—' : (typeof v === 'number' ? fmtNum(v) : esc(v));
+  const field = () => FIELDS.find(f => String(f.number) === $('field').value) || FIELDS[0] || null;
+  const unitOf = f => f && f.unit ? ` <small>${esc(f.unit)}</small>` : '';
+  const ar = (n, one, two, few, many) => n === 1 ? one : n === 2 ? two : n <= 10 ? `${n} ${few}` : `${n} ${many}`;
+  const dur = s => s < 90 ? ar(Math.round(s), 'ثانية', 'ثانيتين', 'ثوانٍ', 'ثانية')
+    : s < 5400 ? ar(Math.round(s / 60), 'دقيقة', 'دقيقتين', 'دقائق', 'دقيقة')
+    : s < 129600 ? ar(Math.round(s / 3600), 'ساعة', 'ساعتين', 'ساعات', 'ساعة') : ar(Math.round(s / 86400), 'يوم', 'يومين', 'أيام', 'يوماً');
+
+  function setRange(from, to) { $('from').value = toInput(from); $('to').value = toInput(to); }
+  function preset(name) {
+    const now = new Date(), d0 = new Date(now); d0.setHours(0, 0, 0, 0);
+    const back = h => new Date(now.getTime() - h * 3600000);
+    if (name === 'hour') setRange(back(1), now);
+    else if (name === 'day') setRange(back(24), now);
+    else if (name === 'today') setRange(d0, now);
+    else if (name === 'yesterday') setRange(new Date(d0.getTime() - 86400000), d0);
+    else if (name === 'week') setRange(back(24 * 7), now);
+    else if (name === 'month') setRange(back(24 * 30), now);
+    else if (name === 'all') setRange(OLDEST ? new Date(OLDEST - 60000) : back(24 * {{ keep_days }}), now);
+    document.querySelectorAll('#presets .chip').forEach(c => c.classList.toggle('active', c.dataset.p === name));
+  }
+
+  function query(extra) {
+    const p = new URLSearchParams({ from: $('from').value, to: $('to').value, field: $('field').value || '' });
+    Object.entries(extra || {}).forEach(([k, v]) => p.set(k, v));
+    return p;
+  }
+  async function getJson(params) {
+    const r = await fetch(`${DATA_URL}?${params}`, { headers: { Accept: 'application/json' }, credentials: 'same-origin' });
+    if (!r.ok) throw new Error(r.status === 401 ? 'انتهت الجلسة — سجّل الدخول من جديد' : 'تعذّر التحميل');
+    return r.json();
+  }
+
+  async function load(push) {
+    if (!$('from').value || !$('to').value) return;
+    const params = query({ part: 'all' });
+    if (push !== false) history.replaceState(null, '', `?${query()}`);
+    const ex = $('exportBtn');
+    if (ex) ex.href = `${EXPORT_URL}?${new URLSearchParams({ from: $('from').value, to: $('to').value })}`;
+    $('chartNote').textContent = 'جارٍ التحميل…';
+    $('rowsNote').textContent = '';
+    try {
+      const d = await getJson(params);
+      current = d;
+      renderStats(d.chart);
+      renderChart(d);
+      $('rows').innerHTML = '';
+      renderRows(d.rows, d.more, d.next);
+    } catch (e) {
+      $('chartNote').textContent = e.message;
+    }
+  }
+
+  function renderStats(c) {
+    const f = field(), s = c ? c.stats : null;
+    $('sCount').textContent = s && s.count ? s.count.toLocaleString('en-US') : '0';
+    ['min', 'max', 'avg'].forEach(k => $('s' + k[0].toUpperCase() + k.slice(1)).innerHTML = s && s[k] !== null ? fmtNum(s[k]) + unitOf(f) : '—');
+  }
+
+  function renderChart(d) {
+    const f = field(), c = d.chart;
+    $('chartTitle').textContent = f ? `${f.name}${f.unit ? ' (' + f.unit + ')' : ''}` : '';
+    const empty = !c || !c.points.length;
+    $('chartEmpty').hidden = !empty;
+    $('chart').style.visibility = empty ? 'hidden' : 'visible';
+    if (empty) {
+      $('chartNote').textContent = '';
+      $('emptyHint').innerHTML = LAST && (LAST < d.from || LAST > d.to)
+        ? `<br>آخر قراءة وصلت ${esc(fmtFull(LAST))} — <a href="#" id="jumpLast">اعرض ذلك اليوم</a>` : '';
+      const j = $('jumpLast');
+      if (j) j.onclick = e => { e.preventDefault(); setRange(new Date(LAST - 86400000), new Date(LAST + 60000));
+                                document.querySelectorAll('#presets .chip').forEach(x => x.classList.remove('active')); load(); };
+      if (chart) { chart.destroy(); chart = null; }
+      return;
+    }
+    $('chartNote').textContent = c.bucket > 1.5 ? `كل نقطة متوسط ${dur(c.bucket)} · الظل = أقل وأعلى قيمة فيها` : 'كل نقطة قراءة';
+    if (!window.Chart) { pendingChart = d; return; }
+    const pts = c.points, avg = [], lo = [], hi = [];
+    pts.forEach((p, i) => {
+      if (p === null) {
+        const x = ((pts[i - 1] || pts[i + 1])[0] + (pts[i + 1] || pts[i - 1])[0]) / 2;
+        avg.push({ x, y: null }); lo.push({ x, y: null }); hi.push({ x, y: null });
+      } else { avg.push({ x: p[0], y: p[1] }); lo.push({ x: p[0], y: p[2] }); hi.push({ x: p[0], y: p[3] }); }
+    });
+    const span = d.to - d.from;
+    const tick = v => { const t = new Date(v);
+      if (span <= 86400000 * 1.05) return `${pad(t.getHours())}:${pad(t.getMinutes())}`;
+      if (span <= 86400000 * 8) return `${t.getDate()}/${t.getMonth() + 1} ${pad(t.getHours())}:00`;
+      return `${t.getDate()}/${t.getMonth() + 1}`; };
+    if (chart) chart.destroy();
+    chart = new Chart($('chart'), {
+      type: 'line',
+      data: { datasets: [
+        { label: 'الأعلى', data: hi, borderWidth: 0, pointRadius: 0, borderColor: 'transparent', fill: false },
+        { label: 'الأدنى', data: lo, borderWidth: 0, pointRadius: 0, borderColor: 'transparent', backgroundColor: 'rgba(11,78,162,.13)', fill: '-1' },
+        { label: 'المتوسط', data: avg, borderColor: '#0B4EA2', borderWidth: 2, pointRadius: 0, tension: .2, fill: false },
+      ] },
+      options: {
+        animation: false, maintainAspectRatio: false, parsing: false, normalized: true, spanGaps: false,
+        interaction: { mode: 'index', intersect: false },
+        plugins: { legend: { display: false },
+          tooltip: { rtl: true, callbacks: { title: it => fmtFull(it[0].parsed.x),
+            label: it => `${it.dataset.label}: ${fmtNum(it.parsed.y)}${f && f.unit ? ' ' + f.unit : ''}` },
+            filter: it => it.datasetIndex === 2 || c.bucket > 1.5 } },
+        scales: { x: { type: 'linear', min: d.from, max: d.to, ticks: { maxTicksLimit: 7, callback: tick } },
+                  y: { ticks: { maxTicksLimit: 6 } } } } });
+  }
+  $('chartjs').addEventListener('load', () => { if (pendingChart) { const d = pendingChart; pendingChart = null; renderChart(d); } });
+
+  function renderRows(rows, more, next) {
+    const body = $('rows');
+    if (!rows.length && !body.children.length) {
+      body.innerHTML = `<tr><td colspan="${COLS}" class="text-center text-muted py-4">لا قراءات في هذه الفترة</td></tr>`;
+    }
+    body.insertAdjacentHTML('beforeend', rows.map(r => `<tr>
+      <td class="ltr">${r.id !== null ? r.id : `<span class="avg-tag" title="متوسط ${r.avg} قراءة في هذه الدقيقة">متوسط دقيقة</span>`}</td>
+      <td class="ltr">${fmtFull(r.t)}</td>
+      ${FIELDS.map(f => `<td class="ltr">${fmtVal(r.v[f.key])}</td>`).join('')}</tr>`).join(''));
+    nextBefore = more ? next : null;
+    $('more').hidden = !more;
+    const shown = body.querySelectorAll('tr td.ltr:first-child').length;
+    $('rowsNote').textContent = shown ? `المعروض ${shown.toLocaleString('en-US')} — الأحدث أولاً` : '';
+  }
+  $('more').onclick = async () => {
+    if (!nextBefore) return;
+    $('more').disabled = true;
+    try { const d = await getJson(query({ part: 'rows', before: nextBefore })); renderRows(d.rows, d.more, d.next); }
+    catch (e) { alert(e.message); }
+    $('more').disabled = false;
+  };
+
+  document.querySelectorAll('#presets .chip').forEach(c => c.onclick = e => { e.preventDefault(); preset(c.dataset.p); load(); });
+  $('rangeForm').onsubmit = e => { e.preventDefault(); document.querySelectorAll('#presets .chip').forEach(x => x.classList.remove('active')); load(); };
+  $('field').onchange = async () => {             // تغيير الحقل يعيد الرسم والإحصاء فقط
+    if (!current) return load();
+    history.replaceState(null, '', `?${query()}`);
+    $('chartNote').textContent = 'جارٍ التحميل…';
+    try { const d = await getJson(query({ part: 'chart' })); current.chart = d.chart; renderStats(d.chart); renderChart(d); }
+    catch (e) { $('chartNote').textContent = e.message; }
+  };
+
+  const qs = new URLSearchParams(location.search);
+  if (qs.get('field') && [...$('field').options].some(o => o.value === qs.get('field'))) $('field').value = qs.get('field');
+  if (qs.get('from') && qs.get('to')) { $('from').value = qs.get('from'); $('to').value = qs.get('to'); load(false); }
+  else if (LAST && Date.now() - LAST > 86400000) { setRange(new Date(LAST - 86400000), new Date(LAST + 60000)); load(false); }
+  else { preset('day'); load(false); }
+})();
+</script>
+{% endblock %}

@@ -159,6 +159,9 @@ IOT_MQTT_ACL_FILE = os.environ.get("IOT_MQTT_ACL_FILE", "")
 IOT_MQTT_PUBLIC_HOST = os.environ.get("IOT_MQTT_PUBLIC_HOST", "itcenterstore.com")
 # البث اللحظي: المتصفح يتصل بالوسيط عبر WebSocket (nginx ← Mosquitto 127.0.0.1:9001)
 IOT_MQTT_WS_URL = os.environ.get("IOT_MQTT_WS_URL", f"wss://{IOT_MQTT_PUBLIC_HOST}/iot/ws")
+# دورة حياة الاشتراك: فترة سماح تبقى فيها قراءات الخطة المدفوعة بعد انتهائها، وأرشفة الحساب الخامل
+IOT_GRACE_DAYS = int(os.environ.get("IOT_GRACE_DAYS", "30"))
+IOT_ARCHIVE_DAYS = int(os.environ.get("IOT_ARCHIVE_DAYS", "180"))
 SESSION_COOKIE_SECURE = env_bool("SESSION_COOKIE_SECURE", not DEBUG)
 CSRF_COOKIE_SECURE = env_bool("CSRF_COOKIE_SECURE", not DEBUG)
 SESSION_COOKIE_HTTPONLY = True

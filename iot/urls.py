@@ -6,9 +6,12 @@ app_name = 'iot'
 
 urlpatterns = [
     path('', views.landing, name='landing'),
+    path('terms/', views.terms, name='terms'),
     path('app/', views.app_home, name='app'),
     path('app/channel/<int:pk>/', views.channel_detail, name='channel'),
     path('app/channel/<int:pk>/export.csv', views.export_csv, name='export'),
+    path('app/channel/<int:pk>/history/', views.channel_history, name='history'),
+    path('app/channel/<int:pk>/history/data/', views.channel_history_data, name='history_data'),
     path('app/d/<int:pk>/', views.dashboard_view, name='dashboard'),
     path('app/d/<int:pk>/data/', views.dashboard_data, name='dashboard_data'),
     path('app/field/<int:pk>/set/', views.control_set, name='control_set'),

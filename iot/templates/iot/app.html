@@ -23,7 +23,8 @@
 <main class="iot-wrap">
   {% include 'iot/_nav.html' %}
 
-  {% if expiring %}<div class="alert alert-warning py-2">اشتراكك ينتهي خلال {{ account.days_left }} يوم. <a href="{% url 'iot:plans' %}" class="alert-link">جدّد الآن</a> حتى لا ترجع للخطة المجانية.</div>{% endif %}
+  {% if expiring %}<div class="alert alert-warning py-2">اشتراكك ينتهي {% if account.days_left %}خلال {{ account.days_left|ar_days }}{% else %}خلال أقل من يوم{% endif %} ({{ account.plan_expires_at|date:"Y-m-d" }}). <a href="{% url 'iot:plans' %}" class="alert-link">جدّد الآن</a> حتى لا ترجع للخطة المجانية.</div>{% endif %}
+  {% if grace %}<div class="alert alert-warning py-2">انتهى اشتراكك في «{{ account.plan.name }}» يوم {{ account.plan_expires_at|date:"Y-m-d" }} فرجع حسابك للخطة المجانية (الأجهزة والحقول الزائدة متوقفة دون حذف). قراءاتك القديمة محفوظة حتى <b>{{ grace|date:"Y-m-d" }}</b> — <a href="{% url 'iot:plans' %}" class="alert-link">جدّد</a> لاستعادة كل شيء.</div>{% endif %}
   {% for p in payments %}{% if p.status == 'pending' %}
     <div class="alert alert-info py-2">طلب اشتراك «{{ p.plan }}» لـ {{ p.months }} شهر بانتظار تأكيد الإدارة.</div>
   {% elif p.status == 'rejected' and forloop.first %}
@@ -67,10 +68,10 @@
     <div class="dev">
       <div><a class="nm" href="{% url 'iot:channel' c.pk %}">{{ c.name }}</a>
         <div class="sub">رقم {{ c.pk }} · {{ c.fields.all|length }} حقول</div></div>
-      <div>{% if c.frozen %}<span class="status frozen">متجمّد</span>{% elif c.online %}<span class="status on">متصل</span>{% else %}<span class="status">غير متصل</span>{% endif %}</div>
+      <div>{% if account.archived_at %}<span class="status frozen">مؤرشف</span>{% elif c.frozen %}<span class="status frozen">متجمّد</span>{% elif c.online %}<span class="status on">متصل</span>{% else %}<span class="status">غير متصل</span>{% endif %}</div>
       <div class="vals c-vals">{% for f, val in c.vals %}<span>{{ f.name }}: <b>{{ val|iot_val }}{% if val is not None and f.unit %} {{ f.unit }}{% endif %}</b></span>{% empty %}<span class="sub">لا حقول بعد</span>{% endfor %}</div>
       <div class="sub c-time">{% if c.last_entry_id %}{{ c.last_activity|ago }}{% else %}لم يرسل بعد{% endif %}</div>
-      <div><a class="btn btn-outline-primary btn-sm" href="{% url 'iot:channel' c.pk %}">فتح</a></div>
+      <div class="d-flex gap-1"><a class="btn btn-outline-primary btn-sm" href="{% url 'iot:history' c.pk %}">السجل</a><a class="btn btn-outline-primary btn-sm" href="{% url 'iot:channel' c.pk %}">فتح</a></div>
     </div>
     {% endfor %}
     {% else %}

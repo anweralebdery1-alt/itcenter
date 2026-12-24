@@ -13,13 +13,14 @@
 {% with page_title=channel.name crumb='الأجهزة' %}
 <main class="iot-wrap">
   {% include 'iot/_nav.html' %}
-  {% if frozen %}<div class="alert alert-warning py-2">هذا الجهاز خارج حد خطتك الحالية فلا يستقبل قراءات حتى ترقّي خطتك أو تحذف جهازاً آخر. بياناته محفوظة.</div>{% endif %}
+  {% if frozen and not account.archived_at %}<div class="alert alert-warning py-2">هذا الجهاز خارج حد خطتك الحالية فلا يستقبل قراءات حتى ترقّي خطتك أو تحذف جهازاً آخر. بياناته محفوظة.</div>{% endif %}
 
   <div class="d-flex align-items-center gap-3 flex-wrap mb-1 muted-note">
     {% if frozen %}<span class="status frozen">متجمّد</span>{% elif online %}<span class="status on">متصل</span>{% else %}<span class="status">غير متصل</span>{% endif %}
     <span>رقم الجهاز: <b class="ltr" style="color:var(--ink)">{{ channel.pk }}</b></span>
     <span>آخر قراءة: <b style="color:var(--ink)">{{ last_at|default:"لم يرسل بعد" }}</b></span>
     <span>عدد القراءات: <b style="color:var(--ink)">{{ channel.last_entry_id }}</b></span>
+    <a class="btn btn-outline-primary btn-sm ms-auto" href="{% url 'iot:history' channel.pk %}">{% iot_icon 'trend' 16 %} سجل القراءات</a>
   </div>
 
   <nav class="filter-strip tabs-strip" id="tabs">
@@ -45,7 +46,8 @@
       {% endfor %}
     </div>
     <div class="iot-section"><span>آخر القراءات</span>
-      {% if plan.export %}<a class="btn btn-outline-primary btn-sm" href="{% url 'iot:export' channel.pk %}">{% iot_icon 'download' 16 %} تصدير Excel</a>{% endif %}</div>
+      <span class="d-flex gap-2"><a class="btn btn-outline-primary btn-sm" href="{% url 'iot:history' channel.pk %}">السجل الكامل</a>
+      {% if plan.export %}<a class="btn btn-outline-primary btn-sm" href="{% url 'iot:export' channel.pk %}">{% iot_icon 'download' 16 %} تصدير Excel</a>{% endif %}</span></div>
     <div class="panel" style="overflow:auto">
       <table class="table iot-table">
         <thead><tr><th>#</th><th>الوقت</th>{% for f in fields %}<th>{{ f.name }}</th>{% endfor %}</tr></thead>

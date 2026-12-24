@@ -6,7 +6,7 @@
 {% with nav='plans' page_title='الخطط والاشتراك' %}
 <main class="iot-wrap">
   {% include 'iot/_nav.html' %}
-  <p class="muted-note mt-2">الدفع بتحويل إلى رقم الماستر ثم رفع صورة الوصل، وتتفعّل الخطة بعد تأكيد الإدارة. عند انتهاء الاشتراك ترجع للخطة المجانية دون حذف بياناتك.</p>
+  <p class="muted-note mt-2">الدفع بتحويل إلى رقم الماستر ثم رفع صورة الوصل، وتتفعّل الخطة بعد تأكيد الإدارة. عند انتهاء الاشتراك ترجع للخطة المجانية دون حذف بياناتك. <a href="{% url 'iot:terms' %}" class="fw-bold">شروط الاستخدام</a></p>
   <div class="row g-3 mt-2">
     {% for p in plans %}
     <div class="col-md-4">

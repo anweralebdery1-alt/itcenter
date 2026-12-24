@@ -10,8 +10,19 @@ import secrets
 import uuid as uuid_module
 from datetime import timedelta
 
+from django.conf import settings
 from django.db import models
 from django.utils import timezone
+
+
+def grace_days():
+    """أيام تبقى فيها قراءات الخطة المدفوعة بعد انتهائها، فلا يخسر من يجدّد متأخراً تاريخه."""
+    return getattr(settings, 'IOT_GRACE_DAYS', 30)
+
+
+def archive_days():
+    """حساب بلا قراءات وبلا دخول هذه المدة يُؤرشف (تتوقف أجهزته وتبقى إعداداته)."""
+    return getattr(settings, 'IOT_ARCHIVE_DAYS', 180)
 
 
 def new_key():
@@ -62,6 +73,12 @@ class IotAccount(models.Model):
                              verbose_name='الخطة المدفوعة')
     plan_expires_at = models.DateTimeField(null=True, blank=True, verbose_name='تنتهي في')
     created_at = models.DateTimeField(auto_now_add=True)
+    last_seen_at = models.DateTimeField(null=True, blank=True, verbose_name='آخر دخول للمنصة')
+    archived_at = models.DateTimeField(null=True, blank=True, verbose_name='مؤرشف منذ',
+                                       help_text='حساب خامل: أجهزته متوقفة وإعداداته محفوظة حتى يعيد تفعيله')
+    # تذكير انتهاء الاشتراك: لأي تاريخ انتهاء أُرسل، وآخر مرحلة (7 أيام ← يوم ← انتهى=0)
+    notice_for = models.DateTimeField(null=True, blank=True, editable=False)
+    notice_stage = models.PositiveSmallIntegerField(null=True, blank=True, editable=False)
 
     class Meta:
         verbose_name = 'حساب'
@@ -82,6 +99,34 @@ class IotAccount(models.Model):
         if not self.paid_active():
             return 0
         return max(0, (self.plan_expires_at - timezone.now()).days)
+
+    def grace_until(self):
+        """نهاية فترة السماح بعد انتهاء الاشتراك (None إن لم يشترك قط)."""
+        if not (self.plan_id and self.plan_expires_at):
+            return None
+        return self.plan_expires_at + timedelta(days=grace_days())
+
+    def in_grace(self, now=None):
+        now = now or timezone.now()
+        until = self.grace_until()
+        return bool(until and not self.paid_active(now) and now < until)
+
+    def retention_plan(self, now=None):
+        """الخطة التي تُحسب بها مدة حفظ القراءات: المدفوعة ما دامت سارية أو في فترة السماح."""
+        now = now or timezone.now()
+        if self.paid_active(now) or self.in_grace(now):
+            free = IotPlan.free()
+            if self.plan.keep_days >= free.keep_days:
+                return self.plan
+            return free
+        return self.effective_plan()
+
+    def last_activity(self):
+        """آخر نشاط: دخول المنصة أو قراءة/كتابة/اتصال أي جهاز (وتاريخ الإنشاء كحد أدنى)."""
+        times = [self.created_at, self.last_seen_at]
+        for channel in self.channels.all():
+            times.append(channel.last_activity())
+        return max([t for t in times if t], default=None)
 
 
 class Channel(models.Model):
@@ -225,6 +270,7 @@ class IotPayment(models.Model):
     created_at = models.DateTimeField(auto_now_add=True, verbose_name='التاريخ')
     reviewed_at = models.DateTimeField(null=True, blank=True)
     reviewed_by = models.CharField(max_length=60, blank=True)
+    terms_at = models.DateTimeField(null=True, blank=True, verbose_name='وافق على شروط الاستخدام في')
 
     class Meta:
         ordering = ('-created_at',)
@@ -244,7 +290,8 @@ class IotPayment(models.Model):
                  else now)
         account.plan = self.plan
         account.plan_expires_at = start + timedelta(days=30 * self.months)
-        account.save(update_fields=['plan', 'plan_expires_at'])
+        account.archived_at = None          # الدفع يعيد تفعيل الحساب المؤرشف
+        account.save(update_fields=['plan', 'plan_expires_at', 'archived_at'])
         self.status = self.APPROVED
         self.reviewed_at = now
         self.reviewed_by = (by or '')[:60]

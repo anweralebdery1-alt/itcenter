@@ -1,0 +1,62 @@
+{% extends 'store/base.html' %}
+{% load iot_tags %}
+{% block title %}شروط الاستخدام — منصة إنترنت الأشياء{% endblock %}
+{% block meta_description %}شروط استخدام منصة إنترنت الأشياء: الاشتراك والتجديد، ما يحدث عند انتهاء المدة، حفظ القراءات، والحسابات غير المستخدمة.{% endblock %}
+{% block extra_css %}{% include 'iot/_style.html' %}
+<style>
+  .terms { padding: 22px 24px; line-height: 2; font-size: 15px; color: #1f2937; }
+  .terms h2 { font-size: 18px; font-weight: 800; margin: 22px 0 6px; display: flex; gap: 10px; align-items: center; }
+  .terms h2:first-of-type { margin-top: 0; }
+  .terms h2 .no { width: 28px; height: 28px; border-radius: 50%; background: #eef3fb; color: var(--blue); font-size: 14px;
+                  display: inline-grid; place-items: center; flex: none; }
+  .terms ul { margin: 0; padding-inline-start: 22px; }
+  .terms li { margin-bottom: 4px; }
+  .terms .note { background: var(--soft); border-radius: 10px; padding: 10px 14px; font-size: 14px; color: #334155; margin-top: 18px; }
+</style>{% endblock %}
+{% block content %}
+<main class="iot-wrap" style="max-width:860px">
+  <div class="iot-crumb"><a href="{% url 'iot:landing' %}">منصة إنترنت الأشياء</a> / شروط الاستخدام</div>
+  <div class="iot-title"><h1>شروط الاستخدام</h1></div>
+
+  <article class="panel terms mt-2">
+    <h2><span class="no">1</span> الاشتراك والتجديد</h2>
+    <ul>
+      <li>كل شهر في الاشتراك 30 يوماً، تبدأ من يوم تأكيد الإدارة لوصل الدفع.</li>
+      <li>التجديد بنفس الخطة قبل انتهائها يُضاف إلى المدة المتبقية، فلا تخسر أي يوم.</li>
+      <li>نذكّرك بإشعار على هاتفك قبل انتهاء الاشتراك بـ7 أيام، ثم قبله بيوم، وعند انتهائه (إذا فعّلت الإشعارات من «منصتي»).</li>
+    </ul>
+
+    <h2><span class="no">2</span> عند انتهاء المدة المدفوعة</h2>
+    <ul>
+      <li>يتحول الحساب تلقائياً إلى <b>الخطة المجانية</b> حتى تجدّد اشتراكك.</li>
+      <li>يستمر في العمل {% if free.max_channels == 1 %}أول جهاز{% else %}أول {{ free.max_channels }} أجهزة{% endif %} وأول {{ free.max_fields }} حقول، وأقل فترة بين قراءتين {{ free.min_interval|secs }} {% if free.min_interval > 2 and free.min_interval <= 10 %}ثوانٍ{% else %}ثانية{% endif %}.</li>
+      <li>الأجهزة والحقول الزائدة <b>تتوقف ولا تُحذف</b>، وتعود كما كانت فور التجديد.</li>
+      <li>تتوقف مزايا الخطط المدفوعة كالبث اللحظي وتصدير البيانات.</li>
+    </ul>
+
+    <h2><span class="no">3</span> حفظ القراءات</h2>
+    <ul>
+      <li>تُحفظ القراءات كما أرسلها جهازك {{ free.raw_days }} أيام، ثم تبقى بمتوسط كل دقيقة حتى نهاية مدة الحفظ في خطتك:
+        المجانية {{ free.keep_days }} يوماً{% for p in paid_plans %}، و«{{ p.name }}» {{ p.keep_days }} يوماً{% endfor %}. ما هو أقدم يُحذف نهائياً.</li>
+      <li>بعد انتهاء الاشتراك تبقى قراءاتك بمدة حفظ خطتك المدفوعة <b>{{ grace_days }} يوماً</b> (فترة سماح)، فإن جدّدت خلالها وجدت تاريخك كاملاً.</li>
+      <li>بعد فترة السماح تُطبَّق مدة حفظ المجانية ({{ free.keep_days }} يوماً) ويُحذف ما هو أقدم منها.</li>
+      <li>يمكنك في أي وقت تصفّح سجل قراءاتك لأي فترة محفوظة، وتصديره إلى Excel في الخطط المدفوعة.</li>
+    </ul>
+
+    <h2><span class="no">4</span> الحساب غير المستخدم</h2>
+    <ul>
+      <li>إذا مرّت {{ archive_months }} أشهر دون أن يرسل أي من أجهزتك قراءة ودون أن تدخل المنصة، <b>يُؤرشف الحساب</b>.</li>
+      <li>في الأرشفة يتوقف اتصال أجهزتك، وتبقى إعداداتك محفوظة: الأجهزة وأسماء الحقول واللوحات والتنبيهات والمفاتيح.</li>
+      <li>تُعيد تفعيل الحساب بنفسك بزر «إعادة تفعيل» عند دخولك، أو تلقائياً عند تأكيد أي اشتراك.</li>
+      <li>لا يُحذف حسابك أو إعداداته إلا بطلب منك.</li>
+    </ul>
+
+    <div class="note">بإرسال وصل الدفع فأنت توافق على هذه الشروط. لأي استفسار تواصل معنا عبر الدردشة في الموقع.</div>
+  </article>
+
+  <div class="text-center mt-3">
+    {% if logged_in %}<a class="btn btn-orange" href="{% url 'iot:plans' %}">الخطط والاشتراك</a>
+    {% else %}<a class="btn btn-orange" href="{% url 'iot:landing' %}#plans">الخطط</a>{% endif %}
+  </div>
+</main>
+{% endblock %}
