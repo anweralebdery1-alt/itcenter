@@ -31,7 +31,12 @@
     "url": "{{ request.scheme }}://{{ request.get_host }}/",
     {% if settings.logo %}"logo": "{{ request.scheme }}://{{ request.get_host }}{{ settings.logo.url }}",{% endif %}
     {% if settings.phone %}"telephone": "{{ settings.phone|escapejs }}",{% endif %}
-    {% if settings.address %}"address": "{{ settings.address|escapejs }}",{% endif %}
+    {% if settings.phone or settings.phone2 %}"contactPoint": [{% if settings.phone %}{"@type": "ContactPoint", "telephone": "{{ settings.phone|escapejs }}", "contactType": "sales", "areaServed": "IQ", "availableLanguage": ["ar", "en"]}{% endif %}{% if settings.phone and settings.phone2 %}, {% endif %}{% if settings.phone2 %}{"@type": "ContactPoint", "telephone": "{{ settings.phone2|escapejs }}", "contactType": "sales", "areaServed": "IQ", "availableLanguage": ["ar", "en"]}{% endif %}],{% endif %}
+    "address": {"@type": "PostalAddress", {% if settings.address %}"streetAddress": "{{ settings.address|escapejs }}", {% endif %}"addressLocality": "النجف", "addressCountry": "IQ"},
+    "areaServed": {"@type": "Country", "name": "العراق"},
+    "currenciesAccepted": "IQD",
+    "paymentAccepted": "Cash on delivery",
+    "knowsAbout": ["Arduino", "ESP32", "Raspberry Pi", "إلكترونيات", "روبوت", "إنترنت الأشياء", "مشاريع التخرج"],
     "description": "{{ settings.meta_description|default:settings.tagline|escapejs }}"
   }
   </script>

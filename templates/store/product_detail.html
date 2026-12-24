@@ -21,6 +21,8 @@
     "url": "{{ request.build_absolute_uri }}",
     "priceCurrency": "IQD",
     "price": "{{ product.sell_price|floatformat:0 }}",
+    "itemCondition": "https://schema.org/NewCondition",
+    "seller": {"@type": "Store", "name": "{{ settings.site_name|default:'مركز آي تي للتطوير والتدريب'|escapejs }}"},
     "availability": "{% if product.quantity > 0 %}https://schema.org/InStock{% else %}https://schema.org/OutOfStock{% endif %}"
   }
 }

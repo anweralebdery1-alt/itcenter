@@ -162,6 +162,8 @@ IOT_MQTT_WS_URL = os.environ.get("IOT_MQTT_WS_URL", f"wss://{IOT_MQTT_PUBLIC_HOS
 # دورة حياة الاشتراك: فترة سماح تبقى فيها قراءات الخطة المدفوعة بعد انتهائها، وأرشفة الحساب الخامل
 IOT_GRACE_DAYS = int(os.environ.get("IOT_GRACE_DAYS", "30"))
 IOT_ARCHIVE_DAYS = int(os.environ.get("IOT_ARCHIVE_DAYS", "180"))
+# IndexNow (Bing/Yandex): مفتاح عام يُنشر في /<key>.txt — فارغ = معطّل
+INDEXNOW_KEY = os.environ.get("INDEXNOW_KEY", "")
 SESSION_COOKIE_SECURE = env_bool("SESSION_COOKIE_SECURE", not DEBUG)
 CSRF_COOKIE_SECURE = env_bool("CSRF_COOKIE_SECURE", not DEBUG)
 SESSION_COOKIE_HTTPONLY = True

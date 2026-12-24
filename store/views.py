@@ -750,10 +750,21 @@ def graduation_projects(request):
     return render(request, 'store/graduation_projects.html', context)
 
 
+# أدوات تحليل المنافسين ومراقبة الأسعار — لا تجلب زبوناً. محركات البحث ومساعدات الذكاء الاصطناعي
+# (Google وBing وChatGPT وClaude وPerplexity وغيرها) مرحّب بها كلها ولا تُذكر هنا عمداً.
+COMPETITOR_BOTS = (
+    'AhrefsBot', 'AhrefsSiteAudit', 'SemrushBot', 'SiteAuditBot', 'MJ12bot', 'DotBot', 'rogerbot',
+    'DataForSeoBot', 'BLEXBot', 'serpstatbot', 'Barkrowler', 'SEOkicks', 'MegaIndex', 'linkdexbot',
+    'spbot', 'Screaming Frog SEO Spider', 'Prisync', 'Price2Spy', 'Pricefy', 'PriceSpider', 'Competera',
+    'Minderest', 'HTTrack',
+)
+
+
 def robots_txt(request):
     from django.http import HttpResponse
-    sitemap_url = request.build_absolute_uri('/sitemap.xml')
+    base = f'https://{request.get_host()}'
     lines = [
+        '# محركات البحث ومساعدات الذكاء الاصطناعي مرحّب بها',
         'User-agent: *',
         'Allow: /',
         'Disallow: /admin/',
@@ -764,9 +775,78 @@ def robots_txt(request):
         'Disallow: /r/',
         'Disallow: /pos/',
         'Disallow: /invoice/',
-        f'Sitemap: {sitemap_url}',
+        '',
+        '# أدوات تحليل المنافسين ومراقبة الأسعار',
+        *[f'User-agent: {bot}' for bot in COMPETITOR_BOTS],
+        'Disallow: /',
+        '',
+        f'Sitemap: {base}/sitemap.xml',
+        f'# دليل الموقع للمساعدات الذكية: {base}/llms.txt',
     ]
-    return HttpResponse('\n'.join(lines), content_type='text/plain')
+    return HttpResponse('\n'.join(lines) + '\n', content_type='text/plain')
+
+
+def llms_txt(request):
+    """دليل الموقع لمساعدات الذكاء الاصطناعي (معيار llms.txt): من نحن، كيف يُبحث عن منتج، والأقسام.
+    بلا أسعار عمداً — المساعد يقرأ السعر المحدّث من صفحة المنتج، ولا نسهّل سحب قائمة الأسعار كاملة."""
+    from django.http import HttpResponse
+    site = SiteSettings.load() if hasattr(SiteSettings, 'load') else SiteSettings.objects.first()
+    base = f'https://{request.get_host()}'
+    name = getattr(site, 'site_name', '') or 'مركز آي تي للتطوير والتدريب'
+    lines = [f'# {name} — IT Center ({request.get_host()})', '',
+             '> متجر إلكترونيات في النجف، العراق: أردوينو وESP32 وراسبيري باي وحساسات ومحركات وقطع روبوت '
+             'ومكونات إلكترونية، مع دورات تدريبية وفيديوهات مشاريع تعليمية، ومساعدة في مشاريع التخرج، '
+             'ومنصة إنترنت أشياء لربط الأجهزة. Electronics store in Najaf, Iraq (Arduino, ESP32, sensors, '
+             'robotics parts), training courses, project videos, graduation-project help and an IoT platform.', '']
+    info = []
+    if getattr(site, 'address', ''):
+        info.append(f'- العنوان: {site.address} (العراق)')
+    phones = [f'{getattr(site, "phone_label", "") or "د. أنور"} {site.phone}' if getattr(site, 'phone', '') else '',
+              f'{getattr(site, "phone2_label", "") or "د. مهند"} {site.phone2}' if getattr(site, 'phone2', '') else '']
+    phones = [p for p in phones if p]
+    if phones:
+        info.append('- الهاتف وواتساب: ' + '، '.join(phones))
+    try:
+        info.append(f'- التوصيل داخل العراق: {site.delivery_fee_text()}')
+    except Exception:
+        pass
+    info += ['- العملة: الدينار العراقي (IQD). السعر والتوفر المحدّثان في صفحة كل منتج.',
+             '- الطلب من الموقع مباشرة أو بالتواصل عبر الهاتف/واتساب، والدفع عند الاستلام متاح.']
+    lines += ['## معلومات أساسية', *info, '']
+    lines += ['## كيف تجد منتجاً',
+              f'- البحث: {base}/?search=ESP32 (يقبل العربية والإنجليزية ورقم SKU)',
+              f'- صفحة المنتج: {base}/product/<id>/ — الاسم والسعر والتوفر والمواصفات والصور',
+              f'- كل المنتجات المتوفرة: {base}/sitemap.xml', '']
+    cats = Category.objects.filter(is_active=True, parent__isnull=True).order_by('order', 'name')[:40]
+    if cats:
+        lines.append('## الأقسام')
+        lines += [f'- [{c.name}]({base}/?view=electronics&category={c.id})' for c in cats]
+        lines.append('')
+    popular = (Product.objects.storefront().filter(quantity__gt=0)
+               .order_by('-views_count', '-updated_at')[:40])
+    if popular:
+        lines.append('## منتجات مطلوبة')
+        lines += [f'- [{p.name}]({base}{p.get_absolute_url()})' for p in popular]
+        lines.append('')
+    lines += ['## خدمات',
+              f'- [الدورات التدريبية]({base}/courses/): أردوينو وإلكترونيات وبرمجة، حضورياً في النجف',
+              f'- [فيديوهات تعليمية]({base}/videos/): مشاريع أردوينو مع المكونات وطريقة التوصيل والكود',
+              f'- [مساعدة في مشاريع التخرج]({base}/graduation-projects/): أجهزة طبية، حاسبات، اتصالات، ميكاترونكس',
+              f'- [منصة إنترنت الأشياء]({base}/iot/): ربط ESP32 وأردوينو بالإنترنت، لوحات وتنبيهات؛ '
+              f'دليل البرمجة للمساعدات: {base}/iot/llms.txt',
+              f'- [حول المركز]({base}/about/)', '']
+    response = HttpResponse('\n'.join(lines), content_type='text/markdown; charset=utf-8')
+    response['Cache-Control'] = 'public, max-age=3600'
+    return response
+
+
+def indexnow_key(request, key):
+    """ملف التحقق لـ IndexNow (Bing وYandex وغيرها) — يثبت أن الموقع لنا قبل قبول إشعاراتنا."""
+    from django.http import HttpResponse
+    expected = getattr(settings, 'INDEXNOW_KEY', '')
+    if not expected or key != expected:
+        raise Http404
+    return HttpResponse(expected, content_type='text/plain')
 
 
 def install_app(request):

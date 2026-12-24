@@ -1990,3 +1990,74 @@ class OtpSendTests(TestCase):
         self.assertEqual(r.status_code, 200)
         self.assertContains(r, 'تعذر إرسال رمز التحقق')
         self.assertContains(r, 'جارٍ إرسال الرمز')                # زر يتعطّل بعد أول ضغطة
+
+
+@override_settings(STATICFILES_STORAGE='django.contrib.staticfiles.storage.StaticFilesStorage')
+class AiVisibilityTests(TestCase):
+    """منع أدوات المنافسين فقط، ودعم الظهور في محركات البحث ومساعدات الذكاء الاصطناعي."""
+
+    def setUp(self):
+        from .models import SiteSettings
+        site = SiteSettings.load()
+        site.phone, site.phone2, site.address = '07815453320', '07807468016', 'نجف-شارع الجنسية'
+        site.save()
+        self.product = Product.objects.create(name='ESP32 Dev Board', sell_price=11000, quantity=5, reviewed=True)
+
+    def test_robots_blocks_only_competitor_tools(self):
+        text = self.client.get('/robots.txt').content.decode()
+        self.assertIn('User-agent: AhrefsBot', text)
+        self.assertIn('User-agent: SemrushBot', text)
+        for friendly in ('GPTBot', 'ClaudeBot', 'PerplexityBot', 'Googlebot', 'bingbot', 'OAI-SearchBot'):
+            self.assertNotIn(friendly, text)
+        self.assertIn('/llms.txt', text)
+        self.assertIn('Sitemap: https://', text)
+
+    def test_llms_txt_describes_store_without_prices(self):
+        r = self.client.get('/llms.txt')
+        self.assertEqual(r['Content-Type'], 'text/markdown; charset=utf-8')
+        text = r.content.decode()
+        self.assertIn('07815453320', text)
+        self.assertIn(f'/product/{self.product.pk}/', text)
+        self.assertIn('/iot/llms.txt', text)
+        self.assertNotIn('11,000', text)
+        self.assertNotIn('11000', text)
+
+    def test_structured_data_is_valid_json(self):
+        import re as _re
+        for url in ('/', self.product.get_absolute_url()):
+            html = self.client.get(url).content.decode()
+            blocks = _re.findall(r'<script type="application/ld\+json">(.*?)</script>', html, _re.S)
+            self.assertTrue(blocks)
+            for block in blocks:
+                data = json.loads(block)
+                if data.get('@type') == 'Store':
+                    self.assertEqual(data['address']['addressCountry'], 'IQ')
+                    self.assertEqual(len(data['contactPoint']), 2)
+                if data.get('@type') == 'Product':
+                    self.assertEqual(data['offers']['priceCurrency'], 'IQD')
+
+    def test_sitemap_includes_courses_and_iot(self):
+        from .models import Course
+        Course.objects.create(title='دورة أردوينو')
+        text = self.client.get('/sitemap.xml').content.decode()
+        self.assertIn('/courses/', text)
+        self.assertIn('/iot/', text)
+        self.assertIn('/graduation-projects/', text)
+
+    def test_indexnow_key_and_submit(self):
+        from unittest import mock
+        from django.core.management import call_command
+        key = 'a' * 32
+        self.assertEqual(self.client.get(f'/{key}.txt').status_code, 404)        # معطّل بلا مفتاح
+        with override_settings(INDEXNOW_KEY=key):
+            r = self.client.get(f'/{key}.txt')
+            self.assertEqual((r.status_code, r.content.decode()), (200, key))
+            self.assertEqual(self.client.get(f'/{"b" * 32}.txt').status_code, 404)
+            with mock.patch('requests.post') as post:
+                post.return_value.status_code = 200
+                out = io.StringIO()
+                call_command('indexnow_ping', '--all', stdout=out)
+                body = post.call_args.kwargs['json']
+                self.assertEqual(body['host'], 'itcenterstore.com')
+                self.assertIn(f'https://itcenterstore.com/product/{self.product.pk}/', body['urlList'])
+                self.assertTrue(all(u.startswith('https://itcenterstore.com/') for u in body['urlList']))
