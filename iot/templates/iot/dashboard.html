@@ -1,6 +1,6 @@
 {% extends 'store/base.html' %}
 {% load iot_tags %}
-{% block title %}{{ dashboard.name }} — إنترنت الأشياء{% endblock %}
+{% block title %}{{ dashboard.name }} — ITCenter IoT{% endblock %}
 {% block extra_css %}{% include 'iot/_style.html' %}
 <style>
   .dash-bar { display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap; margin: 4px 0 14px; }
@@ -22,9 +22,9 @@
   .lamp { width: 58px; height: 58px; border-radius: 50%; background: #e2e8f0; border: 4px solid #f1f5f9; transition: .25s; }
   .lamp.on { background: #22c55e; border-color: #dcfce7; box-shadow: 0 0 0 6px rgba(34,197,94,.12); }
   .sw { width: 84px; height: 42px; border-radius: 99px; background: #cbd5e1; border: 0; position: relative; cursor: pointer; transition: .2s; }
-  .sw::after { content: ''; position: absolute; top: 4px; right: 4px; width: 34px; height: 34px; border-radius: 50%; background: #fff;
+  .sw::after { content: ''; position: absolute; top: 4px; left: 4px; width: 34px; height: 34px; border-radius: 50%; background: #fff;
                box-shadow: 0 1px 4px rgba(0,0,0,.25); transition: .2s; }
-  .sw.on { background: var(--blue); } .sw.on::after { right: 46px; }
+  .sw.on { background: var(--blue); } .sw.on::after { left: 46px; }
   .sw-label { font-weight: 800; margin-top: 8px; text-align: center; font-size: 14px; }
   .push { min-width: 120px; padding: 14px 22px; border-radius: var(--radius-sm); border: 0; font-family: inherit; font-weight: 800; font-size: 15px;
           color: #fff; background: linear-gradient(135deg, var(--orange), var(--orange-dark)); cursor: pointer; }
@@ -32,7 +32,7 @@
   .sl { width: 100%; padding: 0 4px; } .sl input[type=range] { width: 100%; accent-color: var(--blue); }
   .sl .v { text-align: center; font-size: 28px; font-weight: 800; direction: ltr; }
   .chartbox { width: 100%; height: 200px; position: relative; }
-  .edit-tools { display: none; gap: 4px; position: absolute; top: 10px; left: 10px; }
+  .edit-tools { display: none; gap: 4px; position: absolute; top: 10px; right: 10px; }
   body.editing .edit-tools { display: flex; }
   .edit-tools button { border: 1px solid var(--line); background: #fff; border-radius: 8px; width: 30px; height: 30px; cursor: pointer;
                        color: #475569; display: grid; place-items: center; padding: 0; }
@@ -53,56 +53,56 @@
     .big { font-size: 27px; } .big small { font-size: 13px; }
     .lamp { width: 40px; height: 40px; border-width: 3px; }
     .push { min-width: 0; width: 100%; padding: 11px 8px; font-size: 14px; }
-    .sw { width: 70px; height: 36px; } .sw::after { width: 28px; height: 28px; } .sw.on::after { right: 38px; }
+    .sw { width: 70px; height: 36px; } .sw::after { width: 28px; height: 28px; } .sw.on::after { left: 38px; }
     .chartbox { height: 170px; } .livebox { height: 190px; }
     .sl .v { font-size: 22px; }
   }
 </style>{% endblock %}
 {% block content %}
-{% with page_title=dashboard.name crumb='اللوحات' %}
-<main class="iot-wrap">
+{% with page_title=dashboard.name crumb='Dashboards' %}
+<main class="iot-wrap iot-en" dir="ltr" lang="en">
   {% include 'iot/_nav.html' %}
   <div class="dash-bar">
     <span class="d-flex gap-3 flex-wrap">
-      <span class="live" id="live"><i></i>تحديث تلقائي كل {{ interval|secs }} ثانية</span>
-      {% if live %}<span class="live stream" id="stream" hidden><i></i><span id="streamText">البث اللحظي: جارٍ الاتصال</span></span>{% endif %}
+      <span class="live" id="live"><i></i>Auto-refresh every {{ interval|secs }} s</span>
+      {% if live %}<span class="live stream" id="stream" hidden><i></i><span id="streamText">Live stream: connecting</span></span>{% endif %}
     </span>
     <span class="d-flex gap-2">
-      <button class="btn btn-outline-primary btn-sm" id="editBtn" type="button">{% iot_icon 'edit' 16 %} تعديل اللوحة</button>
+      <button class="btn btn-outline-primary btn-sm" id="editBtn" type="button">{% iot_icon 'edit' 16 %} Edit dashboard</button>
     </span>
   </div>
   <span id="dname" hidden>{{ dashboard.name }}</span>
 
   <div class="panel p-3 mb-3" id="addPanel">
     <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
-      <div class="fw-bold">إضافة أداة</div>
+      <div class="fw-bold">Add a widget</div>
       <div class="d-flex gap-2">
-        <button class="btn btn-outline-primary btn-sm" id="renameDash" type="button">تغيير اسم اللوحة</button>
-        <button class="btn btn-outline-danger btn-sm" id="delDash" type="button">حذف اللوحة</button>
+        <button class="btn btn-outline-primary btn-sm" id="renameDash" type="button">Rename</button>
+        <button class="btn btn-outline-danger btn-sm" id="delDash" type="button">Delete dashboard</button>
       </div>
     </div>
     <div class="row g-2 align-items-end">
-      <div class="col-md-4"><label class="form-label">الحقل</label><select class="form-select" id="fField"></select></div>
-      <div class="col-md-3"><label class="form-label">نوع الأداة</label><select class="form-select" id="fKind"></select></div>
-      <div class="col-md-3"><label class="form-label">العنوان (اختياري)</label><input class="form-control" id="fTitle" maxlength="60"></div>
-      <div class="col-md-2" id="oMinutes"><label class="form-label">مدة الرسم</label><select class="form-select" id="fMinutes">{% for m, label in windows %}<option value="{{ m }}" {% if m == 60 %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
-      <div class="col-md-2" id="oThreshold"><label class="form-label">يضيء عند ≥</label><input class="form-control ltr" id="fThreshold" value="1"></div>
-      <div class="col-md-3" id="oOnOff"><label class="form-label">قيمة التشغيل / الإطفاء</label>
+      <div class="col-md-4"><label class="form-label">Field</label><select class="form-select" id="fField"></select></div>
+      <div class="col-md-3"><label class="form-label">Widget type</label><select class="form-select" id="fKind"></select></div>
+      <div class="col-md-3"><label class="form-label">Title (optional)</label><input class="form-control" id="fTitle" maxlength="60"></div>
+      <div class="col-md-2" id="oMinutes"><label class="form-label">Time span</label><select class="form-select" id="fMinutes">{% for m, label in windows %}<option value="{{ m }}" {% if m == 60 %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
+      <div class="col-md-2" id="oThreshold"><label class="form-label">Lights up at ≥</label><input class="form-control ltr" id="fThreshold" value="1"></div>
+      <div class="col-md-3" id="oOnOff"><label class="form-label">On / off values</label>
         <div class="d-flex gap-2"><input class="form-control ltr" id="fOn" value="1"><input class="form-control ltr" id="fOff" value="0"></div></div>
-      <div class="col-md-2" id="oValue"><label class="form-label">قيمة الضغطة</label><input class="form-control ltr" id="fValue" value="1"></div>
-      <div class="col-md-2" id="oStep"><label class="form-label">خطوة المنزلق</label><input class="form-control ltr" id="fStep" value="1"></div>
-      <div class="col-md-2" id="oSeconds"><label class="form-label">مدة الرسم</label><select class="form-select" id="fSeconds"><option value="10">10 ثوانٍ</option><option value="30" selected>30 ثانية</option><option value="60">دقيقة</option></select></div>
+      <div class="col-md-2" id="oValue"><label class="form-label">Press value</label><input class="form-control ltr" id="fValue" value="1"></div>
+      <div class="col-md-2" id="oStep"><label class="form-label">Slider step</label><input class="form-control ltr" id="fStep" value="1"></div>
+      <div class="col-md-2" id="oSeconds"><label class="form-label">Time span</label><select class="form-select" id="fSeconds"><option value="10">10 s</option><option value="30" selected>30 s</option><option value="60">1 min</option></select></div>
       <div class="col-md-3 d-flex align-items-center gap-3">
-        <label class="d-flex align-items-center gap-1 fw-bold" style="font-size:13.5px;white-space:nowrap"><input type="checkbox" id="fWide" class="form-check-input m-0"> عريضة</label>
-        <button class="btn btn-orange flex-grow-1" id="addBtn" type="button">إضافة الأداة</button>
+        <label class="d-flex align-items-center gap-1 fw-bold" style="font-size:13.5px;white-space:nowrap"><input type="checkbox" id="fWide" class="form-check-input m-0"> Wide</label>
+        <button class="btn btn-orange flex-grow-1" id="addBtn" type="button">Add widget</button>
       </div>
     </div>
-    <div class="muted-note mt-2">المفتاح والزر والمنزلق تحتاج حقلاً نوعه «تحكم» — تغيّره من صفحة الجهاز ← الحقول.
-      {% if realtime %}«الرسم اللحظي» يعرض ما يرسله الجهاز على موضوع البث اللحظي (حتى 50 قراءة في الثانية) ولا يُخزَّن.{% else %}«الرسم اللحظي» (حتى 50 قراءة في الثانية) متاح في الخطة الاحترافية.{% endif %}</div>
+    <div class="muted-note mt-2">Switches, buttons and sliders need a field of type "Control" — change it on the device page → Fields.
+      {% if realtime %}The "Live chart" shows what the device sends on its live topic (up to 50 readings per second); it is not stored.{% else %}The "Live chart" (up to 50 readings per second) is available on the Pro plan.{% endif %}</div>
   </div>
 
   <div class="wgrid" id="grid"></div>
-  <div class="panel empty-box" id="empty" style="display:none"><b>اللوحة فارغة</b>اضغط «تعديل اللوحة» ثم أضف رسماً بيانياً أو عدّاداً أو زر تحكم.</div>
+  <div class="panel empty-box" id="empty" style="display:none"><b>This dashboard is empty</b>Press "Edit dashboard", then add a chart, a gauge or a control button.</div>
 </main>
 {% endwith %}
 {{ widgets_json|json_script:"wjson" }}
@@ -141,7 +141,7 @@
     const r = await fetch(url, { method: 'POST', credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json', 'X-CSRFToken': CSRF }, body: JSON.stringify(body) });
     let d = {}; try { d = await r.json(); } catch (e) {}
-    if (!d.ok) throw new Error(d.error || 'خطأ');
+    if (!d.ok) throw new Error(d.error || 'Error');
     return d;
   }
 
@@ -172,10 +172,10 @@
       case 'gauge': return `<div id="g${w.id}">${gaugeSvg(w, null)}</div>`;
       case 'number': return `<div class="big" id="n${w.id}">—</div>`;
       case 'lamp': return `<div class="lamp" id="l${w.id}"></div>`;
-      case 'switch': return `<div><button class="sw" id="s${w.id}" aria-label="تشغيل/إطفاء"></button><div class="sw-label" id="sl${w.id}">—</div></div>`;
+      case 'switch': return `<div><button class="sw" id="s${w.id}" aria-label="On/off"></button><div class="sw-label" id="sl${w.id}">—</div></div>`;
       case 'button': return `<button class="push" id="b${w.id}">${esc(w.title)}</button>`;
       case 'live': return LIVE ? `<div class="livebox"><canvas id="lc${w.id}"></canvas></div>`
-                               : `<div class="muted-note text-center">${REALTIME ? 'البث اللحظي غير متاح مؤقتاً' : 'الرسم اللحظي متاح في الخطة الاحترافية'}</div>`;
+                               : `<div class="muted-note text-center">${REALTIME ? 'Live stream is temporarily unavailable' : 'The live chart is available on the Pro plan'}</div>`;
       case 'slider': {
         const min = num(w.min) ?? 0, max = num(w.max) ?? 100, step = num(w.options.step) ?? 1;
         return `<div class="sl"><div class="v" id="sv${w.id}">—</div><input type="range" id="r${w.id}" min="${min}" max="${max}" step="${step}"></div>`;
@@ -188,8 +188,8 @@
     for (const k in charts) delete charts[k];
     const multi = new Set(WIDGETS.map(w => w.channel)).size > 1;      // اسم الجهاز فقط إن جمعت اللوحة أكثر من جهاز
     $('grid').innerHTML = WIDGETS.map(w => `<div class="w ${w.wide ? 'wide' : ''} k-${w.kind}" id="w${w.id}">
-      <div class="edit-tools"><button data-a="move" data-dir="up" title="تقديم">${ICON.up}</button><button data-a="move" data-dir="down" title="تأخير">${ICON.down}</button>
-        <button data-a="resize" title="عريضة / عادية">${ICON.wide}</button><button data-a="delete" class="del" title="حذف">${ICON.del}</button></div>
+      <div class="edit-tools"><button data-a="move" data-dir="up" title="Move up">${ICON.up}</button><button data-a="move" data-dir="down" title="Move down">${ICON.down}</button>
+        <button data-a="resize" title="Wide / normal">${ICON.wide}</button><button data-a="delete" class="del" title="Delete">${ICON.del}</button></div>
       ${w.kind === 'button' ? '' : `<div class="wt">${esc(w.title)}</div>`}${multi ? `<div class="wc">${esc(w.channel_name)}</div>` : ''}
       <div class="wb">${body(w)}</div><div class="age" id="a${w.id}"></div></div>`).join('');
     $('empty').style.display = WIDGETS.length ? 'none' : 'block';
@@ -201,7 +201,7 @@
   function bind(w) {
     const el = $('w' + w.id);
     el.querySelectorAll('.edit-tools button').forEach(b => b.onclick = async () => {
-      if (b.dataset.a === 'delete' && !confirm('حذف هذه الأداة؟')) return;
+      if (b.dataset.a === 'delete' && !confirm('Delete this widget?')) return;
       try { await post(location.pathname, { action: b.dataset.a, widget: w.id, dir: b.dataset.dir }); }
       catch (e) { alert(e.message); return; }
       if (b.dataset.a === 'delete') WIDGETS = WIDGETS.filter(x => x.id !== w.id);
@@ -240,9 +240,9 @@
          : d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: mins <= 60 ? '2-digit' : undefined });
   }
   function ago(at) {
-    if (!at) return { text: 'لا قراءة بعد', stale: true };
+    if (!at) return { text: 'No reading yet', stale: true };
     const s = Math.max(0, (Date.now() - new Date(at).getTime()) / 1000);
-    const text = s < 60 ? `منذ ${Math.round(s)} ث` : s < 3600 ? `منذ ${Math.round(s / 60)} د` : s < 86400 ? `منذ ${Math.round(s / 3600)} س` : `منذ ${Math.round(s / 86400)} يوم`;
+    const text = s < 60 ? `${Math.round(s)} s ago` : s < 3600 ? `${Math.round(s / 60)} min ago` : s < 86400 ? `${Math.round(s / 3600)} h ago` : `${Math.round(s / 86400)} d ago`;
     return { text, stale: s > Math.max(30, interval * 3) };
   }
   function apply(w, row) {
@@ -255,7 +255,7 @@
     if (w.kind === 'number') $('n' + w.id).innerHTML = v === null || v === undefined ? '—' : `${esc(num(v) !== null ? +Number(v).toFixed(3) : v)} <small>${esc(w.unit || '')}</small>`;
     if (w.kind === 'gauge') $('g' + w.id).innerHTML = gaugeSvg(w, v);
     if (w.kind === 'lamp') $('l' + w.id).classList.toggle('on', isOn(w, v));
-    if (w.kind === 'switch') { const on = isOn(w, v); $('s' + w.id).classList.toggle('on', on); $('sl' + w.id).textContent = on ? 'تشغيل' : 'إطفاء'; }
+    if (w.kind === 'switch') { const on = isOn(w, v); $('s' + w.id).classList.toggle('on', on); $('sl' + w.id).textContent = on ? 'On' : 'Off'; }
     if (w.kind === 'slider' && state[w.id] !== 'dragging' && v !== null && v !== undefined) { $('r' + w.id).value = v; $('sv' + w.id).textContent = v; }
     if (w.kind === 'chart' && charts[w.id]) {
       const ds = charts[w.id].data.datasets[0];
@@ -369,9 +369,9 @@
     el.hidden = !list.length;
     const up = list.some(([, c]) => c.up);
     el.classList.toggle('on', up);
-    let text = up ? 'البث اللحظي متصل' : 'البث اللحظي: جارٍ الاتصال';
+    let text = up ? 'Live stream connected' : 'Live stream: connecting';
     const known = list.filter(([pk]) => pk in devOnline);
-    if (up && list.length === 1 && known.length) text += devOnline[known[0][0]] ? ' · الجهاز متصل' : ' · الجهاز غير متصل';
+    if (up && list.length === 1 && known.length) text += devOnline[known[0][0]] ? ' · device online' : ' · device offline';
     $('streamText').textContent = text;
   }
   function onLive(topic, text) {
@@ -440,10 +440,10 @@
       g.beginPath(); g.moveTo(padL, y); g.lineTo(W - padR, y); g.stroke();
       g.fillText(String(+v.toFixed(2)), padL - 6, y);
     }
-    g.textAlign = 'center'; g.textBaseline = 'top'; g.direction = 'rtl';
-    for (let s = 0; s <= win / 1000 + 1e-9; s += win / 5000) g.fillText(s === 0 ? 'الآن' : `${+s.toFixed(1)} ث`, X(tEnd - s * 1000), H - padB + 6);
+    g.textAlign = 'center'; g.textBaseline = 'top';
+    for (let s = 0; s <= win / 1000 + 1e-9; s += win / 5000) g.fillText(s === 0 ? 'now' : `-${+s.toFixed(1)} s`, X(tEnd - s * 1000), H - padB + 6);
     g.direction = 'ltr';
-    if (!pts.length) { g.textBaseline = 'middle'; g.font = '13px Tajawal, sans-serif'; g.fillText('بانتظار البث من الجهاز…', padL + pw / 2, padT + ph / 2); return; }
+    if (!pts.length) { g.textBaseline = 'middle'; g.font = '13px Tajawal, sans-serif'; g.fillText('Waiting for the device stream…', padL + pw / 2, padT + ph / 2); return; }
     let first = 0; while (first < pts.length - 1 && pts[first + 1].t < tStart) first++;
     g.save(); g.beginPath(); g.rect(padL, padT, pw, ph); g.clip();
     g.beginPath();
@@ -460,8 +460,8 @@
       if (w.kind !== 'live') return;
       const age = $('a' + w.id); if (!age) return;
       const t = liveAt[w.id], s = t ? (Date.now() - t) / 1000 : null, pk = livePeak[w.id];
-      age.textContent = t ? (s < 2 ? 'مباشر' : `آخر بث منذ ${Math.round(s)} ث`) + (pk !== null && pk !== undefined ? ` · أعلى قيمة ${+pk.toFixed(2)} ${w.unit || ''}` : '')
-                          : 'لم يصل بث بعد — الجهاز يرسل على موضوع البث اللحظي';
+      age.textContent = t ? (s < 2 ? 'Live' : `Last stream ${Math.round(s)} s ago`) + (pk !== null && pk !== undefined ? ` · peak ${+pk.toFixed(2)} ${w.unit || ''}` : '')
+                          : 'No stream yet — the device sends on its live topic';
       age.classList.toggle('stale', !t || s > 3);
     }), 500);
   }
@@ -470,10 +470,10 @@
   const editHtml = $('editBtn').innerHTML;
   $('editBtn').onclick = () => { document.body.classList.toggle('editing');
     const on = document.body.classList.contains('editing');
-    $('editBtn').innerHTML = on ? 'إنهاء التعديل' : editHtml;
+    $('editBtn').innerHTML = on ? 'Done editing' : editHtml;
     $('editBtn').classList.toggle('btn-blue', on); $('editBtn').classList.toggle('btn-outline-primary', !on); };
-  $('fField').innerHTML = FIELDS.length ? FIELDS.map(f => `<option value="${f.id}" data-kind="${f.kind}">${esc(f.label)}${f.kind === 'control' ? ' (تحكم)' : ''}${f.frozen ? ' — متجمّد' : ''}</option>`).join('')
-                                        : '<option value="">أضف جهازاً وحقولاً أولاً</option>';
+  $('fField').innerHTML = FIELDS.length ? FIELDS.map(f => `<option value="${f.id}" data-kind="${f.kind}">${esc(f.label)}${f.kind === 'control' ? ' (control)' : ''}${f.frozen ? ' — paused' : ''}</option>`).join('')
+                                        : '<option value="">Add a device and fields first</option>';
   function kindsFor() {
     const opt = $('fField').selectedOptions[0], ctl = opt && opt.dataset.kind === 'control';
     const list = ctl ? ['switch', 'button', 'slider', 'number', 'lamp', 'chart', 'gauge'] : ['chart', 'gauge', 'number', 'lamp'];
@@ -503,9 +503,9 @@
     try { const d = await post(location.pathname, body); WIDGETS.push(d.widget); $('fTitle').value = ''; draw(); }
     catch (e) { alert(e.message); }
   };
-  $('delDash').onclick = async () => { if (!confirm('حذف هذه اللوحة؟ (الأجهزة وبياناتها لا تُحذف)')) return;
+  $('delDash').onclick = async () => { if (!confirm('Delete this dashboard? (Devices and their data are not deleted)')) return;
     try { const d = await post(location.pathname, { action: 'delete_dashboard' }); location.href = d.redirect; } catch (e) { alert(e.message); } };
-  $('renameDash').onclick = async () => { const n = prompt('اسم اللوحة', $('dname').textContent.trim()); if (!n) return;
+  $('renameDash').onclick = async () => { const n = prompt('Dashboard name', $('dname').textContent.trim()); if (!n) return;
     try { await post(location.pathname, { action: 'rename', name: n }); location.reload(); } catch (e) { alert(e.message); } };
 
   if (!WIDGETS.length) $('editBtn').click();

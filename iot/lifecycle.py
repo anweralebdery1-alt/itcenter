@@ -26,10 +26,14 @@ def days_ar(n):
     return f'{n} أيام' if 3 <= n <= 10 else f'{n} يوماً'
 
 
+def days_en(n):
+    return '1 day' if n == 1 else f'{n} days'
+
+
 def free_summary():
     free = IotPlan.free()
-    devices = 'أول جهاز' if free.max_channels == 1 else f'أول {free.max_channels} أجهزة'
-    return f'{devices} و{free.max_fields} حقول'
+    devices = 'your first device' if free.max_channels == 1 else f'your first {free.max_channels} devices'
+    return f'{devices} and {free.max_fields} fields'
 
 
 def _stage(account, now):
@@ -51,15 +55,15 @@ def _notice(account, stage, now):
     expires = timezone.localtime(account.plan_expires_at)
     if stage == 7:
         days = math.ceil((account.plan_expires_at - now).total_seconds() / 86400)
-        return ('⏳ اشتراكك ينتهي قريباً',
-                f'خطة «{plan}» تنتهي {expires:%Y-%m-%d} (خلال {days_ar(days)}). جدّد حتى لا يرجع حسابك للخطة المجانية.')
+        return ('⏳ Your plan ends soon',
+                f'Your {plan} plan ends on {expires:%Y-%m-%d} (in {days_en(days)}). Renew to keep it from dropping to the Free plan.')
     if stage == 1:
-        return ('⏳ اشتراكك ينتهي خلال 24 ساعة',
-                f'خطة «{plan}» تنتهي {expires:%Y-%m-%d %H:%M}. جدّد الآن حتى لا يرجع حسابك للخطة المجانية.')
+        return ('⏳ Your plan ends within 24 hours',
+                f'Your {plan} plan ends on {expires:%Y-%m-%d %H:%M}. Renew now to keep it from dropping to the Free plan.')
     grace = timezone.localtime(account.grace_until())
-    return ('⌛ انتهى اشتراكك',
-            f'رجع حسابك للخطة المجانية: {free_summary()} تعمل والباقي متوقف دون حذف. '
-            f'قراءاتك القديمة محفوظة حتى {grace:%Y-%m-%d} — جدّد لاستعادة كل شيء.')
+    return ('⌛ Your plan has ended',
+            f'Your account is back on the Free plan: {free_summary()} keep working, the rest is paused (nothing is deleted). '
+            f'Your older readings are kept until {grace:%Y-%m-%d} — renew to get everything back.')
 
 
 def remind_expiring(now=None):
@@ -98,10 +102,10 @@ def archive_idle(now=None):
         if not IotAccount.objects.filter(pk=account.pk, archived_at__isnull=True).update(archived_at=now):
             continue
         months = max(1, round(archive_days() / 30))
-        body = (f'لم يصل شيء من أجهزتك ولم تدخل المنصة منذ {months} أشهر، فأوقفنا اتصال أجهزتك. '
-                'إعداداتك محفوظة — ادخل «منصتي» واضغط «إعادة تفعيل».')
-        AlertLog.objects.create(account=account, message=('🗄️ أُرشف حسابك — ' + body)[:250])
-        alerts.send_push(account.pk, '🗄️ أُرشف حسابك في منصة إنترنت الأشياء', body, '/iot/app/', f'iot-archive-{account.pk}')
+        body = (f'No data from your devices and no sign-in for {months} months, so your devices were disconnected. '
+                'Your settings are kept — open My IoT and press "Reactivate".')
+        AlertLog.objects.create(account=account, message=('🗄️ Account archived — ' + body)[:250])
+        alerts.send_push(account.pk, '🗄️ Your IoT account was archived', body, '/iot/app/', f'iot-archive-{account.pk}')
         archived.append(account.pk)
     if archived:
         mqtt.write_auth_files()

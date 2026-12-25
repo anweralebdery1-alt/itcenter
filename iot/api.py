@@ -117,14 +117,14 @@ def control(request):
     data = _params(request)
     channel = _channel_for_write(_key(request, data))
     if channel is None:
-        return _json({'error': 'مفتاح غير صحيح'}, status=401)
+        return _json({'error': 'Invalid API key'}, status=401)
     plan = channel.account.effective_plan()
     if not _is_active(channel, plan):
-        return _json({'error': 'الجهاز خارج حد خطتك'}, status=403)
+        return _json({'error': 'This device is outside your plan limit'}, status=403)
     try:
         core.take_slot(channel.pk, plan.min_interval, field='last_read_at')
     except core.RateLimited as limited:
-        return _json({'error': 'أسرع من حد خطتك', 'retry_after': limited.wait}, status=429,
+        return _json({'error': 'Too fast for your plan', 'retry_after': limited.wait}, status=429,
                      Retry_After=str(int(limited.wait + 0.99)))
     fields = core.active_numbers(channel, plan)
     last = channel.last_values or {}
@@ -143,14 +143,14 @@ def _read_guard(request, pk, min_interval=None):
     data = _params(request)
     channel = _channel_for_read(pk, _key(request, data))
     if channel is None:
-        return None, None, None, _json({'error': 'مفتاح غير صحيح'}, status=401)
+        return None, None, None, _json({'error': 'Invalid API key'}, status=401)
     plan = channel.account.effective_plan()
     if not _is_active(channel, plan):
-        return None, None, None, _json({'error': 'الجهاز خارج حد خطتك'}, status=403)
+        return None, None, None, _json({'error': 'This device is outside your plan limit'}, status=403)
     try:
         core.take_slot(channel.pk, max(plan.min_interval, min_interval or 0), field='last_read_at')
     except core.RateLimited as limited:
-        return None, None, None, _json({'error': 'أسرع من حد خطتك', 'retry_after': limited.wait}, status=429,
+        return None, None, None, _json({'error': 'Too fast for your plan', 'retry_after': limited.wait}, status=429,
                                        Retry_After=str(int(limited.wait + 0.99)))
     return channel, plan, data, None
 
@@ -196,7 +196,7 @@ def field_feed(request, pk, number):
         return error
     fields = core.active_numbers(channel, plan)
     if number not in fields:
-        return _json({'error': 'حقل غير موجود'}, status=404)
+        return _json({'error': 'Field not found'}, status=404)
     rows = list(channel.entries.order_by('-created_at').values_list('entry_id', 'created_at', 'values')[:_results(data)])
     rows.reverse()
     return _json({'channel': _channel_meta(channel, fields),
@@ -209,7 +209,7 @@ def field_last(request, pk, number, fmt='txt'):
         return error
     fields = core.active_numbers(channel, plan)
     if number not in fields:
-        return _text('', status=404) if fmt == 'txt' else _json({'error': 'حقل غير موجود'}, status=404)
+        return _text('', status=404) if fmt == 'txt' else _json({'error': 'Field not found'}, status=404)
     last = channel.last_values or {}
     value = last.get(str(number))
     if fmt == 'txt':

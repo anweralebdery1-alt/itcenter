@@ -110,6 +110,6 @@ def check_offline(now=None):
         gone = (offline_mqtt and channel.mqtt_status_at and now - channel.mqtt_status_at >= timedelta(minutes=rule.threshold)) \
             or (channel.mqtt_status != 'online' and last and now - last >= timedelta(minutes=rule.threshold))
         if gone and _cooled(rule, now):
-            fire(rule, f'الجهاز «{channel.name}» منقطع منذ أكثر من {rule.threshold:g} دقيقة', now, sync=True)
+            fire(rule, f'Device "{channel.name}" has been offline for more than {rule.threshold:g} min', now, sync=True)
             fired += 1
     return fired

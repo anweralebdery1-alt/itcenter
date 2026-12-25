@@ -61,7 +61,7 @@ class IotPlan(models.Model):
     def free(cls):
         plan = cls.objects.filter(code='free').first()
         if plan is None:      # احتياط: لا يتعطل شيء لو حُذفت الخطة المجانية بالخطأ
-            plan = cls(code='free', name='مجانية', max_fields=3, max_channels=1, min_interval=10,
+            plan = cls(code='free', name='Free', max_fields=3, max_channels=1, min_interval=10,
                        max_dashboards=1, raw_days=7, keep_days=30)
         return plan
 
@@ -169,7 +169,7 @@ class Channel(models.Model):
 
 class ChannelField(models.Model):
     SENSOR, CONTROL = 'sensor', 'control'
-    KINDS = [(SENSOR, 'قراءة (حساس)'), (CONTROL, 'تحكم (زر/منزلق)')]
+    KINDS = [(SENSOR, 'Sensor (reading)'), (CONTROL, 'Control (button/slider)')]
     channel = models.ForeignKey(Channel, on_delete=models.CASCADE, related_name='fields')
     number = models.PositiveSmallIntegerField(verbose_name='رقم الحقل')
     name = models.CharField(max_length=60, verbose_name='الاسم')
@@ -232,9 +232,9 @@ class Dashboard(models.Model):
 
 class Widget(models.Model):
     KINDS = [
-        ('chart', '📈 رسم بياني'), ('gauge', '⏲️ عدّاد دائري'), ('number', '🔢 رقم'),
-        ('lamp', '💡 مصباح حالة'), ('switch', '🔘 مفتاح تشغيل/إطفاء'), ('button', '👆 زر ضغطة'),
-        ('slider', '🎚️ منزلق قيمة'), ('live', '〰️ رسم لحظي'),
+        ('chart', 'Chart'), ('gauge', 'Gauge'), ('number', 'Number'),
+        ('lamp', 'Status lamp'), ('switch', 'On/off switch'), ('button', 'Push button'),
+        ('slider', 'Slider'), ('live', 'Live chart'),
     ]
     CONTROL_KINDS = ('switch', 'button', 'slider')
     dashboard = models.ForeignKey(Dashboard, on_delete=models.CASCADE, related_name='widgets')
@@ -311,8 +311,8 @@ class IotSettings(models.Model):
     card_number = models.CharField(max_length=40, blank=True, verbose_name='رقم الماستر كارد للتحويل')
     card_holder = models.CharField(max_length=80, blank=True, verbose_name='اسم صاحب البطاقة')
     instructions = models.TextField(blank=True, verbose_name='تعليمات الدفع',
-                                    default='حوّل المبلغ إلى رقم الماستر أعلاه، ثم ارفع صورة وصل التحويل. '
-                                            'تتفعّل الخطة بعد تأكيد الإدارة (عادة خلال ساعات).')
+                                    default='Transfer the amount to the card number above, then upload a photo of the receipt. '
+                                            'Your plan starts once we confirm it (usually within a few hours).')
 
     class Meta:
         verbose_name = 'إعدادات المنصة'
@@ -329,7 +329,7 @@ class IotSettings(models.Model):
 
 class AlertRule(models.Model):
     ABOVE, BELOW, EQUAL, OFFLINE = 'above', 'below', 'equal', 'offline'
-    KINDS = [(ABOVE, 'أعلى من'), (BELOW, 'أقل من'), (EQUAL, 'يساوي'), (OFFLINE, 'الجهاز منقطع أكثر من (دقيقة)')]
+    KINDS = [(ABOVE, 'Above'), (BELOW, 'Below'), (EQUAL, 'Equals'), (OFFLINE, 'Device offline for more than (min)')]
     account = models.ForeignKey(IotAccount, on_delete=models.CASCADE, related_name='alerts')
     channel = models.ForeignKey(Channel, on_delete=models.CASCADE, related_name='alerts')
     field = models.ForeignKey(ChannelField, null=True, blank=True, on_delete=models.CASCADE, related_name='alerts')
@@ -348,7 +348,7 @@ class AlertRule(models.Model):
 
     def describe(self):
         if self.kind == self.OFFLINE:
-            return f'«{self.channel.name}» منقطع أكثر من {self.threshold:g} دقيقة'
+            return f'"{self.channel.name}" offline for more than {self.threshold:g} min'
         sign = {'above': '>', 'below': '<', 'equal': '='}[self.kind]
         unit = f' {self.field.unit}' if self.field and self.field.unit else ''
         return f'{self.field.name if self.field else "?"} {sign} {self.threshold:g}{unit} ({self.channel.name})'
@@ -377,12 +377,12 @@ class Schedule(models.Model):
     class Meta:
         ordering = ('at', 'pk')
 
-    DAY_NAMES = ('الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت', 'الأحد')
+    DAY_NAMES = ('Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun')
 
     def days_label(self):
         if self.days == '0123456':
-            return 'كل يوم'
-        return '، '.join(self.DAY_NAMES[int(d)] for d in self.days if d.isdigit() and int(d) < 7)
+            return 'Every day'
+        return ', '.join(self.DAY_NAMES[int(d)] for d in self.days if d.isdigit() and int(d) < 7)
 
 
 class CustomerPush(models.Model):

@@ -23,8 +23,8 @@ from .models import (AlertLog, AlertRule, Channel, ChannelField, CustomerPush, D
                      IotPlan, IotSettings, Schedule, Widget, archive_days, grace_days)
 
 MONTH_CHOICES = (1, 3, 6, 12)
-CHART_WINDOWS = ((10, '10 دقائق'), (60, 'ساعة'), (360, '6 ساعات'), (1440, 'يوم'), (10080, 'أسبوع'),
-                 (43200, 'شهر'), (129600, '3 أشهر'))
+CHART_WINDOWS = ((10, '10 min'), (60, '1 hour'), (360, '6 hours'), (1440, '1 day'), (10080, '1 week'),
+                 (43200, '1 month'), (129600, '3 months'))
 MAX_FIELD_NUMBER = 50
 
 
@@ -48,7 +48,7 @@ def iot_login_required(view):
         account = _account(request)
         if account is None:
             if request.method == 'POST' or request.headers.get('Accept', '').startswith('application/json'):
-                return JsonResponse({'ok': False, 'error': 'سجّل الدخول أولاً'}, status=401)
+                return JsonResponse({'ok': False, 'error': 'Please sign in first'}, status=401)
             request.session['login_next'] = request.get_full_path()
             return redirect('/account/?next=' + quote(request.get_full_path()))
         now = timezone.now()
@@ -112,9 +112,9 @@ def terms(request):
     return render(request, 'iot/terms.html', context)
 
 
-AI_PROMPT = ('أنا أستخدم منصة ITCenter IoT حسب الدليل المرفق. عندي ESP32 وحساس DHT22 على المنفذ 4. '
-             'أريد إرسال الحرارة إلى field1 والرطوبة إلى field2، وزر في اللوحة على field3 يشغّل ريلي على المنفذ 26. '
-             'اكتب الكود كاملاً بمكتبة ITCenterIoT مع شرح التوصيل.')
+AI_PROMPT = ('I use the ITCenter IoT platform (guide attached). I have an ESP32 with a DHT22 sensor on pin 4. '
+             'Send temperature to field1 and humidity to field2, and let a dashboard button on field3 switch a relay on pin 26. '
+             'Write the full code with the ITCenterIoT library and explain the wiring.')
 
 
 def ai_guide(request):
@@ -166,23 +166,23 @@ def app_home(request):
         stats = core.usage(account, plan)
         if action == 'new_channel':
             if stats['channels'] >= plan.max_channels:
-                messages.error(request, f'خطتك تسمح بـ {plan.max_channels} جهاز فقط — رقِّ خطتك لإضافة المزيد.')
+                messages.error(request, f'Your plan allows {plan.max_channels} device(s) — upgrade to add more.')
             else:
-                channel = Channel.objects.create(account=account, name=name or f'جهاز {stats["channels"] + 1}')
+                channel = Channel.objects.create(account=account, name=name or f'Device {stats["channels"] + 1}')
                 if stats['fields'] < plan.max_fields:
-                    ChannelField.objects.create(channel=channel, number=1, name='حساس 1')
+                    ChannelField.objects.create(channel=channel, number=1, name='Sensor 1')
                 return redirect(reverse('iot:channel', args=[channel.pk]) + '#connect')
         elif action == 'unarchive' and account.archived_at:
             account.archived_at = None
             account.save(update_fields=['archived_at'])
             from django.db import transaction
             transaction.on_commit(mqtt.write_auth_files)        # يعود اتصال أجهزته بالوسيط
-            messages.success(request, 'أُعيد تفعيل حسابك — أجهزتك تستقبل البيانات من جديد.')
+            messages.success(request, 'Your account is active again — your devices can send data.')
         elif action == 'new_dashboard':
             if stats['dashboards'] >= plan.max_dashboards:
-                messages.error(request, f'خطتك تسمح بـ {plan.max_dashboards} لوحة فقط.')
+                messages.error(request, f'Your plan allows {plan.max_dashboards} dashboard(s).')
             else:
-                dashboard = Dashboard.objects.create(account=account, name=name or 'لوحتي')
+                dashboard = Dashboard.objects.create(account=account, name=name or 'My dashboard')
                 return redirect('iot:dashboard', pk=dashboard.pk)
         return redirect('iot:app')
     active = set(core.active_channel_ids(account, plan))
@@ -222,14 +222,14 @@ def channel_detail(request, pk):
             channel.name = (request.POST.get('name') or channel.name).strip()[:80]
             channel.description = (request.POST.get('description') or '').strip()[:250]
             channel.save(update_fields=['name', 'description'])
-            messages.success(request, 'حُفظت بيانات الجهاز')
+            messages.success(request, 'Device saved')
         elif action == 'field':
             _save_field(request, channel, plan)
         elif action == 'delete_field':
             field = channel.fields.filter(pk=request.POST.get('field')).first()
             if field:
                 field.delete()
-                messages.success(request, 'حُذف الحقل')
+                messages.success(request, 'Field deleted')
         elif action == 'regen':
             from .models import new_key
             which = request.POST.get('which')
@@ -238,14 +238,14 @@ def channel_detail(request, pk):
             else:
                 channel.read_key = new_key()
             channel.save(update_fields=['write_key', 'read_key'])
-            messages.success(request, 'أُنشئ مفتاح جديد — حدّثه في كود جهازك')
+            messages.success(request, 'New key created — update it in your device code')
         elif action in ('add_alert', 'delete_alert', 'toggle_alert'):
             _alert_action(request, channel, plan, action)
         elif action in ('add_schedule', 'delete_schedule', 'toggle_schedule'):
             _schedule_action(request, channel, plan, action)
         elif action == 'delete_channel' and request.POST.get('confirm') == channel.name:
             channel.delete()
-            messages.success(request, 'حُذف الجهاز وكل بياناته')
+            messages.success(request, 'Device and all its data deleted')
             return redirect('iot:app')
         tab = {'info': 'settings', 'field': 'fields', 'delete_field': 'fields', 'regen': 'connect',
                'add_alert': 'alerts', 'delete_alert': 'alerts', 'toggle_alert': 'alerts',
@@ -286,11 +286,11 @@ def _alert_action(request, channel, plan, action):
     account = channel.account
     if action == 'add_alert':
         if account.alerts.count() >= plan.max_alerts:
-            messages.error(request, f'خطتك تسمح بـ {plan.max_alerts} تنبيه — رقِّ خطتك لإضافة المزيد.')
+            messages.error(request, f'Your plan allows {plan.max_alerts} alert(s) — upgrade to add more.')
             return
         kind = request.POST.get('kind')
         if kind not in dict(AlertRule.KINDS):
-            messages.error(request, 'اختر نوع التنبيه')
+            messages.error(request, 'Choose the alert type')
             return
         threshold = _num(request.POST.get('threshold'))
         field = None
@@ -299,7 +299,7 @@ def _alert_action(request, channel, plan, action):
         else:
             field = channel.fields.filter(pk=request.POST.get('field') or 0).first()
             if field is None or threshold is None:
-                messages.error(request, 'اختر الحقل واكتب القيمة')
+                messages.error(request, 'Choose a field and enter a value')
                 return
         try:
             cooldown = max(1, min(1440, int(request.POST.get('cooldown') or 15)))
@@ -307,7 +307,7 @@ def _alert_action(request, channel, plan, action):
             cooldown = 15
         AlertRule.objects.create(account=account, channel=channel, field=field, kind=kind,
                                  threshold=threshold, cooldown=cooldown)
-        messages.success(request, 'أُضيف التنبيه — تأكد من تفعيل الإشعارات على هاتفك من «منصتي».')
+        messages.success(request, 'Alert added — make sure phone notifications are enabled in My IoT.')
         return
     rule = channel.alerts.filter(pk=request.POST.get('rule') or 0).first()
     if rule and action == 'delete_alert':
@@ -322,8 +322,8 @@ def _schedule_action(request, channel, plan, action):
     account = channel.account
     if action == 'add_schedule':
         if account.schedules.count() >= plan.max_schedules:
-            messages.error(request, 'الجدولة متاحة في الخطة الاحترافية.' if plan.max_schedules == 0
-                           else f'خطتك تسمح بـ {plan.max_schedules} جدولة.')
+            messages.error(request, 'Schedules are available on the Pro plan.' if plan.max_schedules == 0
+                           else f'Your plan allows {plan.max_schedules} schedule(s).')
             return
         field = channel.fields.filter(pk=request.POST.get('field') or 0, kind=ChannelField.CONTROL).first()
         from datetime import datetime
@@ -334,10 +334,10 @@ def _schedule_action(request, channel, plan, action):
         days = ''.join(sorted(set(d for d in request.POST.getlist('days') if d in '0123456')))
         value = (request.POST.get('value') or '').strip()[:64]
         if not field or not at or not days or value == '':
-            messages.error(request, 'اختر حقل التحكم والوقت والأيام والقيمة')
+            messages.error(request, 'Choose the control field, time, days and value')
             return
         Schedule.objects.create(account=account, field=field, at=at, days=days, value=value)
-        messages.success(request, 'أُضيفت الجدولة')
+        messages.success(request, 'Schedule added')
         return
     schedule = Schedule.objects.filter(pk=request.POST.get('schedule') or 0, field__channel=channel).first()
     if schedule and action == 'delete_schedule':
@@ -351,23 +351,23 @@ def _save_field(request, channel, plan):
     field = channel.fields.filter(pk=request.POST.get('field') or 0).first()
     if field is None:
         if core.usage(channel.account, plan)['fields'] >= plan.max_fields:
-            messages.error(request, f'خطتك تسمح بـ {plan.max_fields} حقول فقط (قراءة وتحكم معاً) — رقِّ خطتك.')
+            messages.error(request, f'Your plan allows {plan.max_fields} fields (sensor and control together) — upgrade for more.')
             return
         try:
             number = int(request.POST.get('number') or 0)
         except ValueError:
             number = 0
         if not 1 <= number <= MAX_FIELD_NUMBER or channel.fields.filter(number=number).exists():
-            messages.error(request, 'رقم حقل غير صالح أو مستعمل')
+            messages.error(request, 'Invalid or already used field number')
             return
         field = ChannelField(channel=channel, number=number)
-    field.name = (request.POST.get('name') or f'حقل {field.number}').strip()[:60]
+    field.name = (request.POST.get('name') or f'Field {field.number}').strip()[:60]
     field.kind = request.POST.get('kind') if request.POST.get('kind') in dict(ChannelField.KINDS) else field.kind
     field.unit = (request.POST.get('unit') or '').strip()[:15]
     field.min_value = _num(request.POST.get('min_value'))
     field.max_value = _num(request.POST.get('max_value'))
     field.save()
-    messages.success(request, f'حُفظ الحقل field{field.number}')
+    messages.success(request, f'Field field{field.number} saved')
 
 
 class _Echo:
@@ -413,7 +413,7 @@ def export_csv(request, pk):
     channel = _own_channel(request, pk)
     plan = request.iot.effective_plan()
     if not plan.export:
-        messages.error(request, 'تصدير البيانات متاح في الخطط المدفوعة')
+        messages.error(request, 'Data export is available on paid plans')
         return redirect('iot:channel', pk=channel.pk)
     fields = list(channel.fields.all())
     start = _parse_when(request.GET.get('from'))
@@ -526,7 +526,7 @@ def dashboard_view(request, pk):
         'widgets_json': [_widget_json(w) for w in widgets],
         'fields_json': [{'id': f.pk, 'label': f'{f.channel.name} · field{f.number} {f.name}', 'kind': f.kind,
                          'frozen': f.pk not in allowed} for f in fields],
-        'kinds': [(k, label.split(' ', 1)[-1]) for k, label in Widget.KINDS], 'windows': [(m, label) for m, label in CHART_WINDOWS if m <= max_minutes],
+        'kinds': list(Widget.KINDS), 'windows': [(m, label) for m, label in CHART_WINDOWS if m <= max_minutes],
         'interval': max(plan.min_interval, 1),
         'dashboards': account.dashboards.all(),
         'live': live, 'realtime': plan.realtime,
@@ -541,14 +541,14 @@ def _dashboard_action(request, dashboard, plan):
         field = ChannelField.objects.filter(pk=data.get('field'), channel__account=request.iot).select_related('channel').first()
         kind = data.get('kind')
         if not field or kind not in dict(Widget.KINDS):
-            return JsonResponse({'ok': False, 'error': 'اختر الحقل ونوع الأداة'}, status=400)
+            return JsonResponse({'ok': False, 'error': 'Choose a field and a widget type'}, status=400)
         if kind == 'live' and not plan.realtime:
-            return JsonResponse({'ok': False, 'error': 'الرسم اللحظي متاح في الخطة الاحترافية'}, status=400)
+            return JsonResponse({'ok': False, 'error': 'The live chart is available on the Pro plan'}, status=400)
         if kind in Widget.CONTROL_KINDS and field.kind != ChannelField.CONTROL:
-            return JsonResponse({'ok': False, 'error': 'أدوات التحكم تحتاج حقل «تحكم» — غيّر نوع الحقل من صفحة الجهاز'},
+            return JsonResponse({'ok': False, 'error': 'Control widgets need a control field — change the field type on the device page'},
                                 status=400)
         if dashboard.widgets.count() >= 40:
-            return JsonResponse({'ok': False, 'error': 'وصلت أقصى عدد أدوات في اللوحة'}, status=400)
+            return JsonResponse({'ok': False, 'error': 'This dashboard has the maximum number of widgets'}, status=400)
         options = {}
         for key in ('minutes', 'threshold', 'on', 'off', 'value', 'color', 'step', 'seconds'):
             if data.get(key) not in (None, ''):
@@ -560,7 +560,7 @@ def _dashboard_action(request, dashboard, plan):
     if action in ('delete', 'move', 'resize'):
         widget = dashboard.widgets.filter(pk=data.get('widget')).first()
         if not widget:
-            return JsonResponse({'ok': False, 'error': 'أداة غير موجودة'}, status=404)
+            return JsonResponse({'ok': False, 'error': 'Widget not found'}, status=404)
         if action == 'delete':
             widget.delete()
         elif action == 'resize':
@@ -583,7 +583,7 @@ def _dashboard_action(request, dashboard, plan):
     if action == 'delete_dashboard':
         dashboard.delete()
         return JsonResponse({'ok': True, 'redirect': reverse('iot:app')})
-    return JsonResponse({'ok': False, 'error': 'إجراء غير معروف'}, status=400)
+    return JsonResponse({'ok': False, 'error': 'Unknown action'}, status=400)
 
 
 @iot_login_required
@@ -620,13 +620,13 @@ def control_set(request, pk):
     account = request.iot
     field = get_object_or_404(ChannelField.objects.select_related('channel'), pk=pk, channel__account=account)
     if field.kind != ChannelField.CONTROL:
-        return JsonResponse({'ok': False, 'error': 'هذا الحقل للقراءة فقط'}, status=400)
+        return JsonResponse({'ok': False, 'error': 'This field is read-only'}, status=400)
     if field.pk not in core.active_field_ids(account):
-        return JsonResponse({'ok': False, 'error': 'الحقل خارج حد خطتك'}, status=403)
+        return JsonResponse({'ok': False, 'error': 'This field is outside your plan limit'}, status=403)
     body = _json_body(request)
     value = core.clean_value(body.get('value'))
     if value is None:
-        return JsonResponse({'ok': False, 'error': 'قيمة فارغة'}, status=400)
+        return JsonResponse({'ok': False, 'error': 'Empty value'}, status=400)
     if isinstance(value, (int, float)):
         if field.min_value is not None and value < field.min_value:
             value = field.min_value
@@ -666,20 +666,20 @@ def pay(request):
         receipt = request.FILES.get('receipt')
         error = ''
         if pending:
-            error = 'لديك طلب سابق بانتظار التأييد — انتظر مراجعته أولاً.'
+            error = 'You already have a request waiting for approval.'
         elif not request.POST.get('agree'):
-            error = 'اقرأ شروط الاستخدام ووافق عليها أولاً.'
+            error = 'Please read and accept the terms of use first.'
         elif not receipt:
-            error = 'ارفع صورة وصل التحويل.'
+            error = 'Upload a photo of the transfer receipt.'
         elif receipt.size > 8 * 1024 * 1024:
-            error = 'الصورة كبيرة جداً (الحد 8 ميغابايت).'
+            error = 'The image is too large (max 8 MB).'
         else:
             try:
                 from PIL import Image
                 Image.open(receipt).verify()
                 receipt.seek(0)
             except Exception:
-                error = 'الملف ليس صورة صالحة.'
+                error = 'The file is not a valid image.'
         if error:
             messages.error(request, error)
             return redirect(f"{reverse('iot:pay')}?plan={plan.code}&months={months}")
@@ -694,7 +694,7 @@ def pay(request):
                             tag=f'iotpay-{payment.pk}')
         except Exception:
             pass
-        messages.success(request, 'استلمنا وصل التحويل ✓ — تتفعّل الخطة بعد تأكيد الإدارة.')
+        messages.success(request, 'Receipt received ✓ — your plan starts once we confirm it.')
         return redirect('iot:app')
     context = _base(request)
     context.update({'account': account, 'target': plan, 'months': months, 'amount': amount,
@@ -711,8 +711,8 @@ def push_sw(request):
 self.addEventListener('push', function (e) {
   var d = {};
   try { d = e.data ? e.data.json() : {}; } catch (err) { d = { body: e.data ? e.data.text() : '' }; }
-  e.waitUntil(self.registration.showNotification(d.title || 'منصة إنترنت الأشياء', {
-    body: d.body || '', icon: '/static/icon.png', badge: '/static/icon.png', dir: 'rtl', lang: 'ar',
+  e.waitUntil(self.registration.showNotification(d.title || 'ITCenter IoT', {
+    body: d.body || '', icon: '/static/icon.png', badge: '/static/icon.png', dir: 'auto', lang: 'en',
     tag: d.tag || undefined, renotify: !!d.tag, data: { url: d.url || '/iot/app/' }, vibrate: [120, 60, 120]
   }));
 });
@@ -739,7 +739,7 @@ def push_subscribe(request):
     from store.views import _support_push_endpoint
     if not (isinstance(endpoint, str) and _support_push_endpoint(endpoint)
             and all(isinstance(k, str) and 1 <= len(k) <= 255 for k in (p256dh, auth))):
-        return JsonResponse({'ok': False, 'error': 'اشتراك غير صالح'}, status=400)
+        return JsonResponse({'ok': False, 'error': 'Invalid subscription'}, status=400)
     CustomerPush.objects.update_or_create(endpoint=endpoint, defaults={
         'account': request.iot, 'p256dh': p256dh, 'auth': auth,
         'label': (request.headers.get('User-Agent') or '')[:120]})
@@ -750,10 +750,10 @@ def push_subscribe(request):
 @iot_login_required
 def push_test(request):
     from . import alerts
-    sent = alerts.send_push(request.iot.pk, '🔔 تجربة إشعار', 'الإشعارات تعمل — ستصلك تنبيهات أجهزتك هنا.',
+    sent = alerts.send_push(request.iot.pk, '🔔 Test notification', 'Notifications work — your device alerts will arrive here.',
                             '/iot/app/', 'iot-test')
     return JsonResponse({'ok': bool(sent), 'sent': sent,
-                         'error': '' if sent else 'لا يوجد جهاز مفعَّل للإشعارات بعد'})
+                         'error': '' if sent else 'No phone has notifications enabled yet'})
 
 
 # ---------------------------------------------------------------- مكتبة أردوينو

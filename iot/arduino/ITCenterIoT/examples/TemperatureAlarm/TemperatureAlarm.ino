@@ -1,11 +1,11 @@
-// ITCenterIoT — حساس + تحكم معاً: إرسال الحرارة والرطوبة، ومروحة تُشغَّل من اللوحة
-// (أضف في المنصة تنبيهاً «الحرارة أعلى من 35» ليصلك إشعار على هاتفك)
+// ITCenterIoT — sensor + control together: send temperature and humidity, switch a fan from a dashboard
+// (add an alert "Temperature above 35" on the platform to get a phone notification)
 #include <ITCenterIoT.h>
 
-const char *WIFI_NAME = "اسم_شبكة_الواي_فاي";
-const char *WIFI_PASS = "كلمة_السر";
+const char *WIFI_NAME = "your-wifi-name";
+const char *WIFI_PASS = "your-wifi-password";
 const unsigned long CHANNEL_ID = 0;
-const char *WRITE_KEY = "مفتاح_الكتابة";
+const char *WRITE_KEY = "YOUR_WRITE_KEY";
 const int FAN_PIN = 4;
 
 ITCenterIoT iot;
@@ -16,17 +16,17 @@ void setup() {
   Serial.begin(115200);
   pinMode(FAN_PIN, OUTPUT);
   iot.setInterval(10000);
-  iot.onControl(3, onFan);                 // field3 = المروحة (حقل تحكم)
+  iot.onControl(3, onFan);                 // field3 = fan (control field)
   iot.begin(WIFI_NAME, WIFI_PASS, CHANNEL_ID, WRITE_KEY);
 }
 
 void loop() {
   iot.loop();
   if (iot.ready()) {
-    float temperature = 25.0 + random(-20, 20) / 10.0;   // استبدلها بقراءة DHT22 مثلاً
+    float temperature = 25.0 + random(-20, 20) / 10.0;   // replace with a DHT22 reading, for example
     float humidity = 55.0 + random(-50, 50) / 10.0;
-    iot.set(1, temperature);               // field1 = الحرارة
-    iot.set(2, humidity, 1);               // field2 = الرطوبة
+    iot.set(1, temperature);               // field1 = temperature
+    iot.set(2, humidity, 1);               // field2 = humidity
     iot.send();
   }
 }

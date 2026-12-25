@@ -59,7 +59,7 @@ void ITCenterIoT::begin(const char *wifiName, const char *wifiPass, unsigned lon
 
 void ITCenterIoT::_ensureWifi() {
   if (WiFi.status() == WL_CONNECTED) return;
-  if (millis() - _lastWifiTry > 20000) {      // إعادة محاولة دون تجميد البرنامج
+  if (millis() - _lastWifiTry > 20000) {      // retry without blocking the sketch
     _lastWifiTry = millis();
     WiFi.disconnect();
     WiFi.begin(_wifiName, _wifiPass);
@@ -74,14 +74,14 @@ void ITCenterIoT::_ensureMqtt() {
   String user = String(_channel);
   String willTopic = _base + "status";
   Serial.print(F("[ITCenterIoT] MQTT connecting... "));
-  // وصية الاتصال: إن انقطع الجهاز فجأة ينشر الوسيط «offline» فتعرف المنصة فوراً
+  // Last will: if the device drops suddenly the broker publishes "offline", so the platform knows at once
   if (_mqtt.connect(clientId.c_str(), user.c_str(), _key.c_str(), willTopic.c_str(), 1, true, "offline")) {
     Serial.println(F("connected"));
     _mqtt.publish(willTopic.c_str(), "online", true);
     String controls = _base + "subscribe/fields/+";
     _mqtt.subscribe(controls.c_str(), 1);
   } else {
-    // 4 / 5 = رقم الجهاز أو المفتاح خطأ، أو الجهاز خارج حد خطتك
+    // 4 / 5 = wrong device ID or key, or the device is outside your plan limit
     Serial.print(F("failed, state="));
     Serial.println(_mqtt.state());
   }
@@ -112,7 +112,7 @@ bool ITCenterIoT::ready() { return !_sentOnce || millis() - _lastSend >= _interv
 bool ITCenterIoT::send() {
   if (!_payload.length() || !ready()) return false;
   if (!_mqtt.connected()) {
-    _payload = "";        // لا نكدّس قيماً قديمة أثناء الانقطاع
+    _payload = "";        // don't pile up stale values while offline
     return false;
   }
   String topic = _base + "publish";
@@ -166,7 +166,7 @@ void ITCenterIoT::_handle(char *topic, byte *payload, unsigned int length) {
       if (_ctlHandler[i]) _ctlHandler[i](field, value);
     }
   }
-  if (!known && _ctlCount < ITC_MAX_CONTROLS) {     // نحفظ القيمة حتى لحقول بلا دالة (lastControl)
+  if (!known && _ctlCount < ITC_MAX_CONTROLS) {     // keep the value even for fields without a handler (lastControl)
     _ctlField[_ctlCount] = field;
     _ctlHandler[_ctlCount] = nullptr;
     _ctlValue[_ctlCount] = value;

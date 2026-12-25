@@ -1,12 +1,12 @@
 # ITCenterIoT
 
-مكتبة ربط ESP32 وESP8266 بمنصة إنترنت الأشياء في مركز آي تي: https://itcenterstore.com/iot/
+Connect ESP32 and ESP8266 boards to the ITCenter IoT platform: https://itcenterstore.com/iot/
 
-## التثبيت
-1. من Arduino IDE: **Sketch ← Include Library ← Add .ZIP Library** واختر `ITCenterIoT.zip`.
-2. ثبّت مكتبة **PubSubClient** (Nick O'Leary) من مدير المكتبات.
+## Install
+1. In Arduino IDE: **Sketch → Include Library → Add .ZIP Library** and choose `ITCenterIoT.zip`.
+2. Install **PubSubClient** (Nick O'Leary) from the Library Manager.
 
-## الاستعمال
+## Usage
 ```cpp
 #include <ITCenterIoT.h>
 ITCenterIoT iot;
@@ -14,9 +14,9 @@ ITCenterIoT iot;
 void onFan(int field, const String &value) { digitalWrite(4, value.toInt()); }
 
 void setup() {
-  iot.setInterval(10000);                       // حد خطتك
-  iot.onControl(3, onFan);                      // زر من اللوحة يصل فوراً
-  iot.begin("الشبكة", "كلمة_السر", 123, "WRITE_KEY");
+  iot.setInterval(10000);                       // your plan limit
+  iot.onControl(3, onFan);                      // a dashboard button arrives instantly
+  iot.begin("your-wifi-name", "your-wifi-password", 123, "WRITE_KEY");
 }
 
 void loop() {
@@ -25,17 +25,15 @@ void loop() {
 }
 ```
 
-| الدالة | العمل |
+| Function | What it does |
 |---|---|
-| `begin(wifi, pass, channelId, writeKey)` | يتصل بالشبكة والمنصة |
-| `loop()` | ضعها في `loop()` دائماً: تحافظ على الاتصال وتستقبل الأوامر |
-| `set(field, value)` ثم `send()` | يرسل القيم دفعة واحدة |
-| `ready()` | مرّت فترة خطتك منذ آخر إرسال؟ |
-| `onControl(field, دالة)` | تُستدعى عند تغيير مفتاح/زر/منزلق في اللوحة |
-| `lastControl(field)` | آخر قيمة وصلت لحقل التحكم |
-| `useTLS()` | اتصال مشفّر على المنفذ 8883 |
+| `begin(wifi, pass, channelId, writeKey)` | Connects to WiFi and the platform |
+| `loop()` | Always call it in `loop()`: keeps the connection and receives commands |
+| `set(field, value)` then `send()` | Sends the values in one message |
+| `ready()` | Has your plan interval passed since the last send? |
+| `onControl(field, handler)` | Called when a switch/button/slider changes on a dashboard |
+| `lastControl(field)` | Last value received for a control field |
+| `useTLS()` | Encrypted connection on port 8883 |
 
-## English
-Connect ESP32/ESP8266 to the IT Center IoT platform over MQTT. `begin()` → `loop()` → `set()`/`send()`,
-receive dashboard controls with `onControl()`. Topics follow the ThingSpeak style:
+Topics follow the ThingSpeak style:
 `channels/<id>/publish`, `channels/<id>/subscribe/fields/field<N>`, `channels/<id>/status`.

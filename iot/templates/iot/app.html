@@ -1,6 +1,6 @@
 {% extends 'store/base.html' %}
 {% load iot_tags %}
-{% block title %}منصتي — إنترنت الأشياء{% endblock %}
+{% block title %}My IoT — ITCenter IoT{% endblock %}
 {% block extra_css %}{% include 'iot/_style.html' %}
 <style>
   .dev { display: grid; grid-template-columns: minmax(180px, 1.3fr) 110px minmax(160px, 2fr) 130px auto; gap: 12px; align-items: center;
@@ -23,7 +23,6 @@
   .usage .lbl { font-size: 12.5px; color: var(--muted); font-weight: 700; display: block; }
   .usage b { font-size: 19px; font-weight: 800; direction: ltr; display: inline-block; }
   .usage b small { font-size: 13px; color: var(--muted); font-weight: 700; }
-  .usage b.rtl { direction: rtl; }
   .usage .bar { height: 4px; border-radius: 99px; background: var(--soft); margin-top: 6px; overflow: hidden; }
   .usage .bar i { display: block; height: 100%; background: var(--blue); border-radius: 99px; }
   .usage .bar i.full { background: var(--orange); }
@@ -36,106 +35,106 @@
   .push-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
   .alog { display: flex; gap: 10px; padding: 7px 0; border-top: 1px solid var(--line); font-size: 13px; }
   .alog:first-child { border-top: 0; }
-  .alog .t { color: var(--muted); min-width: 78px; direction: ltr; text-align: right; flex: none; }
+  .alog .t { color: var(--muted); min-width: 78px; flex: none; }
 </style>{% endblock %}
 {% block content %}
-{% with nav='app' page_title='منصتي' %}
-<main class="iot-wrap">
+{% with nav='app' page_title='My IoT' %}
+<main class="iot-wrap iot-en" dir="ltr" lang="en">
   {% include 'iot/_nav.html' %}
 
-  {% if expiring %}<div class="alert alert-warning py-2">اشتراكك ينتهي {% if account.days_left %}خلال {{ account.days_left|ar_days }}{% else %}خلال أقل من يوم{% endif %} ({{ account.plan_expires_at|date:"Y-m-d" }}). <a href="{% url 'iot:plans' %}" class="alert-link">جدّد الآن</a> حتى لا ترجع للخطة المجانية.</div>{% endif %}
-  {% if grace %}<div class="alert alert-warning py-2">انتهى اشتراكك في «{{ account.plan.name }}» يوم {{ account.plan_expires_at|date:"Y-m-d" }} فرجع حسابك للخطة المجانية (الأجهزة والحقول الزائدة متوقفة دون حذف). قراءاتك القديمة محفوظة حتى <b>{{ grace|date:"Y-m-d" }}</b> — <a href="{% url 'iot:plans' %}" class="alert-link">جدّد</a> لاستعادة كل شيء.</div>{% endif %}
+  {% if expiring %}<div class="alert alert-warning py-2">Your plan ends {% if account.days_left %}in {{ account.days_left|en_days }}{% else %}in less than a day{% endif %} ({{ account.plan_expires_at|date:"Y-m-d" }}). <a href="{% url 'iot:plans' %}" class="alert-link">Renew now</a> so you don't drop back to the Free plan.</div>{% endif %}
+  {% if grace %}<div class="alert alert-warning py-2">Your {{ account.plan.name }} plan ended on {{ account.plan_expires_at|date:"Y-m-d" }}, so your account is back on the Free plan (extra devices and fields are paused, not deleted). Your older readings are kept until <b>{{ grace|date:"Y-m-d" }}</b> — <a href="{% url 'iot:plans' %}" class="alert-link">renew</a> to get everything back.</div>{% endif %}
   {% for p in payments %}{% if p.status == 'pending' %}
-    <div class="alert alert-info py-2">طلب اشتراك «{{ p.plan }}» لـ {{ p.months }} شهر بانتظار تأكيد الإدارة.</div>
+    <div class="alert alert-info py-2">Your {{ p.plan }} request for {{ p.months }} month{{ p.months|pluralize }} is waiting for our confirmation.</div>
   {% elif p.status == 'rejected' and forloop.first %}
-    <div class="alert alert-danger py-2">رُفض طلب «{{ p.plan }}»{% if p.admin_note %}: {{ p.admin_note }}{% endif %}. تواصل معنا عبر الدردشة.</div>
+    <div class="alert alert-danger py-2">Your {{ p.plan }} request was declined{% if p.admin_note %}: {{ p.admin_note }}{% endif %}. Contact us in the chat.</div>
   {% endif %}{% endfor %}
 
   <div class="panel usage mt-2">
-    <div class="u"><span class="lbl">الأجهزة</span><b>{{ usage.channels }}<small> / {{ plan.max_channels }}</small></b>
+    <div class="u"><span class="lbl">Devices</span><b>{{ usage.channels }}<small> / {{ plan.max_channels }}</small></b>
       <div class="bar"><i class="{% if usage.channels >= plan.max_channels %}full{% endif %}" style="width:{% widthratio usage.channels plan.max_channels 100 %}%"></i></div></div>
-    <div class="u"><span class="lbl">الحقول</span><b>{{ usage.fields }}<small> / {{ plan.max_fields }}</small></b>
+    <div class="u"><span class="lbl">Fields</span><b>{{ usage.fields }}<small> / {{ plan.max_fields }}</small></b>
       <div class="bar"><i class="{% if usage.fields >= plan.max_fields %}full{% endif %}" style="width:{% widthratio usage.fields plan.max_fields 100 %}%"></i></div></div>
-    <div class="u"><span class="lbl">اللوحات</span><b>{{ usage.dashboards }}<small> / {{ plan.max_dashboards }}</small></b>
+    <div class="u"><span class="lbl">Dashboards</span><b>{{ usage.dashboards }}<small> / {{ plan.max_dashboards }}</small></b>
       <div class="bar"><i class="{% if usage.dashboards >= plan.max_dashboards %}full{% endif %}" style="width:{% widthratio usage.dashboards plan.max_dashboards 100 %}%"></i></div></div>
-    <div class="u"><span class="lbl">أسرع إرسال</span><b class="rtl">{{ plan.min_interval|secs }} <small>ثانية</small></b>
-      <div class="muted-note" style="font-size:11.5px">الحفظ {{ plan.keep_days }} يوماً</div></div>
+    <div class="u"><span class="lbl">Fastest send</span><b>{{ plan.min_interval|secs }} <small>s</small></b>
+      <div class="muted-note" style="font-size:11.5px">Data kept {{ plan.keep_days }} days</div></div>
   </div>
 
   <div class="iot-section">
-    <span>الأجهزة</span>
+    <span>Devices</span>
     {% if usage.channels < plan.max_channels %}
-      <button class="btn btn-orange btn-sm" type="button" onclick="document.getElementById('addDev').classList.toggle('open');document.querySelector('#addDev input').focus()">{% iot_icon 'plus' 16 %} إضافة جهاز</button>
+      <button class="btn btn-orange btn-sm" type="button" onclick="document.getElementById('addDev').classList.toggle('open');document.querySelector('#addDev input').focus()">{% iot_icon 'plus' 16 %} Add device</button>
     {% else %}
-      <a class="btn btn-outline-primary btn-sm" href="{% url 'iot:plans' %}">وصلت حد خطتك — ترقية</a>
+      <a class="btn btn-outline-primary btn-sm" href="{% url 'iot:plans' %}">Plan limit reached — upgrade</a>
     {% endif %}
   </div>
-  <div class="sec-hint">الجهاز هو لوحتك الإلكترونية (ESP32 مثلاً): له مفتاح وحقول يرسل قيمها.</div>
+  <div class="sec-hint">A device is your board (an ESP32, for example): it has a key and fields it sends values to.</div>
   <form method="post" id="addDev" class="add-form panel p-3 mb-3 gap-2 align-items-end flex-wrap">{% csrf_token %}
     <input type="hidden" name="action" value="new_channel">
-    <div class="flex-grow-1" style="min-width:220px"><label class="form-label">اسم الجهاز</label>
-      <input class="form-control" name="name" maxlength="80" placeholder="مثلاً: غرفة النوم، البيت الزجاجي"></div>
-    <button class="btn btn-orange">إنشاء الجهاز</button>
+    <div class="flex-grow-1" style="min-width:220px"><label class="form-label">Device name</label>
+      <input class="form-control" name="name" maxlength="80" placeholder="e.g. Bedroom, Greenhouse"></div>
+    <button class="btn btn-orange">Create device</button>
   </form>
 
   <div class="panel">
     {% if channels %}
-    <div class="dev dev-head"><span>الجهاز</span><span>الحالة</span><span class="c-vals">آخر القيم</span><span class="c-time">آخر تحديث</span><span></span></div>
+    <div class="dev dev-head"><span>Device</span><span>Status</span><span class="c-vals">Latest values</span><span class="c-time">Last update</span><span></span></div>
     {% for c in channels %}
     <div class="dev">
       <div><a class="nm" href="{% url 'iot:channel' c.pk %}">{{ c.name }}</a>
-        <div class="sub">رقم {{ c.pk }} · {{ c.fields.all|length }} حقول</div></div>
-      <div>{% if account.archived_at %}<span class="status frozen">مؤرشف</span>{% elif c.frozen %}<span class="status frozen">متجمّد</span>{% elif c.online %}<span class="status on">متصل</span>{% else %}<span class="status">غير متصل</span>{% endif %}</div>
-      <div class="vals c-vals">{% for f, val in c.vals|slice:":4" %}<span>{{ f.name }}: <b>{{ val|iot_val }}{% if val is not None and f.unit %} {{ f.unit }}{% endif %}</b></span>{% empty %}<span class="sub">لا حقول بعد</span>{% endfor %}
-        {% if c.vals|length > 4 %}<span class="sub">+{{ c.vals|length|add:"-4" }} حقول</span>{% endif %}</div>
-      <div class="sub c-time">{% if c.last_entry_id %}{{ c.last_activity|ago }}{% else %}لم يرسل بعد{% endif %}</div>
-      <div class="d-flex gap-1"><a class="btn btn-outline-primary btn-sm" href="{% url 'iot:history' c.pk %}">السجل</a><a class="btn btn-outline-primary btn-sm" href="{% url 'iot:channel' c.pk %}">فتح</a></div>
+        <div class="sub">ID {{ c.pk }} · {{ c.fields.all|length }} field{{ c.fields.all|length|pluralize }}</div></div>
+      <div>{% if account.archived_at %}<span class="status frozen">Archived</span>{% elif c.frozen %}<span class="status frozen">Paused</span>{% elif c.online %}<span class="status on">Online</span>{% else %}<span class="status">Offline</span>{% endif %}</div>
+      <div class="vals c-vals">{% for f, val in c.vals|slice:":4" %}<span>{{ f.name }}: <b>{{ val|iot_val }}{% if val is not None and f.unit %} {{ f.unit }}{% endif %}</b></span>{% empty %}<span class="sub">No fields yet</span>{% endfor %}
+        {% if c.vals|length > 4 %}<span class="sub">+{{ c.vals|length|add:"-4" }} more</span>{% endif %}</div>
+      <div class="sub c-time">{% if c.last_entry_id %}{{ c.last_activity|ago }}{% else %}Nothing sent yet{% endif %}</div>
+      <div class="d-flex gap-1"><a class="btn btn-outline-primary btn-sm" href="{% url 'iot:history' c.pk %}">History</a><a class="btn btn-outline-primary btn-sm" href="{% url 'iot:channel' c.pk %}">Open</a></div>
     </div>
     {% endfor %}
     {% else %}
-    <div class="empty-box"><b>لا أجهزة بعد</b>أضف جهازك الأول لتحصل على مفتاحه والكود الجاهز لـ ESP32 وESP8266.</div>
+    <div class="empty-box"><b>No devices yet</b>Add your first device to get its key and ready-made code for ESP32 and ESP8266.</div>
     {% endif %}
   </div>
 
   <div class="iot-section">
-    <span>اللوحات</span>
+    <span>Dashboards</span>
     {% if usage.dashboards < plan.max_dashboards %}
-      <button class="btn btn-blue btn-sm" type="button" onclick="document.getElementById('addDash').classList.toggle('open');document.querySelector('#addDash input').focus()">{% iot_icon 'plus' 16 %} إضافة لوحة</button>
+      <button class="btn btn-blue btn-sm" type="button" onclick="document.getElementById('addDash').classList.toggle('open');document.querySelector('#addDash input').focus()">{% iot_icon 'plus' 16 %} Add dashboard</button>
     {% endif %}
   </div>
-  <div class="sec-hint">اللوحة شاشة عرض ترتّبها بنفسك: رسوم وعدّادات وأزرار من حقول جهاز أو أكثر.</div>
+  <div class="sec-hint">A dashboard is a screen you arrange yourself: charts, gauges and buttons from one or more devices.</div>
   <form method="post" id="addDash" class="add-form panel p-3 mb-3 gap-2 align-items-end flex-wrap">{% csrf_token %}
     <input type="hidden" name="action" value="new_dashboard">
-    <div class="flex-grow-1" style="min-width:220px"><label class="form-label">اسم اللوحة</label>
-      <input class="form-control" name="name" maxlength="80" placeholder="مثلاً: البيت"></div>
-    <button class="btn btn-blue">إنشاء اللوحة</button>
+    <div class="flex-grow-1" style="min-width:220px"><label class="form-label">Dashboard name</label>
+      <input class="form-control" name="name" maxlength="80" placeholder="e.g. Home"></div>
+    <button class="btn btn-blue">Create dashboard</button>
   </form>
   <div class="row g-3">
     {% for d in dashboards %}
       <div class="col-sm-6 col-lg-4"><a class="panel d-flex align-items-center gap-3 p-3 h-100" href="{% url 'iot:dashboard' d.pk %}">
         <span style="color:var(--blue)">{% iot_icon 'layout' 26 %}</span>
-        <span><b class="d-block">{{ d.name }}</b><span class="muted-note">{{ d.widgets.count }} أداة</span></span></a></div>
+        <span><b class="d-block">{{ d.name }}</b><span class="muted-note">{{ d.widgets.count }} widget{{ d.widgets.count|pluralize }}</span></span></a></div>
     {% empty %}
-      <div class="col-12"><div class="panel empty-box"><b>لا لوحات بعد</b>اللوحة تعرض قراءاتك برسوم وعدّادات، وفيها أزرار للتحكم بأجهزتك.</div></div>
+      <div class="col-12"><div class="panel empty-box"><b>No dashboards yet</b>A dashboard shows your readings as charts and gauges, with buttons to control your devices.</div></div>
     {% endfor %}
   </div>
 
-  <div class="iot-section"><span>إشعارات الهاتف</span></div>
+  <div class="iot-section"><span>Phone notifications</span></div>
   <div class="panel p-3" id="pushCard">
     <div class="push-row">
-      <div><div class="fw-bold">تنبيهات أجهزتك على هاتفك</div>
-        <div class="muted-note">الأجهزة المفعّلة: <b id="pushCount">{{ push_count }}</b></div></div>
-      <div class="d-flex gap-2"><button class="btn btn-blue btn-sm" id="pushBtn" type="button">تفعيل على هذا الجهاز</button>
-        <button class="btn btn-outline-primary btn-sm" id="pushTest" type="button" {% if not push_count %}hidden{% endif %}>إرسال تجربة</button></div>
+      <div><div class="fw-bold">Device alerts on your phone</div>
+        <div class="muted-note">Phones enabled: <b id="pushCount">{{ push_count }}</b></div></div>
+      <div class="d-flex gap-2"><button class="btn btn-blue btn-sm" id="pushBtn" type="button">Enable on this phone</button>
+        <button class="btn btn-outline-primary btn-sm" id="pushTest" type="button" {% if not push_count %}hidden{% endif %}>Send a test</button></div>
     </div>
     <div class="muted-note mt-2" id="pushMsg"></div>
-    <details class="fold mt-1"><summary class="muted-note fw-bold">على الآيفون؟ <span class="chev">{% iot_icon 'chevd' 14 %}</span></summary>
-      <div class="muted-note mt-1">احفظ المتجر على الشاشة الرئيسية من Safari (مشاركة ← إضافة إلى الشاشة الرئيسية)، افتحه من الأيقونة، ثم اضغط «تفعيل».</div></details>
+    <details class="fold mt-1"><summary class="muted-note fw-bold">On iPhone? <span class="chev">{% iot_icon 'chevd' 14 %}</span></summary>
+      <div class="muted-note mt-1">In Safari, add the store to your Home Screen (Share → Add to Home Screen), open it from the icon, then press "Enable".</div></details>
   </div>
   {% if alert_logs %}
-  <div class="iot-section"><span>آخر التنبيهات</span></div>
+  <div class="iot-section"><span>Recent alerts</span></div>
   <div class="panel px-3 py-1">
-    {% for a in alert_logs %}<div class="alog"><span class="t">{{ a.created_at|date:"m-d H:i" }}</span><span>{{ a.message }}</span></div>{% endfor %}
+    {% for a in alert_logs %}<div class="alog"><span class="t">{{ a.created_at|date:"m-d H:i" }}</span><span dir="auto">{{ a.message }}</span></div>{% endfor %}
   </div>
   {% endif %}
 </main>
@@ -150,23 +149,23 @@
     headers: { 'Content-Type': 'application/json', 'X-CSRFToken': CSRF }, body: JSON.stringify(body || {}) }).then(r => r.json());
   document.getElementById('pushBtn').onclick = async () => {
     if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
-      msg('هذا المتصفح لا يدعم الإشعارات. على الآيفون: احفظ المتجر على الشاشة الرئيسية وافتحه من الأيقونة.'); return; }
-    if (!KEY) { msg('الإشعارات غير مهيأة على السيرفر بعد.'); return; }
+      msg("This browser doesn't support notifications. On iPhone: add the store to your Home Screen and open it from the icon."); return; }
+    if (!KEY) { msg('Notifications are not set up on the server yet.'); return; }
     try {
       const perm = await Notification.requestPermission();
-      if (perm !== 'granted') { msg('لم تسمح بالإشعارات — اسمح بها من إعدادات المتصفح أو الهاتف ثم أعد المحاولة.'); return; }
+      if (perm !== 'granted') { msg('Notifications were not allowed — allow them in your browser or phone settings and try again.'); return; }
       const reg = await navigator.serviceWorker.register('{% url "iot:push_sw" %}', { scope: '/iot/' });
       await navigator.serviceWorker.ready;
       const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64(KEY) });
       const d = await post('{% url "iot:push_subscribe" %}', sub.toJSON());
-      if (!d.ok) throw new Error(d.error || 'تعذّر الحفظ');
+      if (!d.ok) throw new Error(d.error || 'could not save');
       document.getElementById('pushCount').textContent = d.count;
       document.getElementById('pushTest').hidden = false;
-      msg('فُعّلت الإشعارات على هذا الجهاز.');
-    } catch (e) { msg('تعذّر التفعيل: ' + e.message); }
+      msg('Notifications are on for this phone.');
+    } catch (e) { msg('Could not enable: ' + e.message); }
   };
   document.getElementById('pushTest').onclick = async () => {
-    const d = await post('{% url "iot:push_test" %}'); msg(d.ok ? 'أُرسل إشعار تجريبي.' : (d.error || 'تعذّر الإرسال'));
+    const d = await post('{% url "iot:push_test" %}'); msg(d.ok ? 'Test notification sent.' : (d.error || 'Could not send'));
   };
 })();
 </script>

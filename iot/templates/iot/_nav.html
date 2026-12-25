@@ -1,24 +1,24 @@
 {% load iot_tags %}
-<div class="iot-crumb"><a href="{% url 'iot:landing' %}">منصة إنترنت الأشياء</a>{% if crumb %} / {{ crumb }}{% endif %}</div>
+<div class="iot-crumb"><a href="{% url 'iot:landing' %}">ITCenter IoT</a>{% if crumb %} / {{ crumb }}{% endif %}</div>
 <div class="iot-title">
-  <h1>{{ page_title|default:"منصتي" }}</h1>
-  <div class="iot-plan">الخطة: <b>{{ plan.name }}</b>{% if account.paid_active %} حتى {{ account.plan_expires_at|date:"Y-m-d" }}{% endif %}
-    {% if plan.code == 'free' %} · <a href="{% url 'iot:plans' %}" class="fw-bold" style="color:var(--orange)">ترقية</a>{% endif %}</div>
+  <h1>{{ page_title|default:"My IoT" }}</h1>
+  <div class="iot-plan">Plan: <b>{{ plan.name }}</b>{% if account.paid_active %} until {{ account.plan_expires_at|date:"Y-m-d" }}{% endif %}
+    {% if plan.code == 'free' %} · <a href="{% url 'iot:plans' %}" class="fw-bold" style="color:var(--orange)">Upgrade</a>{% endif %}</div>
 </div>
 <nav class="filter-strip">
-  <a class="chip {% if nav == 'app' %}active{% endif %}" href="{% url 'iot:app' %}">{% iot_icon 'cpu' 16 %} الأجهزة</a>
+  <a class="chip {% if nav == 'app' %}active{% endif %}" href="{% url 'iot:app' %}">{% iot_icon 'cpu' 16 %} Devices</a>
   {% for d in account.dashboards.all|slice:":8" %}
     <a class="chip {% if dashboard and dashboard.pk == d.pk %}active{% endif %}" href="{% url 'iot:dashboard' d.pk %}">{% iot_icon 'layout' 16 %} {{ d.name }}</a>
   {% endfor %}
   <span class="chip-divider"></span>
-  <a class="chip {% if nav == 'plans' %}active{% endif %}" href="{% url 'iot:plans' %}">{% iot_icon 'star' 16 %} الخطط والاشتراك</a>
-  <a class="chip {% if nav == 'help' %}active{% endif %}" href="{% url 'iot:help' %}">{% iot_icon 'book' 16 %} دليل الاستخدام</a>
+  <a class="chip {% if nav == 'plans' %}active{% endif %}" href="{% url 'iot:plans' %}">{% iot_icon 'star' 16 %} Plans</a>
+  <a class="chip {% if nav == 'help' %}active{% endif %}" href="{% url 'iot:help' %}">{% iot_icon 'book' 16 %} Guide</a>
 </nav>
 {% if account.archived_at %}
   <form method="post" action="{% url 'iot:app' %}" class="alert alert-warning py-2 my-2 d-flex align-items-center justify-content-between gap-2 flex-wrap">{% csrf_token %}
     <input type="hidden" name="action" value="unarchive">
-    <span><b>حسابك مؤرشف</b> منذ {{ account.archived_at|date:"Y-m-d" }} لعدم الاستخدام، فأجهزتك لا تستقبل بيانات. إعداداتك كلها محفوظة.</span>
-    <button class="btn btn-orange btn-sm">إعادة تفعيل</button>
+    <span><b>Your account is archived</b> since {{ account.archived_at|date:"Y-m-d" }} because it was not used, so your devices can't send data. All your settings are kept.</span>
+    <button class="btn btn-orange btn-sm">Reactivate</button>
   </form>
 {% endif %}
 {% for m in messages %}

@@ -1,14 +1,13 @@
 /*
-  ITCenterIoT — ربط ESP32 / ESP8266 بمنصة إنترنت الأشياء في مركز آي تي (itcenterstore.com/iot)
-  Connect ESP32 / ESP8266 to the IT Center IoT platform over MQTT.
+  ITCenterIoT — connect ESP32 / ESP8266 to the ITCenter IoT platform (itcenterstore.com/iot) over MQTT.
 
-  الاستعمال:
+  Usage:
     ITCenterIoT iot;
-    iot.begin("اسم_الشبكة", "كلمة_السر", رقم_الجهاز, "مفتاح_الكتابة");
-    iot.onControl(3, onFan);          // زر/منزلق من اللوحة يصل فوراً
+    iot.begin("wifi-name", "wifi-password", DEVICE_ID, "WRITE_KEY");
+    iot.onControl(3, onFan);          // a dashboard button/slider arrives instantly
     void loop() { iot.loop(); if (iot.ready()) { iot.set(1, temp); iot.send(); } }
 
-  تحتاج مكتبة PubSubClient (Nick O'Leary) من مدير المكتبات.
+  Requires the PubSubClient library (Nick O'Leary) from the Library Manager.
 */
 #ifndef ITCENTER_IOT_H
 #define ITCENTER_IOT_H
@@ -34,26 +33,26 @@ class ITCenterIoT {
  public:
   ITCenterIoT();
 
-  // الاتصال بالشبكة والمنصة. channelId = رقم الجهاز، writeKey = مفتاح الكتابة (من صفحة الجهاز)
+  // Connect to WiFi and the platform. channelId = device ID, writeKey = write key (from the device page)
   void begin(const char *wifiName, const char *wifiPass, unsigned long channelId, const char *writeKey);
   void setServer(const char *host, uint16_t port = 1883);
-  void useTLS(bool enable = true);              // منفذ 8883 مشفّر (بلا تحقق من الشهادة)
-  void setInterval(unsigned long ms);           // أقل فترة بين إرسالين — حسب خطتك (المجانية 10000)
+  void useTLS(bool enable = true);              // encrypted port 8883 (no certificate check)
+  void setInterval(unsigned long ms);           // minimum time between sends — per your plan (Free: 10000)
 
-  void loop();                                  // ضعها في loop(): تحافظ على الاتصال وتستقبل الأوامر
+  void loop();                                  // call it in loop(): keeps the connection and receives commands
   bool connected();
 
-  // تجهيز القيم ثم إرسالها دفعة واحدة
+  // set values, then send them in one message
   void set(int field, float value, int decimals = 2);
   void set(int field, double value, int decimals = 2) { set(field, (float)value, decimals); }
   void set(int field, long value);
   void set(int field, int value) { set(field, (long)value); }
   void set(int field, const String &value);
   void set(int field, const char *value) { set(field, String(value)); }
-  bool ready();                                 // مرّت فترة الخطة منذ آخر إرسال؟
-  bool send();                                  // يرسل ما جُهّز (إن مرّت الفترة) — true عند الإرسال
+  bool ready();                                 // has the plan interval passed since the last send?
+  bool send();                                  // sends the prepared values (if the interval passed) — true when sent
 
-  // أوامر التحكم من اللوحة (مفتاح، زر، منزلق)
+  // control commands from a dashboard (switch, button, slider)
   void onControl(int field, ITCControlHandler handler);
   void onAnyControl(ITCControlHandler handler);
   String lastControl(int field);

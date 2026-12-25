@@ -1,6 +1,6 @@
 {% extends 'store/base.html' %}
 {% load iot_tags %}
-{% block title %}الدفع — {{ target.name }}{% endblock %}
+{% block title %}Payment — {{ target.name }}{% endblock %}
 {% block extra_css %}{% include 'iot/_style.html' %}
 <style>.step-no { width: 28px; height: 28px; border-radius: 50%; background: var(--blue); color: #fff; display: inline-grid; place-items: center;
                    font-weight: 800; font-size: 14px; flex: none; }
@@ -8,56 +8,56 @@
        .terms-box ul { margin: 0 0 10px; padding-inline-start: 18px; font-size: 13px; color: #334155; line-height: 1.8; }
        .flex-none { flex: none; }</style>{% endblock %}
 {% block content %}
-{% with nav='plans' page_title='الاشتراك بالخطة '|add:target.name crumb='الخطط' %}
-<main class="iot-wrap" style="max-width:760px">
+{% with nav='plans' page_title='Subscribe: '|add:target.name crumb='Plans' %}
+<main class="iot-wrap iot-en" dir="ltr" lang="en" style="max-width:760px">
   {% include 'iot/_nav.html' %}
   {% if pending %}
-    <div class="alert alert-info mt-3">لديك طلب «{{ pending.plan }}» لـ {{ pending.months }} شهر بانتظار تأكيد الإدارة منذ {{ pending.created_at|date:"Y-m-d H:i" }}.</div>
+    <div class="alert alert-info mt-3">Your {{ pending.plan }} request for {{ pending.months }} month{{ pending.months|pluralize }} has been waiting for our confirmation since {{ pending.created_at|date:"Y-m-d H:i" }}.</div>
   {% else %}
   <div class="panel p-3 mt-3">
     <form method="get" class="d-flex align-items-end gap-3 flex-wrap">
       <input type="hidden" name="plan" value="{{ target.code }}">
-      <div><label class="form-label">المدة</label>
-        <select name="months" class="form-select" onchange="this.form.submit()">{% for m in month_choices %}<option value="{{ m }}" {% if m == months %}selected{% endif %}>{{ m }} {% if m == 1 %}شهر{% else %}أشهر{% endif %}</option>{% endfor %}</select></div>
-      <div class="ms-auto text-start"><div class="muted-note">المبلغ المطلوب</div><div style="font-size:26px;font-weight:800">{{ amount|iqd }} <small class="muted-note">د.ع</small></div></div>
+      <div><label class="form-label">Duration</label>
+        <select name="months" class="form-select" onchange="this.form.submit()">{% for m in month_choices %}<option value="{{ m }}" {% if m == months %}selected{% endif %}>{{ m }} month{{ m|pluralize }}</option>{% endfor %}</select></div>
+      <div class="ms-auto text-end"><div class="muted-note">Amount</div><div style="font-size:26px;font-weight:800">{{ amount|iqd }} <small class="muted-note">IQD</small></div></div>
     </form>
   </div>
 
   <div class="panel p-3 mt-3">
-    <div class="d-flex gap-2 align-items-center fw-bold mb-2"><span class="step-no">1</span> حوّل المبلغ</div>
+    <div class="d-flex gap-2 align-items-center fw-bold mb-2"><span class="step-no">1</span> Transfer the amount</div>
     {% if settings_iot.card_number %}
-      <label class="form-label">رقم الماستر كارد</label>
-      <div class="key-box" style="max-width:380px;font-size:17px"><span>{{ settings_iot.card_number }}</span><button type="button" data-copy="{{ settings_iot.card_number }}">نسخ</button></div>
-      {% if settings_iot.card_holder %}<div class="muted-note mt-1">باسم: {{ settings_iot.card_holder }}</div>{% endif %}
+      <label class="form-label">MasterCard number</label>
+      <div class="key-box" style="max-width:380px;font-size:17px"><span>{{ settings_iot.card_number }}</span><button type="button" data-copy="{{ settings_iot.card_number }}">Copy</button></div>
+      {% if settings_iot.card_holder %}<div class="muted-note mt-1">Name: <span dir="auto">{{ settings_iot.card_holder }}</span></div>{% endif %}
     {% else %}
-      <div class="alert alert-warning py-2 mb-0">رقم التحويل غير مضاف بعد — تواصل معنا عبر الدردشة.</div>
+      <div class="alert alert-warning py-2 mb-0">The transfer number isn't added yet — contact us in the chat.</div>
     {% endif %}
-    {% if settings_iot.instructions %}<p class="muted-note mt-2 mb-0" style="white-space:pre-line">{{ settings_iot.instructions }}</p>{% endif %}
+    {% if settings_iot.instructions %}<p class="muted-note mt-2 mb-0" style="white-space:pre-line" dir="auto">{{ settings_iot.instructions }}</p>{% endif %}
   </div>
 
   <form class="panel p-3 mt-3" method="post" enctype="multipart/form-data">{% csrf_token %}
-    <div class="d-flex gap-2 align-items-center fw-bold mb-2"><span class="step-no">2</span> ارفع صورة وصل التحويل</div>
+    <div class="d-flex gap-2 align-items-center fw-bold mb-2"><span class="step-no">2</span> Upload the receipt</div>
     <input type="hidden" name="plan" value="{{ target.code }}"><input type="hidden" name="months" value="{{ months }}">
-    <label class="form-label">صورة الوصل</label>
+    <label class="form-label">Receipt photo</label>
     <input type="file" name="receipt" accept="image/*" required class="form-control">
-    <label class="form-label mt-2">ملاحظة (اختياري)</label>
-    <input class="form-control" name="note" maxlength="250" placeholder="اسم المحوِّل أو وقت التحويل">
+    <label class="form-label mt-2">Note (optional)</label>
+    <input class="form-control" name="note" maxlength="250" placeholder="Sender name or transfer time">
     <div class="terms-box mt-3">
-      <div class="fw-bold mb-1">قبل الإرسال — أهم شروط الاستخدام</div>
+      <div class="fw-bold mb-1">Before you send — key terms</div>
       <ul>
-        <li>الاشتراك 30 يوماً لكل شهر تبدأ من تأكيد الإدارة، والتجديد بنفس الخطة قبل انتهائها يُضاف إلى المدة المتبقية.</li>
-        <li>عند انتهاء المدة يرجع الحساب تلقائياً للخطة المجانية حتى تجدّد: {% if free.max_channels == 1 %}أول جهاز{% else %}أول {{ free.max_channels }} أجهزة{% endif %} و{{ free.max_fields }} حقول تعمل، والباقي يتوقف دون حذف ويعود عند التجديد.</li>
-        <li>تبقى قراءاتك بمدة حفظ خطتك {{ grace_days }} يوماً بعد الانتهاء، ثم تُطبَّق مدة المجانية ({{ free.keep_days }} يوماً) ويُحذف الأقدم.</li>
-        <li>الحساب الذي لا يرسل قراءات ولا يُدخل إليه {{ archive_months }} أشهر يُؤرشف: تتوقف أجهزته وتبقى إعداداته، ويُعاد تفعيله بزر.</li>
+        <li>Each month is 30 days starting from our confirmation. Renewing the same plan before it ends adds to the remaining time.</li>
+        <li>When the plan ends, the account goes back to the Free plan until you renew: {% if free.max_channels == 1 %}your first device{% else %}your first {{ free.max_channels }} devices{% endif %} and {{ free.max_fields }} fields keep working; the rest is paused, not deleted, and comes back when you renew.</li>
+        <li>Your readings keep your plan's retention for {{ grace_days }} days after it ends, then the Free retention ({{ free.keep_days }} days) applies and older data is removed.</li>
+        <li>An account that sends no readings and isn't opened for {{ archive_months }} months is archived: its devices stop, its settings are kept, and one button reactivates it.</li>
       </ul>
       <label class="d-flex gap-2 align-items-start fw-bold" style="font-size:14px;cursor:pointer">
         <input type="checkbox" name="agree" value="1" required class="form-check-input mt-1 flex-none">
-        <span>قرأت <a href="{% url 'iot:terms' %}" target="_blank">شروط الاستخدام</a> وأوافق عليها</span></label>
+        <span>I have read and accept the <a href="{% url 'iot:terms' %}" target="_blank">terms of use</a></span></label>
     </div>
-    <button class="btn btn-orange w-100 mt-3">إرسال للتأكيد</button>
+    <button class="btn btn-orange w-100 mt-3">Send for confirmation</button>
   </form>
   {% endif %}
 </main>
 {% endwith %}
-<script>document.querySelectorAll('[data-copy]').forEach(el => el.onclick = () => navigator.clipboard.writeText(el.dataset.copy).then(() => { const o = el.textContent; el.textContent = 'نُسخ'; setTimeout(() => el.textContent = o, 1200); }));</script>
+<script>document.querySelectorAll('[data-copy]').forEach(el => el.onclick = () => navigator.clipboard.writeText(el.dataset.copy).then(() => { const o = el.textContent; el.textContent = 'Copied'; setTimeout(() => el.textContent = o, 1200); }));</script>
 {% endblock %}

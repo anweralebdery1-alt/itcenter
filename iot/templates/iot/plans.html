@@ -1,29 +1,29 @@
 {% extends 'store/base.html' %}
 {% load iot_tags %}
-{% block title %}الخطط — إنترنت الأشياء{% endblock %}
+{% block title %}Plans — ITCenter IoT{% endblock %}
 {% block extra_css %}{% include 'iot/_style.html' %}{% include 'iot/_plans_css.html' %}{% endblock %}
 {% block content %}
-{% with nav='plans' page_title='الخطط والاشتراك' %}
-<main class="iot-wrap">
+{% with nav='plans' page_title='Plans' %}
+<main class="iot-wrap iot-en" dir="ltr" lang="en">
   {% include 'iot/_nav.html' %}
-  <p class="muted-note mt-2">الدفع بتحويل إلى رقم الماستر ثم رفع صورة الوصل، وتتفعّل الخطة بعد تأكيد الإدارة. عند انتهاء الاشتراك ترجع للخطة المجانية دون حذف بياناتك. <a href="{% url 'iot:terms' %}" class="fw-bold">شروط الاستخدام</a></p>
+  <p class="muted-note mt-2">Pay by card transfer, then upload a photo of the receipt; your plan starts once we confirm it. When a plan ends you go back to the Free plan without losing your data. <a href="{% url 'iot:terms' %}" class="fw-bold">Terms of use</a></p>
   <div class="row g-3 mt-2">
     {% for p in plans %}
     <div class="col-md-4">
       <div class="panel plan-card {% if p.pk == plan.pk %}current{% elif p.code == 'basic' %}popular{% endif %}">
-        {% if p.pk == plan.pk %}<span class="ptag">خطتك الحالية</span>{% elif p.code == 'basic' %}<span class="ptag">الأكثر طلباً</span>{% endif %}
+        {% if p.pk == plan.pk %}<span class="ptag">Your plan</span>{% elif p.code == 'basic' %}<span class="ptag">Most popular</span>{% endif %}
         <div class="pname">{{ p.name }}</div>
-        <div class="price">{% if p.price_iqd %}{{ p.price_iqd|iqd }} <small>د.ع / شهرياً</small>{% else %}مجاناً{% endif %}</div>
+        <div class="price">{% if p.price_iqd %}{{ p.price_iqd|iqd }} <small>IQD / month</small>{% else %}Free{% endif %}</div>
         {% include 'iot/_plan_features.html' %}
         {% if p.price_iqd %}
         <form method="get" action="{% url 'iot:pay' %}">
           <input type="hidden" name="plan" value="{{ p.code }}">
-          <label class="form-label">المدة</label>
-          <select name="months" class="form-select mb-2">{% for m in months %}<option value="{{ m }}">{{ m }} {% if m == 1 %}شهر{% else %}أشهر{% endif %} — {{ p.price_iqd|times:m|iqd }} د.ع</option>{% endfor %}</select>
-          <button class="btn btn-orange w-100">{% if p.pk == plan.pk %}تجديد الاشتراك{% else %}اشترك الآن{% endif %}</button>
+          <label class="form-label">Duration</label>
+          <select name="months" class="form-select mb-2">{% for m in months %}<option value="{{ m }}">{{ m }} month{{ m|pluralize }} — {{ p.price_iqd|times:m|iqd }} IQD</option>{% endfor %}</select>
+          <button class="btn btn-orange w-100">{% if p.pk == plan.pk %}Renew{% else %}Subscribe{% endif %}</button>
         </form>
         {% else %}
-        <a class="btn btn-outline-primary w-100" href="{% url 'iot:app' %}">{% if p.pk == plan.pk %}خطتك الحالية{% else %}الخطة المجانية{% endif %}</a>
+        <a class="btn btn-outline-primary w-100" href="{% url 'iot:app' %}">{% if p.pk == plan.pk %}Your plan{% else %}Free plan{% endif %}</a>
         {% endif %}
       </div>
     </div>

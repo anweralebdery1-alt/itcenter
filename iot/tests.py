@@ -324,7 +324,7 @@ class AlertTests(IotBase):
         Channel.objects.filter(pk=self.channel.pk).update(last_write_at=timezone.now() - timedelta(minutes=10))
         self.assertEqual(alerts_mod.check_offline(), 1)
         self.assertEqual(alerts_mod.check_offline(), 0)          # مرة واحدة حتى يعود الجهاز
-        self.assertIn('منقطع', send.call_args[0][2])
+        self.assertIn('offline', send.call_args[0][2])
 
     def test_rule_limits_and_push_endpoints(self):
         self.login()
@@ -488,12 +488,12 @@ class LifecycleTests(IotBase):
         with mock.patch.object(alerts_mod, 'send_push', return_value=1) as push:
             self.assertEqual(lifecycle.remind_expiring(), 1)
             self.assertEqual(lifecycle.remind_expiring(), 0)             # لا تكرار لنفس المرحلة
-            self.assertIn('خلال 6 أيام', push.call_args[0][2])
+            self.assertIn('in 6 days', push.call_args[0][2])
             IotAccount.objects.filter(pk=self.account.pk).update(plan_expires_at=timezone.now() + timedelta(hours=5))
             self.assertEqual(lifecycle.remind_expiring(), 1)             # قبل يوم
             IotAccount.objects.filter(pk=self.account.pk).update(plan_expires_at=timezone.now() - timedelta(hours=1))
             self.assertEqual(lifecycle.remind_expiring(), 1)             # انتهى
-            self.assertIn('للخطة المجانية', push.call_args[0][2])
+            self.assertIn('Free plan', push.call_args[0][2])
             self.assertEqual(lifecycle.remind_expiring(), 0)
             # تجديد ← تاريخ انتهاء جديد فتبدأ المراحل من جديد لاحقاً
             IotAccount.objects.filter(pk=self.account.pk).update(plan_expires_at=timezone.now() + timedelta(days=3))
@@ -519,7 +519,7 @@ class LifecycleTests(IotBase):
         self.assertTrue(self.channel.fields.exists())                    # الإعدادات باقية
         self.login()
         page = self.client.get('/iot/app/')
-        self.assertContains(page, 'حسابك مؤرشف')
+        self.assertContains(page, 'Your account is archived')
         self.client.post('/iot/app/', {'action': 'unarchive'})
         self.account.refresh_from_db()
         self.assertIsNone(self.account.archived_at)
@@ -546,11 +546,11 @@ class LifecycleTests(IotBase):
 
     def test_terms_page_and_grace_banner(self):
         r = self.client.get('/iot/terms/')
-        self.assertContains(r, 'شروط الاستخدام')
-        self.assertContains(r, 'فترة سماح')
+        self.assertContains(r, 'Terms of use')
+        self.assertContains(r, 'grace period')
         self.make_paid('pro', expires_in_days=-2)
         self.login()
-        self.assertContains(self.client.get('/iot/app/'), 'قراءاتك القديمة محفوظة حتى')
+        self.assertContains(self.client.get('/iot/app/'), 'Your older readings are kept until')
 
 
 class HistoryTests(IotBase):
@@ -570,7 +570,7 @@ class HistoryTests(IotBase):
     def test_chart_stats_and_rows(self):
         self.login()
         page = self.client.get(f'/iot/app/channel/{self.channel.pk}/history/')
-        self.assertContains(page, 'سجل القراءات')
+        self.assertContains(page, 'Oldest stored reading')
         url = f'/iot/app/channel/{self.channel.pk}/history/data/'
         d = self.client.get(url, {'from': self.fmt(self.now - timedelta(days=30)), 'to': self.fmt(self.now + timedelta(minutes=1)),
                                   'field': 1}).json()
@@ -652,7 +652,7 @@ class HelpAndAiGuideTests(IotBase):
         self.login()
         self.assertContains(self.client.get('/iot/app/'), '/iot/app/help/')
         r = self.client.get('/iot/app/help/')
-        self.assertContains(r, 'المفاهيم')
+        self.assertContains(r, 'The basics')
         self.assertContains(r, f'/iot/ai-guide.md?channel={self.channel.pk}')
         self.assertNotContains(r, self.channel.write_key)
 
@@ -684,4 +684,30 @@ class HelpAndAiGuideTests(IotBase):
         self.login()
         r = self.client.get(f'/iot/app/channel/{self.channel.pk}/')
         self.assertContains(r, '<details class="panel fold mt-3" id="codeGuide">')
-        self.assertContains(r, 'دليل الذكاء الاصطناعي')
+        self.assertContains(r, 'AI guide')
+
+
+class EnglishPlatformTests(IotBase):
+    """المنصة بالإنجليزية: لغة Django إنجليزية تحت /iot/ فقط، والمحتوى من اليسار لليمين، وبقية المتجر عربي."""
+
+    def test_iot_pages_are_english_and_store_stays_arabic(self):
+        from django.utils import translation
+        r = self.client.get('/iot/')
+        self.assertEqual(r['Content-Language'], 'en')
+        self.assertContains(r, 'class="iot-wrap iot-en" dir="ltr" lang="en"')
+        self.assertContains(r, 'Start free')
+        self.assertEqual(IotPlan.free().name, 'Free')                 # أسماء الخطط بعد الترحيل
+        self.login()
+        page = self.client.get('/iot/app/')
+        self.assertContains(page, 'My IoT')
+        self.assertContains(page, 'Plan limit reached')
+        self.assertNotIn('Content-Language', self.client.get('/about/'))
+        self.assertEqual(translation.get_language(), 'ar')            # لا تسرّب اللغة بعد الطلب
+
+    def test_floats_render_with_a_dot(self):
+        self.login()
+        self.channel.fields.filter(pk=self.temp.pk).update(min_value=12.5)
+        page = self.client.get(f'/iot/app/channel/{self.channel.pk}/')
+        self.assertContains(page, 'value="12.5"')
+        self.assertNotContains(page, '12,5')
+

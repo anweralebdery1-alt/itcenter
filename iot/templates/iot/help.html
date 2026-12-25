@@ -1,6 +1,6 @@
 {% extends 'store/base.html' %}
 {% load iot_tags %}
-{% block title %}دليل الاستخدام — إنترنت الأشياء{% endblock %}
+{% block title %}Guide — ITCenter IoT{% endblock %}
 {% block extra_css %}{% include 'iot/_style.html' %}
 <style>
   .concepts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
@@ -26,77 +26,77 @@
   @media (max-width: 900px) { .concepts { grid-template-columns: 1fr 1fr; } }
 </style>{% endblock %}
 {% block content %}
-{% with nav='help' page_title='دليل الاستخدام' %}
-<main class="iot-wrap" style="max-width:980px">
+{% with nav='help' page_title='Guide' %}
+<main class="iot-wrap iot-en" dir="ltr" lang="en" style="max-width:980px">
   {% include 'iot/_nav.html' %}
 
-  <div class="iot-section"><span>المفاهيم</span></div>
+  <div class="iot-section"><span>The basics</span></div>
   <div class="concepts">
-    <div class="panel concept"><span class="ic">{% iot_icon 'cpu' 20 %}</span><b>الجهاز</b>
-      <span>لوحتك الإلكترونية (ESP32 مثلاً). له رقم ومفتاح كتابة، ويرسل القراءات إلى المنصة.</span></div>
-    <div class="panel concept"><span class="ic">{% iot_icon 'grid' 20 %}</span><b>الحقل</b>
-      <span>خانة مرقّمة في الجهاز (field1، field2…). «قراءة»: يرسلها الجهاز. «تحكم»: ترسلها أنت للجهاز من اللوحة.</span></div>
-    <div class="panel concept"><span class="ic">{% iot_icon 'layout' 20 %}</span><b>اللوحة</b>
-      <span>شاشة عرض ترتّبها بنفسك من رسوم وعدّادات وأزرار. تعرض حقول جهاز أو أكثر، ولا تحتاج أي كود.</span></div>
-    <div class="panel concept"><span class="ic">{% iot_icon 'key' 20 %}</span><b>المفاتيح</b>
-      <span>مفتاح الكتابة يضعه الجهاز في كوده ولا يُنشر. مفتاح القراءة لعرض بياناتك في تطبيق آخر فقط.</span></div>
+    <div class="panel concept"><span class="ic">{% iot_icon 'cpu' 20 %}</span><b>Device</b>
+      <span>Your board (an ESP32, for example). It has an ID and a write key, and sends readings to the platform.</span></div>
+    <div class="panel concept"><span class="ic">{% iot_icon 'grid' 20 %}</span><b>Field</b>
+      <span>A numbered slot on the device (field1, field2…). "Sensor": the device sends it. "Control": you send it to the device from a dashboard.</span></div>
+    <div class="panel concept"><span class="ic">{% iot_icon 'layout' 20 %}</span><b>Dashboard</b>
+      <span>A screen you arrange from charts, gauges and buttons. It shows fields from one or more devices and needs no code.</span></div>
+    <div class="panel concept"><span class="ic">{% iot_icon 'key' 20 %}</span><b>Keys</b>
+      <span>The write key goes in your device code and stays private. The read key only shows your data in another app.</span></div>
   </div>
   <div class="panel flow mt-2">
-    <span class="n">الحساس</span><span class="a">←</span><span class="n">الجهاز (ESP32)</span><span class="a">←</span>
-    <span class="n">المنصة تحفظ القراءات</span><span class="a">←</span><span class="n">اللوحة على هاتفك</span>
+    <span class="n">Sensor</span><span class="a">→</span><span class="n">Device (ESP32)</span><span class="a">→</span>
+    <span class="n">Platform stores readings</span><span class="a">→</span><span class="n">Dashboard on your phone</span>
   </div>
 
-  <div class="iot-section"><span>ابدأ في 4 خطوات</span></div>
+  <div class="iot-section"><span>Get started in 4 steps</span></div>
   <ol class="panel steps">
-    <li><div>أضف جهازاً من صفحة <a href="{% url 'iot:app' %}">الأجهزة</a><span>يظهر له رقم ومفتاح كتابة.</span></div></li>
-    <li><div>سمِّ الحقول من تبويب «الحقول» في صفحة الجهاز<span>مثلاً: الحقل field1 للحرارة، والحقل field3 للضوء (نوعه تحكم).</span></div></li>
-    <li><div>ارفع الكود على لوحتك<span>من «الربط والمفاتيح» ← «كود الربط والشرح»، أو اطلبه من مساعدك الذكي (بالأسفل).</span></div></li>
-    <li><div>أنشئ لوحة وأضف أدواتها<span>من صفحة الأجهزة ← «إضافة لوحة»، ثم «تعديل اللوحة» ← اختر الحقل ونوع الأداة.</span></div></li>
+    <li><div>Add a device on the <a href="{% url 'iot:app' %}">Devices</a> page<span>It gets an ID and a write key.</span></div></li>
+    <li><div>Name its fields in the device's Fields tab<span>For example field1 for temperature and field3 for a light (type Control).</span></div></li>
+    <li><div>Upload the code to your board<span>From "Connect &amp; keys" → "Connection code", or ask your AI assistant (below).</span></div></li>
+    <li><div>Create a dashboard and add widgets<span>Devices page → "Add dashboard", then "Edit dashboard" → choose a field and a widget type.</span></div></li>
   </ol>
 
-  <div class="iot-section"><span>{% iot_icon 'spark' 18 %} مساعدك الذكي يبرمج معك</span></div>
+  <div class="iot-section"><span>{% iot_icon 'spark' 18 %} Let an AI assistant write the code</span></div>
   <div class="panel p-3">
-    <p class="muted-note mb-2">نزّل دليل المنصة وأرفقه في ChatGPT أو Claude أو Gemini، فيكتب لك الكود متوافقاً مع منصتنا مباشرة.
-      دليل الجهاز يحتوي رقمه وأسماء حقوله، ولا يحتوي مفاتيحك.</p>
+    <p class="muted-note mb-2">Download the platform guide and attach it in ChatGPT, Claude or Gemini — it will write code that works with our platform straight away.
+      A device guide includes its ID and field names, never your keys.</p>
     <div class="d-flex gap-2 flex-wrap mb-3">
-      <a class="btn btn-orange btn-sm" href="{% url 'iot:ai_guide' %}?download=1">{% iot_icon 'download' 16 %} الدليل العام</a>
-      {% for c in channels %}<a class="btn btn-outline-primary btn-sm" href="{% url 'iot:ai_guide' %}?channel={{ c.pk }}&amp;download=1">{% iot_icon 'download' 16 %} دليل «{{ c.name }}»</a>{% endfor %}
-      <button class="btn btn-outline-primary btn-sm" type="button" id="copyGuide">نسخ الدليل</button>
+      <a class="btn btn-orange btn-sm" href="{% url 'iot:ai_guide' %}?download=1">{% iot_icon 'download' 16 %} General guide</a>
+      {% for c in channels %}<a class="btn btn-outline-primary btn-sm" href="{% url 'iot:ai_guide' %}?channel={{ c.pk }}&amp;download=1">{% iot_icon 'download' 16 %} Guide for "{{ c.name }}"</a>{% endfor %}
+      <button class="btn btn-outline-primary btn-sm" type="button" id="copyGuide">Copy guide</button>
     </div>
-    <div class="fw-bold mb-1" style="font-size:14px">مثال لما تكتبه للمساعد بعد إرفاق الدليل:</div>
+    <div class="fw-bold mb-1" style="font-size:14px">Example of what to write after attaching the guide:</div>
     <div class="prompt" id="prompt">{{ ai_prompt }}</div>
-    <button class="btn btn-link btn-sm px-0" type="button" id="copyPrompt">نسخ المثال</button>
+    <button class="btn btn-link btn-sm px-0" type="button" id="copyPrompt">Copy example</button>
   </div>
 
-  <div class="iot-section"><span>أسئلة شائعة</span></div>
+  <div class="iot-section"><span>FAQ</span></div>
   <div class="panel faq">
-    <details><summary>جهازي متصل لكن لا تظهر قراءات</summary>
-      <p>تأكد أن رقم الحقل في الكود موجود في تبويب «الحقول»، وأن الإرسال ليس أسرع من حد خطتك ({{ plan.min_interval|secs }} ثانية) — الأسرع يُهمل.
-        راجع «آخر القراءات» في صفحة الجهاز و«سجل القراءات».</p></details>
-    <details><summary>ما الفرق بين حقل «قراءة» وحقل «تحكم»؟</summary>
-      <p>القراءة يرسلها الجهاز (حرارة، رطوبة…). التحكم ترسله أنت من اللوحة بمفتاح أو زر أو منزلق، ويصل الجهاز فوراً عبر MQTT.</p></details>
-    <details><summary>الجهاز ينقطع عند استعمال نقطة اتصال الآيفون</summary>
-      <p>فعّل «زيادة التوافق» (Maximize Compatibility) في نقطة الاتصال لأن ESP32 يعمل على 2.4GHz فقط، واترك شاشة نقطة الاتصال مفتوحة أول مرة.</p></details>
-    <details><summary>كيف تصلني التنبيهات؟</summary>
-      <p>اضبط التنبيه من تبويب «التنبيهات» في صفحة الجهاز، ثم فعّل الإشعارات من صفحة <a href="{% url 'iot:app' %}">الأجهزة</a> على هاتفك.</p></details>
-    <details><summary>ماذا يحدث عند انتهاء الاشتراك؟</summary>
-      <p>يرجع الحساب للخطة المجانية دون حذف بياناتك، وتبقى قراءاتك فترة سماح. التفاصيل في <a href="{% url 'iot:terms' %}">شروط الاستخدام</a>.</p></details>
+    <details><summary>My device is connected but no readings show up</summary>
+      <p>Check that the field number in your code exists in the Fields tab, and that you don't send faster than your plan allows ({{ plan.min_interval|secs }} s) — faster sends are dropped.
+        Look at "Latest readings" on the device page and at its History.</p></details>
+    <details><summary>What's the difference between a Sensor field and a Control field?</summary>
+      <p>The device sends Sensor fields (temperature, humidity…). You send Control fields from a dashboard with a switch, button or slider, and they reach the device instantly over MQTT.</p></details>
+    <details><summary>The device keeps dropping on an iPhone hotspot</summary>
+      <p>Turn on "Maximize Compatibility" in the hotspot settings, since the ESP32 only works on 2.4 GHz, and keep the hotspot screen open the first time.</p></details>
+    <details><summary>How do alerts reach me?</summary>
+      <p>Set up the alert in the device's Alerts tab, then enable notifications on your phone from the <a href="{% url 'iot:app' %}">Devices</a> page.</p></details>
+    <details><summary>What happens when my plan ends?</summary>
+      <p>Your account goes back to the Free plan without deleting your data, and your readings are kept for a grace period. Details in the <a href="{% url 'iot:terms' %}">terms of use</a>.</p></details>
   </div>
 
   <div class="d-flex gap-2 flex-wrap mt-3">
-    <a class="btn btn-outline-primary btn-sm" href="{% url 'iot:library' %}">{% iot_icon 'download' 16 %} مكتبة ITCenterIoT لأردوينو</a>
-    <a class="btn btn-outline-primary btn-sm" href="{% url 'iot:terms' %}">شروط الاستخدام</a>
+    <a class="btn btn-outline-primary btn-sm" href="{% url 'iot:library' %}">{% iot_icon 'download' 16 %} ITCenterIoT Arduino library</a>
+    <a class="btn btn-outline-primary btn-sm" href="{% url 'iot:terms' %}">Terms of use</a>
   </div>
 </main>
 {% endwith %}
 <script>
 (() => {
   const flash = (b, t) => { const o = b.textContent; b.textContent = t; setTimeout(() => b.textContent = o, 1400); };
-  document.getElementById('copyPrompt').onclick = e => navigator.clipboard.writeText(document.getElementById('prompt').textContent.trim()).then(() => flash(e.target, 'نُسخ'));
+  document.getElementById('copyPrompt').onclick = e => navigator.clipboard.writeText(document.getElementById('prompt').textContent.trim()).then(() => flash(e.target, 'Copied'));
   document.getElementById('copyGuide').onclick = async e => {
     try { const t = await (await fetch('{% url "iot:ai_guide" %}', { credentials: 'same-origin' })).text();
-          await navigator.clipboard.writeText(t); flash(e.target, 'نُسخ الدليل — الصقه في المساعد'); }
-    catch (err) { flash(e.target, 'تعذّر النسخ — استعمل التنزيل'); }
+          await navigator.clipboard.writeText(t); flash(e.target, 'Guide copied — paste it into the assistant'); }
+    catch (err) { flash(e.target, "Couldn't copy — use the download"); }
   };
 })();
 </script>

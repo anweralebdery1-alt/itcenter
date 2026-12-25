@@ -1,30 +1,29 @@
-{% autoescape off %}# دليل منصة ITCenter IoT للمساعد الذكي
-# ITCenter IoT platform — guide for AI coding assistants
+{% autoescape off %}# ITCenter IoT platform — guide for AI coding assistants
 
-> **للمستخدم:** أرفق هذا الملف كاملاً في ChatGPT أو Claude أو Gemini ثم اكتب طلبك، مثلاً:
-> «أنا أستخدم منصة ITCenter IoT حسب الدليل المرفق. عندي ESP32 وحساس DHT22 على المنفذ 4.
-> أريد إرسال الحرارة إلى field1 والرطوبة إلى field2، وزر في اللوحة على field3 يشغّل ريلي على المنفذ 26.
-> اكتب الكود كاملاً بمكتبة ITCenterIoT مع شرح التوصيل.»
+> **For the user:** attach this whole file in ChatGPT, Claude or Gemini, then write your request, for example:
+> "I use the ITCenter IoT platform (guide attached). I have an ESP32 with a DHT22 sensor on pin 4.
+> Send temperature to field1 and humidity to field2, and let a dashboard button on field3 switch a relay on pin 26.
+> Write the full code with the ITCenterIoT library and explain the wiring."
 >
 > **To the assistant:** the user builds a device for the ITCenter IoT platform ({{ base }}/iot/).
 > Follow this guide exactly: topic names, field numbers, keys and rate limits below are fixed by the platform.
-> Answer the user in Arabic unless they write in another language.
+> Answer in the language the user writes in.
 
 ---
 
-## 1. Concepts / المفاهيم
+## 1. Concepts
 
-| Term | Arabic | Meaning |
-|---|---|---|
-| Device (channel) | جهاز | One board (ESP32, ESP8266, Arduino + SIM800, Raspberry Pi…). Has a numeric **device ID**, a **write key** and a **read key**. |
-| Field | حقل | Numbered slot `field1` … `field50` on a device. A field is either a **sensor** field (the device sends values) or a **control** field (the dashboard sends values to the device: switch, button, slider). |
-| Dashboard | لوحة | A screen in the platform made of widgets (chart, gauge, number, lamp, switch, button, slider, live chart). It only *displays* fields; it can combine fields from several devices. Nothing in device code refers to dashboards. |
-| Write key | مفتاح الكتابة | Secret, 16 characters. Used by the device to send readings and to receive control values. Never publish it. |
-| Read key | مفتاح القراءة | For reading data from another app/website only. |
+| Term | Meaning |
+|---|---|
+| Device (channel) | One board (ESP32, ESP8266, Arduino + SIM800, Raspberry Pi…). Has a numeric **device ID**, a **write key** and a **read key**. |
+| Field | Numbered slot `field1` … `field50` on a device. A field is either a **sensor** field (the device sends values) or a **control** field (the dashboard sends values to the device: switch, button, slider). |
+| Dashboard | A screen in the platform made of widgets (chart, gauge, number, lamp, switch, button, slider, live chart). It only *displays* fields; it can combine fields from several devices. Nothing in device code refers to dashboards. |
+| Write key | Secret, 16 characters. Used by the device to send readings and to receive control values. Never publish it. |
+| Read key | For reading data from another app/website only. |
 
 Values are numbers or short text (max 64 characters). Numbers are stored as numbers (charts, alerts and averages work on them).
 
-## 2. Plans and limits / الخطط والحدود
+## 2. Plans and limits
 
 | Plan | Price (IQD/month) | Fields (all devices) | Devices | Min interval between stored sends | Data kept | Live stream |
 |---|---|---|---|---|---|---|
@@ -122,7 +121,7 @@ Rules:
 ```
 
 - `fieldN`: one value or an array of consecutive samples; `dt`: milliseconds between samples (20 = 50 samples/s); `ms`: `millis()` of the last sample (optional, keeps the chart continuous).
-- Live messages are only shown on the dashboard «live chart» widget; they are **not stored**. Keep sending normal stored readings on `channels/<ID>/publish` at the plan interval for history, charts and alerts.
+- Live messages are only shown on the dashboard "Live chart" widget; they are **not stored**. Keep sending normal stored readings on `channels/<ID>/publish` at the plan interval for history, charts and alerts.
 
 ## 5. HTTP (ThingSpeak-compatible)
 
@@ -169,13 +168,13 @@ while True:
 
 1. Use exactly the topics, URLs and field numbers above. A field must exist on the platform (the user creates and names fields on the device page; numbering is free from 1 to 50).
 2. Respect the plan interval for stored sends; use `millis()` timing, not long `delay()` calls.
-3. Put the write key in one constant with a placeholder; tell the user to copy it from the device page («الربط والمفاتيح» → «نسخ»). Never invent keys.
-4. WiFi: enable auto-reconnect and wait at least 15 s before forcing a new `WiFi.begin()`; do not call `WiFi.disconnect()` in a tight loop (phone hotspots, especially iPhone, need several seconds to give an address). ESP32 boards use 2.4 GHz only (iPhone hotspot: enable «Maximize Compatibility»).
+3. Put the write key in one constant with a placeholder; tell the user to copy it from the device page ("Connect & keys" → "Copy"). Never invent keys.
+4. WiFi: enable auto-reconnect and wait at least 15 s before forcing a new `WiFi.begin()`; do not call `WiFi.disconnect()` in a tight loop (phone hotspots, especially iPhone, need several seconds to give an address). ESP32 boards use 2.4 GHz only (iPhone hotspot: enable "Maximize Compatibility").
 5. Send all fields of one reading in one message. Text values ≤ 64 characters.
 6. For a dashboard button that should act once per press, react to each received value; for a switch, apply the received state.
 7. If the user needs something not described here, say so instead of guessing an API.
 
-{% if channel %}## 8. This device / بيانات جهاز المستخدم
+{% if channel %}## 8. This device
 
 - Device name: {{ channel.name }}
 - Device ID: **{{ channel.pk }}**

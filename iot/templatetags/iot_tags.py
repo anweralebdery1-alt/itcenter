@@ -67,21 +67,20 @@ def iot_val(value):
 
 @register.filter
 def ago(dt):
-    """منذ لحظات / منذ 5 دقائق / منذ ساعتين / منذ 3 أيام."""
+    """just now / 5 min ago / 2 hours ago / 3 days ago"""
     if not dt:
         return ''
     from django.utils import timezone
     s = max(0, (timezone.now() - dt).total_seconds())
     if s < 60:
-        return 'منذ لحظات'
+        return 'just now'
     if s < 3600:
-        n = int(s // 60)
-        return 'منذ دقيقة' if n == 1 else f'منذ {n} دقائق' if n <= 10 else f'منذ {n} دقيقة'
+        return f'{int(s // 60)} min ago'
     if s < 86400:
         n = int(s // 3600)
-        return 'منذ ساعة' if n == 1 else 'منذ ساعتين' if n == 2 else f'منذ {n} ساعات' if n <= 10 else f'منذ {n} ساعة'
+        return '1 hour ago' if n == 1 else f'{n} hours ago'
     n = int(s // 86400)
-    return 'منذ يوم' if n == 1 else 'منذ يومين' if n == 2 else f'منذ {n} أيام' if n <= 10 else f'منذ {n} يوماً'
+    return '1 day ago' if n == 1 else f'{n} days ago'
 
 
 @register.filter
@@ -93,6 +92,16 @@ def num_input(value):
         return f'{float(value):g}'
     except (TypeError, ValueError):
         return str(value)
+
+
+@register.filter
+def en_days(n):
+    """1 day / 4 days"""
+    from iot.lifecycle import days_en
+    try:
+        return days_en(int(n))
+    except (TypeError, ValueError):
+        return n
 
 
 @register.filter

@@ -1,6 +1,6 @@
 {% extends 'store/base.html' %}
 {% load iot_tags %}
-{% block title %}سجل القراءات — {{ channel.name }}{% endblock %}
+{% block title %}History — {{ channel.name }}{% endblock %}
 {% block extra_css %}{% include 'iot/_style.html' %}
 <style>
   .hist-chart { position: relative; height: 300px; }
@@ -10,48 +10,48 @@
   .rows-table td, .rows-table th { padding: 8px 12px; font-size: 13.5px; white-space: nowrap; }
   .rows-table th small { color: var(--muted); font-weight: 700; margin-inline-start: 3px; }
   .avg-tag { background: #eef3fb; color: var(--blue); font-weight: 800; font-size: 11.5px; padding: 2px 7px; border-radius: 999px; }
-  .stat .val { direction: ltr; text-align: right; }
+  .stat .val { direction: ltr; }
   @media (max-width: 576px) { .hist-chart { height: 240px; } }
 </style>{% endblock %}
 {% block content %}
-{% with page_title='سجل القراءات' crumb=channel.name %}
-<main class="iot-wrap">
+{% with page_title='History' crumb=channel.name %}
+<main class="iot-wrap iot-en" dir="ltr" lang="en">
   {% include 'iot/_nav.html' %}
 
   <div class="d-flex align-items-center gap-3 flex-wrap muted-note mb-2">
-    <span>الجهاز: <a class="fw-bold" href="{% url 'iot:channel' channel.pk %}">{{ channel.name }}</a></span>
-    <span>أقدم قراءة محفوظة: <b style="color:var(--ink)">{% if oldest %}{{ oldest|date:"Y-m-d H:i" }}{% else %}لا قراءات بعد{% endif %}</b></span>
-    <span>الحفظ: كل قراءة {{ raw_days }} أيام، ثم متوسط كل دقيقة حتى {{ keep_days }} يوماً</span>
+    <span>Device: <a class="fw-bold" href="{% url 'iot:channel' channel.pk %}">{{ channel.name }}</a></span>
+    <span>Oldest stored reading: <b style="color:var(--ink)">{% if oldest %}{{ oldest|date:"Y-m-d H:i" }}{% else %}none yet{% endif %}</b></span>
+    <span>Kept: every reading for {{ raw_days }} days, then one average per minute up to {{ keep_days }} days</span>
   </div>
 
   <div class="panel p-3">
     <div class="filter-strip presets mb-2" id="presets">
-      <a class="chip" data-p="hour">آخر ساعة</a>
-      <a class="chip" data-p="day">آخر 24 ساعة</a>
-      <a class="chip" data-p="today">اليوم</a>
-      <a class="chip" data-p="yesterday">أمس</a>
-      <a class="chip" data-p="week">آخر 7 أيام</a>
-      <a class="chip" data-p="month">آخر 30 يوماً</a>
-      <a class="chip" data-p="all">كل المحفوظ</a>
+      <a class="chip" data-p="hour">Last hour</a>
+      <a class="chip" data-p="day">Last 24 h</a>
+      <a class="chip" data-p="today">Today</a>
+      <a class="chip" data-p="yesterday">Yesterday</a>
+      <a class="chip" data-p="week">Last 7 days</a>
+      <a class="chip" data-p="month">Last 30 days</a>
+      <a class="chip" data-p="all">All stored</a>
     </div>
     <form class="row g-2 align-items-end" id="rangeForm">
-      <div class="col-6 col-md-3"><label class="form-label" for="from">من</label><input type="datetime-local" id="from" class="form-control ltr" required></div>
-      <div class="col-6 col-md-3"><label class="form-label" for="to">إلى</label><input type="datetime-local" id="to" class="form-control ltr" required></div>
-      <div class="col-8 col-md-3"><label class="form-label" for="field">الحقل في الرسم</label>
-        <select id="field" class="form-select">{% for f in chart_fields %}<option value="{{ f.number }}">{{ f.name }} (field{{ f.number }})</option>{% empty %}<option value="">لا حقول</option>{% endfor %}</select></div>
-      <div class="col-4 col-md-1"><button class="btn btn-blue w-100">عرض</button></div>
+      <div class="col-6 col-md-3"><label class="form-label" for="from">From</label><input type="datetime-local" id="from" class="form-control ltr" required></div>
+      <div class="col-6 col-md-3"><label class="form-label" for="to">To</label><input type="datetime-local" id="to" class="form-control ltr" required></div>
+      <div class="col-8 col-md-3"><label class="form-label" for="field">Chart field</label>
+        <select id="field" class="form-select">{% for f in chart_fields %}<option value="{{ f.number }}">{{ f.name }} (field{{ f.number }})</option>{% empty %}<option value="">No fields</option>{% endfor %}</select></div>
+      <div class="col-4 col-md-1"><button class="btn btn-blue w-100">Show</button></div>
       <div class="col-12 col-md-2">
-        {% if plan.export %}<a class="btn btn-outline-primary w-100" id="exportBtn" href="{% url 'iot:export' channel.pk %}">{% iot_icon 'download' 16 %} تصدير الفترة</a>
-        {% else %}<a class="btn btn-outline-secondary w-100" href="{% url 'iot:plans' %}" title="التصدير متاح في الخطط المدفوعة">التصدير في المدفوعة</a>{% endif %}
+        {% if plan.export %}<a class="btn btn-outline-primary w-100" id="exportBtn" href="{% url 'iot:export' channel.pk %}">{% iot_icon 'download' 16 %} Export range</a>
+        {% else %}<a class="btn btn-outline-secondary w-100" href="{% url 'iot:plans' %}" title="Export is available on paid plans">Export (paid plans)</a>{% endif %}
       </div>
     </form>
   </div>
 
   <div class="row g-3 mt-1">
-    <div class="col-6 col-lg-3"><div class="panel stat"><div class="lbl">عدد القراءات</div><div class="val" id="sCount">—</div></div></div>
-    <div class="col-6 col-lg-3"><div class="panel stat"><div class="lbl">أقل قيمة</div><div class="val" id="sMin">—</div></div></div>
-    <div class="col-6 col-lg-3"><div class="panel stat"><div class="lbl">أعلى قيمة</div><div class="val" id="sMax">—</div></div></div>
-    <div class="col-6 col-lg-3"><div class="panel stat"><div class="lbl">المتوسط</div><div class="val" id="sAvg">—</div></div></div>
+    <div class="col-6 col-lg-3"><div class="panel stat"><div class="lbl">Readings</div><div class="val" id="sCount">—</div></div></div>
+    <div class="col-6 col-lg-3"><div class="panel stat"><div class="lbl">Min</div><div class="val" id="sMin">—</div></div></div>
+    <div class="col-6 col-lg-3"><div class="panel stat"><div class="lbl">Max</div><div class="val" id="sMax">—</div></div></div>
+    <div class="col-6 col-lg-3"><div class="panel stat"><div class="lbl">Average</div><div class="val" id="sAvg">—</div></div></div>
   </div>
 
   <div class="panel p-3 mt-3">
@@ -59,17 +59,17 @@
       <b id="chartTitle"></b><span class="muted-note" id="chartNote"></span>
     </div>
     <div class="hist-chart"><canvas id="chart"></canvas>
-      <div class="empty-box" id="chartEmpty" hidden><b>لا قراءات في هذه الفترة</b><span id="emptyHint"></span></div></div>
+      <div class="empty-box" id="chartEmpty" hidden><b>No readings in this period</b><span id="emptyHint"></span></div></div>
   </div>
 
-  <div class="iot-section"><span>القراءات</span><span class="muted-note" id="rowsNote"></span></div>
+  <div class="iot-section"><span>Readings</span><span class="muted-note" id="rowsNote"></span></div>
   <div class="panel" style="overflow:auto">
     <table class="table iot-table rows-table">
-      <thead><tr><th>#</th><th>الوقت</th>{% for f in fields %}<th>{{ f.name }}{% if f.unit %}<small>{{ f.unit }}</small>{% endif %}</th>{% endfor %}</tr></thead>
-      <tbody id="rows"><tr><td colspan="{{ fields|length|add:2 }}" class="text-center text-muted py-4">جارٍ التحميل…</td></tr></tbody>
+      <thead><tr><th>#</th><th>Time</th>{% for f in fields %}<th>{{ f.name }}{% if f.unit %}<small>{{ f.unit }}</small>{% endif %}</th>{% endfor %}</tr></thead>
+      <tbody id="rows"><tr><td colspan="{{ fields|length|add:2 }}" class="text-center text-muted py-4">Loading…</td></tr></tbody>
     </table>
   </div>
-  <button class="btn btn-outline-primary w-100 mt-2" id="more" type="button" hidden>عرض قراءات أقدم</button>
+  <button class="btn btn-outline-primary w-100 mt-2" id="more" type="button" hidden>Show older readings</button>
 </main>
 {% endwith %}
 {{ fields_json|json_script:"fjson" }}
@@ -93,10 +93,9 @@
   const fmtVal = v => v === null || v === undefined || v === '' ? '—' : (typeof v === 'number' ? fmtNum(v) : esc(v));
   const field = () => FIELDS.find(f => String(f.number) === $('field').value) || FIELDS[0] || null;
   const unitOf = f => f && f.unit ? ` <small>${esc(f.unit)}</small>` : '';
-  const ar = (n, one, two, few, many) => n === 1 ? one : n === 2 ? two : n <= 10 ? `${n} ${few}` : `${n} ${many}`;
-  const dur = s => s < 90 ? ar(Math.round(s), 'ثانية', 'ثانيتين', 'ثوانٍ', 'ثانية')
-    : s < 5400 ? ar(Math.round(s / 60), 'دقيقة', 'دقيقتين', 'دقائق', 'دقيقة')
-    : s < 129600 ? ar(Math.round(s / 3600), 'ساعة', 'ساعتين', 'ساعات', 'ساعة') : ar(Math.round(s / 86400), 'يوم', 'يومين', 'أيام', 'يوماً');
+  const en = (n, unit) => `${n} ${unit}${n === 1 ? '' : 's'}`;
+  const dur = s => s < 90 ? en(Math.round(s), 'second') : s < 5400 ? en(Math.round(s / 60), 'minute')
+    : s < 129600 ? en(Math.round(s / 3600), 'hour') : en(Math.round(s / 86400), 'day');
 
   function setRange(from, to) { $('from').value = toInput(from); $('to').value = toInput(to); }
   function preset(name) {
@@ -119,7 +118,7 @@
   }
   async function getJson(params) {
     const r = await fetch(`${DATA_URL}?${params}`, { headers: { Accept: 'application/json' }, credentials: 'same-origin' });
-    if (!r.ok) throw new Error(r.status === 401 ? 'انتهت الجلسة — سجّل الدخول من جديد' : 'تعذّر التحميل');
+    if (!r.ok) throw new Error(r.status === 401 ? 'Session expired — please sign in again' : 'Could not load');
     return r.json();
   }
 
@@ -129,7 +128,7 @@
     if (push !== false) history.replaceState(null, '', `?${query()}`);
     const ex = $('exportBtn');
     if (ex) ex.href = `${EXPORT_URL}?${new URLSearchParams({ from: $('from').value, to: $('to').value })}`;
-    $('chartNote').textContent = 'جارٍ التحميل…';
+    $('chartNote').textContent = 'Loading…';
     $('rowsNote').textContent = '';
     try {
       const d = await getJson(params);
@@ -158,14 +157,14 @@
     if (empty) {
       $('chartNote').textContent = '';
       $('emptyHint').innerHTML = LAST && (LAST < d.from || LAST > d.to)
-        ? `<br>آخر قراءة وصلت ${esc(fmtFull(LAST))} — <a href="#" id="jumpLast">اعرض ذلك اليوم</a>` : '';
+        ? `<br>The last reading arrived ${esc(fmtFull(LAST))} — <a href="#" id="jumpLast">show that day</a>` : '';
       const j = $('jumpLast');
       if (j) j.onclick = e => { e.preventDefault(); setRange(new Date(LAST - 86400000), new Date(LAST + 60000));
                                 document.querySelectorAll('#presets .chip').forEach(x => x.classList.remove('active')); load(); };
       if (chart) { chart.destroy(); chart = null; }
       return;
     }
-    $('chartNote').textContent = c.bucket > 1.5 ? `كل نقطة متوسط ${dur(c.bucket)} · الظل = أقل وأعلى قيمة فيها` : 'كل نقطة قراءة';
+    $('chartNote').textContent = c.bucket > 1.5 ? `Each point averages ${dur(c.bucket)} · shading = min and max` : 'Each point is one reading';
     if (!window.Chart) { pendingChart = d; return; }
     const pts = c.points, avg = [], lo = [], hi = [];
     pts.forEach((p, i) => {
@@ -183,15 +182,15 @@
     chart = new Chart($('chart'), {
       type: 'line',
       data: { datasets: [
-        { label: 'الأعلى', data: hi, borderWidth: 0, pointRadius: 0, borderColor: 'transparent', fill: false },
-        { label: 'الأدنى', data: lo, borderWidth: 0, pointRadius: 0, borderColor: 'transparent', backgroundColor: 'rgba(11,78,162,.13)', fill: '-1' },
-        { label: 'المتوسط', data: avg, borderColor: '#0B4EA2', borderWidth: 2, pointRadius: 0, tension: .2, fill: false },
+        { label: 'Max', data: hi, borderWidth: 0, pointRadius: 0, borderColor: 'transparent', fill: false },
+        { label: 'Min', data: lo, borderWidth: 0, pointRadius: 0, borderColor: 'transparent', backgroundColor: 'rgba(11,78,162,.13)', fill: '-1' },
+        { label: 'Average', data: avg, borderColor: '#0B4EA2', borderWidth: 2, pointRadius: 0, tension: .2, fill: false },
       ] },
       options: {
         animation: false, maintainAspectRatio: false, parsing: false, normalized: true, spanGaps: false,
         interaction: { mode: 'index', intersect: false },
         plugins: { legend: { display: false },
-          tooltip: { rtl: true, callbacks: { title: it => fmtFull(it[0].parsed.x),
+          tooltip: { callbacks: { title: it => fmtFull(it[0].parsed.x),
             label: it => `${it.dataset.label}: ${fmtNum(it.parsed.y)}${f && f.unit ? ' ' + f.unit : ''}` },
             filter: it => it.datasetIndex === 2 || c.bucket > 1.5 } },
         scales: { x: { type: 'linear', min: d.from, max: d.to, ticks: { maxTicksLimit: 7, callback: tick } },
@@ -202,16 +201,16 @@
   function renderRows(rows, more, next) {
     const body = $('rows');
     if (!rows.length && !body.children.length) {
-      body.innerHTML = `<tr><td colspan="${COLS}" class="text-center text-muted py-4">لا قراءات في هذه الفترة</td></tr>`;
+      body.innerHTML = `<tr><td colspan="${COLS}" class="text-center text-muted py-4">No readings in this period</td></tr>`;
     }
     body.insertAdjacentHTML('beforeend', rows.map(r => `<tr>
-      <td class="ltr">${r.id !== null ? r.id : `<span class="avg-tag" title="متوسط ${r.avg} قراءة في هذه الدقيقة">متوسط دقيقة</span>`}</td>
+      <td class="ltr">${r.id !== null ? r.id : `<span class="avg-tag" title="Average of ${r.avg} readings in this minute">1-min avg</span>`}</td>
       <td class="ltr">${fmtFull(r.t)}</td>
       ${FIELDS.map(f => `<td class="ltr">${fmtVal(r.v[f.key])}</td>`).join('')}</tr>`).join(''));
     nextBefore = more ? next : null;
     $('more').hidden = !more;
     const shown = body.querySelectorAll('tr td.ltr:first-child').length;
-    $('rowsNote').textContent = shown ? `المعروض ${shown.toLocaleString('en-US')} — الأحدث أولاً` : '';
+    $('rowsNote').textContent = shown ? `Showing ${shown.toLocaleString('en-US')} — newest first` : '';
   }
   $('more').onclick = async () => {
     if (!nextBefore) return;
@@ -226,7 +225,7 @@
   $('field').onchange = async () => {             // تغيير الحقل يعيد الرسم والإحصاء فقط
     if (!current) return load();
     history.replaceState(null, '', `?${query()}`);
-    $('chartNote').textContent = 'جارٍ التحميل…';
+    $('chartNote').textContent = 'Loading…';
     try { const d = await getJson(query({ part: 'chart' })); current.chart = d.chart; renderStats(d.chart); renderChart(d); }
     catch (e) { $('chartNote').textContent = e.message; }
   };
