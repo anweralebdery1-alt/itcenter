@@ -410,7 +410,8 @@ class LiveStreamTests(IotBase):
         pk = self.channel.pk
         self.assertIn(f'v{pk}', users)
         self.assertIn(f'user {pk}\ntopic write channels/{pk}/live\n', acl)
-        self.assertIn(f'user v{pk}\ntopic read channels/{pk}/live\ntopic read channels/{pk}/status\n', acl)
+        self.assertIn(f'user v{pk}\ntopic read channels/{pk}/live\ntopic read channels/{pk}/status\n'
+                      f'topic read channels/{pk}/publish\n', acl)
         self.assertNotIn(f'topic write channels/{pk}/publish', acl)       # المشاهد لا يكتب شيئاً
         import base64
         line = next(l for l in passwd.split() if l.startswith(f'v{pk}:'))

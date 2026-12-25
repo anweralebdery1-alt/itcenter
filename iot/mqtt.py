@@ -82,6 +82,7 @@ topic write channels/{pk}/live
 user v{pk}
 topic read channels/{pk}/live
 topic read channels/{pk}/status
+topic read channels/{pk}/publish
 """
 
 
