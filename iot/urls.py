@@ -33,6 +33,7 @@ urlpatterns = [
     path('api/control/', api.control),
     path('api/channels/<int:pk>/feeds.json', api.feeds, name='api_feeds'),
     path('api/channels/<int:pk>/feeds/last.json', api.feeds_last),
+    path('api/channels/<int:pk>/history.json', api.history, name='api_history'),
     path('api/channels/<int:pk>/fields/<int:number>.json', api.field_feed),
     path('api/channels/<int:pk>/fields/<int:number>/last.txt', api.field_last, {'fmt': 'txt'}),
     path('api/channels/<int:pk>/fields/<int:number>/last.json', api.field_last, {'fmt': 'json'}),

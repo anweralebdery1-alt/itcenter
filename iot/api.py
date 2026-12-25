@@ -5,6 +5,7 @@
   تحكم:   /iot/api/control?api_key=مفتاح_الكتابة                             ← {"field4": 1, ...}
   آخر قيمة: /iot/api/channels/<id>/fields/<n>/last.txt?api_key=...
   التاريخ: /iot/api/channels/<id>/feeds.json?api_key=...&results=100
+  السجل:   /iot/api/channels/<id>/history.json?api_key=...&from=&to=&field=3   ← رسم (متوسط/أدنى/أعلى) + جدول بصفحات
 
 تُقبل GET وPOST (نموذج أو JSON) والمفتاح في الرابط أو الترويسة X-THINGSPEAKAPIKEY.
 حدود الخطة: أقل فترة بين إرسالين لكل جهاز (429 + Retry-After)، والحقول خارج الحد تتجاهَل.
@@ -138,7 +139,7 @@ def _feed_row(entry_id, created, values, numbers):
     return row
 
 
-def _read_guard(request, pk):
+def _read_guard(request, pk, min_interval=None):
     data = _params(request)
     channel = _channel_for_read(pk, _key(request, data))
     if channel is None:
@@ -147,7 +148,7 @@ def _read_guard(request, pk):
     if not _is_active(channel, plan):
         return None, None, None, _json({'error': 'الجهاز خارج حد خطتك'}, status=403)
     try:
-        core.take_slot(channel.pk, plan.min_interval, field='last_read_at')
+        core.take_slot(channel.pk, max(plan.min_interval, min_interval or 0), field='last_read_at')
     except core.RateLimited as limited:
         return None, None, None, _json({'error': 'أسرع من حد خطتك', 'retry_after': limited.wait}, status=429,
                                        Retry_After=str(int(limited.wait + 0.99)))
@@ -215,3 +216,47 @@ def field_last(request, pk, number, fmt='txt'):
         return _text('' if value is None else value)
     return _json({'created_at': last.get('_at'), 'entry_id': channel.last_entry_id,
                   f'field{number}': None if value is None else str(value)})
+
+
+HISTORY_MAX_DAYS = 92
+HISTORY_INTERVAL = 2      # ثانيتان على الأقل بين طلبين: يقرأ كل قراءات الفترة
+
+
+def history(request, pk):
+    """سجل الجهاز لأي فترة بمفتاح القراءة (للوحات خارجية): نفس بيانات صفحة «السجل» في المنصة.
+    part=chart (رسم حقل: متوسط/أدنى/أعلى + إحصاء) أو rows (جدول الأحدث أولاً، before للأقدم) أو all."""
+    channel, plan, data, error = _read_guard(request, pk, min_interval=HISTORY_INTERVAL)
+    if error:
+        return error
+    from datetime import datetime, timedelta, timezone as dt_tz
+    from .views import _range
+    start, end = _range(request)
+    start = max(start, end - timedelta(days=HISTORY_MAX_DAYS))
+    fields = core.active_numbers(channel, plan)
+    keys = {str(n) for n in fields}
+    part = data.get('part') or 'all'
+    out = {'from': int(start.timestamp() * 1000), 'to': int(end.timestamp() * 1000),
+           'fields': {str(n): {'name': f.name, 'unit': f.unit, 'kind': f.kind} for n, f in sorted(fields.items())}}
+    if part in ('all', 'chart'):
+        try:
+            number = int(data.get('field') or 0)
+        except (TypeError, ValueError):
+            number = 0
+        if number not in fields:
+            number = next((n for n, f in sorted(fields.items()) if f.kind == ChannelField.SENSOR), None)
+        out['field'] = number
+        out['chart'] = core.field_history(channel, number, start, end) if number else None
+    if part in ('all', 'rows'):
+        before = None
+        try:
+            if data.get('before'):
+                before = datetime.fromtimestamp(int(data['before']) / 1000, tz=dt_tz.utc)
+        except (TypeError, ValueError, OverflowError, OSError):
+            before = None
+        rows, more = core.history_rows(channel, start, end, before=before)
+        out['rows'] = [{'t': int(ts.timestamp() * 1000), 'id': eid, 'avg': count,
+                        'v': {k: v for k, v in (values or {}).items() if k in keys}}
+                       for ts, eid, count, values in rows]
+        out['more'] = more
+        out['next'] = out['rows'][-1]['t'] if more and out['rows'] else None
+    return _json(out)

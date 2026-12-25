@@ -606,6 +606,29 @@ class HistoryTests(IotBase):
         session.save()
         self.assertEqual(self.client.get(f'/iot/app/channel/{self.channel.pk}/history/data/').status_code, 404)
 
+    def test_history_api_with_read_key(self):
+        """لوحة HTML خارجية تقرأ السجل بمفتاح القراءة (بلا تسجيل دخول)، مع CORS وحد الطلبات."""
+        url = f'/iot/api/channels/{self.channel.pk}/history.json'
+        span = {'from': (self.now - timedelta(days=30)).isoformat(), 'to': (self.now + timedelta(minutes=1)).isoformat()}
+        r = self.client.get(url, {**span, 'api_key': self.channel.read_key, 'field': 1})
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r['Access-Control-Allow-Origin'], '*')
+        d = r.json()
+        self.assertEqual((d['chart']['stats']['min'], d['chart']['stats']['max']), (5.5, 30))
+        self.assertEqual(len(d['rows']), 5)
+        self.assertEqual(d['fields']['1'], {'name': 'حرارة', 'unit': '°C', 'kind': 'sensor'})
+        # طلب ثانٍ فوراً ← 429 (ثانيتان على الأقل)، ثم يُقبل
+        self.assertEqual(self.client.get(url, {**span, 'api_key': self.channel.read_key}).status_code, 429)
+        self.rewind(field='last_read_at')
+        d = self.client.get(url, {**span, 'api_key': self.channel.read_key, 'part': 'rows'}).json()
+        self.assertNotIn('chart', d)
+        self.assertEqual(d['rows'][0]['v'], {'1': 'on', '2': 1})
+        # بلا حقل: أول حقل قراءة (لا التحكم)
+        self.rewind(field='last_read_at')
+        self.assertEqual(self.client.get(url, {**span, 'api_key': self.channel.read_key, 'part': 'chart'}).json()['field'], 1)
+        self.rewind(field='last_read_at')
+        self.assertEqual(self.client.get(url, {'api_key': 'WRONG'}).status_code, 401)
+
     def test_export_includes_minute_averages_and_range(self):
         self.account.plan = IotPlan.objects.get(code='basic')
         self.account.plan_expires_at = timezone.now() + timedelta(days=30)
