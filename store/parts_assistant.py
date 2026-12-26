@@ -241,6 +241,8 @@ class Entry:
     quantity: int
     price: float
     reviewed: bool
+    uuid: str = ''
+    checked: bool = False                          # مؤكَّد يدوياً ببطاقات التدقيق
     words: set = field(default_factory=set)       # كلمات الاسم (جذور) + القيم + الرموز
     head: set = field(default_factory=set)        # أول كلمات الاسم
     kind: set = field(default_factory=set)        # نوع القطعة (آخر كلمة إنكليزية/أول كلمة عربية)
@@ -327,13 +329,16 @@ def _features(row):
 
 def catalog():
     """كل المنتجات غير المحذوفة: الكمية والسعر يُقرآن طازجين في كل طلب، والكلمات تُخزَّن."""
+    from .stock_check import card_verified_ids
+    checked = card_verified_ids()
     rows = Product.objects.visible().values(
-        'pk', 'name', 'sku', 'description', 'specifications', 'category__name', 'quantity', 'sell_price',
+        'pk', 'uuid', 'name', 'sku', 'description', 'specifications', 'category__name', 'quantity', 'sell_price',
         'reviewed', 'legacy_name')
     out = []
     for r in rows:
         out.append(Entry(pk=r['pk'], name=r['name'], sku=r['sku'] or '', quantity=r['quantity'] or 0,
-                         price=float(r['sell_price'] or 0), reviewed=bool(r['reviewed']), **_features(r)))
+                         price=float(r['sell_price'] or 0), reviewed=bool(r['reviewed']),
+                         uuid=str(r['uuid'] or ''), checked=r['pk'] in checked, **_features(r)))
     return out
 
 
@@ -560,8 +565,9 @@ def _ar(name):
 
 def item(e, confidence=''):
     return {
-        'id': e.pk, 'name': _label(e.name), 'ar': _ar(e.name), 'full': e.name, 'sku': e.sku,
+        'id': e.pk, 'uuid': e.uuid, 'name': _label(e.name), 'ar': _ar(e.name), 'full': e.name, 'sku': e.sku,
         'stock': e.quantity, 'price': int(round(e.price)) if e.price > 0 else 0, 'hidden': not e.reviewed,
+        'checked': e.checked,
         'url': reverse('product_detail', args=[e.pk]),
         'admin': reverse('admin:store_product_change', args=[e.pk]),
         'confidence': confidence,
@@ -769,8 +775,9 @@ def page(request):
         return HttpResponseForbidden('غير مسموح')
     conf = SiteSettings.load()
     context = admin.site.each_context(request)
+    from .templatetags.panel_tags import pos_enabled
     context.update({'title': 'مساعد القطع', 'store_name': conf.site_name,
-                    'api_url': reverse('parts_assistant_api')})
+                    'api_url': reverse('parts_assistant_api'), 'pos_enabled': pos_enabled(request.user)})
     return TemplateResponse(request, 'admin/store/parts_assistant.html', context)
 
 

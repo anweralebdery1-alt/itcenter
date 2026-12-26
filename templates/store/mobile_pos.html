@@ -1,4 +1,4 @@
-<!doctype html>
+{% load panel_tags %}<!doctype html>
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="utf-8">
@@ -126,11 +126,20 @@
   .banner { border-radius:10px; padding:9px 11px; font-size:13px; margin-bottom:8px; line-height:1.6; }
   .banner.e { background:#ede9fe; color:#4c1d95; }
   .chip.q { background:#fff3e0; color:#b45309; font-weight:bold; }
+  /* مؤكَّد يدوياً ببطاقات التدقيق ✓ أو لا ✗ */
+  .vk { display:inline-flex; align-items:center; justify-content:center; width:20px; height:20px; border-radius:50%;
+        font-size:13px; font-weight:900; flex:none; vertical-align:middle; margin-inline-end:4px; }
+  .vk.y { background:#e7f5e9; color:var(--ok); } .vk.n { background:#fdecea; color:var(--bad); }
+  .edit { width:36px; height:36px; border-radius:50%; border:1px solid var(--bd); background:#fff; font-size:16px; flex:none;
+          display:flex; align-items:center; justify-content:center; text-decoration:none; color:var(--tx); }
+  .line .edit { width:32px; height:32px; font-size:14px; }
+  header .hb { color:#fff; text-decoration:none; font-size:18px; padding:2px 6px; margin-inline-end:4px; }
+  .askbot { margin-top:12px; }
 </style>
 </head>
 <body>
 <header>
-  <div><b>🛒 بيع المحل</b> <small id="hdrinfo">· {{ profile.pos_username }} · وصولات {{ profile.receipt_prefix }}</small></div>
+  <div><a class="hb" href="/admin/" title="لوحة الإدارة">☰</a><b>🛒 بيع المحل</b> <small id="hdrinfo">· {{ profile.pos_username }} · وصولات {{ profile.receipt_prefix }}</small></div>
   <button class="btn sm ghost" onclick="loadProducts(true)">⟳ تحديث</button>
 </header>
 
@@ -277,10 +286,14 @@ document.querySelectorAll('nav.bottom button').forEach(b => b.onclick = () => {
 });
 
 // ---------------- المنتجات والبحث
+let LOADED_AT = 0;
 async function loadProducts(manual) {
   try {
     const d = await api('/pos/api/products/');
+    const oldPrice = Object.fromEntries(PRODUCTS.map(p => [p.u, p.p]));
     PRODUCTS = d.products.map(p => Object.assign(p, { k: norm(p.n + ' ' + p.s) }));
+    LOADED_AT = Date.now();
+    freshLines(oldPrice);
     render();
     if (manual) toast('تم تحديث المنتجات (' + PRODUCTS.length + ')');
   } catch (e) { if (e.message !== 'login') $('results').innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; }
@@ -298,19 +311,26 @@ function render() {
   rows = PRODUCTS.filter(p => words.every(w => p.k.includes(w)));
   rows.sort((a, b) => (b.s === raw) - (a.s === raw) || (b.q > 0) - (a.q > 0));
   rows = rows.slice(0, 60);
-  if (!rows.length) { $('results').innerHTML = '<div class="empty">لا توجد نتائج</div>'; return; }
+  if (!rows.length) {
+    $('results').innerHTML = '<div class="empty">لا توجد نتائج' + (window.pawAsk ? '<br><button class="btn ghost askbot" onclick="pawAsk($(\'q\').value)">🤖 اسأل مساعد القطع عن «' + esc(raw.slice(0, 40)) + '»</button><br><small>يفهم الوصف والفائدة والأسماء الدارجة</small>' : '') + '</div>';
+    return;
+  }
   $('results').innerHTML = rows.map(p => {
     const left = leftOf(p), quote = C().quote;
     return `<div class="prod ${left <= 0 && !quote ? 'out' : ''}">
       ${p.i ? `<img loading="lazy" src="${esc(p.i)}" alt="">` : '<div class="noimg"></div>'}
-      <div class="info"><div class="nm">${esc(p.n)}</div>
+      <div class="info"><div class="nm">${vk(p)}${esc(p.n)}</div>
         <div class="meta">${p.s ? `<span class="chip sku">SKU ${esc(p.s)}</span>` : ''}
           <span class="price">${fmt(p.p)}</span>
           <span class="chip ${left <= 0 ? 'z' : ''}">متوفر ${left}</span></div></div>
+      ${editLink(p)}
       <button class="add" ${left <= 0 && !quote ? 'disabled' : ''} onclick="addToCart('${p.u}')">＋</button></div>`;
   }).join('');
 }
 $('q').addEventListener('input', render);
+const vk = p => p && p.v ? '<span class="vk y" title="مؤكَّد يدوياً بالبطاقات">✓</span>'
+                         : '<span class="vk n" title="لم يُؤكَّد بالبطاقات بعد">✗</span>';
+const editLink = p => p && p.id ? `<a class="edit" href="/admin/store/product/${p.id}/change/" target="_blank" rel="noopener" title="تعديل المادة في لوحة الإدارة">✏️</a>` : '';
 
 // ---------------- نوافذ البيع (أكثر من وصل مفتوح بنفس الوقت)
 // كل نافذة: مواد + مشتري + هاتف + خصم + تاريخ + عرض سعر + (وصل قيد التعديل) + سجل تراجع
@@ -321,7 +341,9 @@ function newCart(extra) {
                          date: '', dateEdited: false, quote: false, edit: null, undo: [] }, extra || {});
 }
 const C = () => CARTS[CUR];
+let NO_PERSIST = false;
 function persist() {
+  if (NO_PERSIST) return;
   try { localStorage.setItem('pos_carts', JSON.stringify({ carts: CARTS.map(c => Object.assign({}, c, { undo: c.undo.slice(-15) })), cur: CUR })); } catch (e) {}
 }
 function syncFields() {      // الحقول ← النافذة الحالية
@@ -390,6 +412,7 @@ function saveCart() {
   $('cc').textContent = (CARTS.length > 1 || c.edit || c.quote ? cartLabel(c, CUR) : '🧾 السلة') + ': ' + count;
   $('ct').textContent = fmt(total) + ' د.ع';
   persist(); drawCarts(); drawLines();
+  if (window.pawPlace) pawPlace();
 }
 function drawLines() {
   const c = C(), lines = Object.values(CART);
@@ -400,11 +423,11 @@ function drawLines() {
   if (c.edit) $('editBanner').innerHTML = 'أضف من البحث، عدّل الكمية أو السعر، احذف عنصراً (↶ تراجع يعيده)، وغيّر المشتري والتاريخ والخصم.<br>' +
     'المخزون يتحرك بالفرق فقط عند الحفظ.' + (c.edit.quote0 ? ' إلغاء «عرض سعر» يحوّله إلى بيع فتُخصم كمياته.' : '');
   $('sellBtn').textContent = c.edit ? '💾 حفظ تعديل ' + (c.quote ? 'عرض السعر' : 'الوصل') : (c.quote ? '📝 إصدار عرض السعر' : '✔ إصدار الوصل');
-  $('lines').innerHTML = lines.length ? lines.map((l, i) => `<div class="line"><div class="nm"><span class="seq">${i + 1}</span>${l.s ? `<span class="chip sku">SKU ${esc(l.s)}</span> ` : ''}${esc(l.n)}</div>
+  $('lines').innerHTML = lines.length ? lines.map((l, i) => { const p = PRODUCTS.find(x => x.u === l.u); return `<div class="line"><div class="nm"><span class="seq">${i + 1}</span>${p ? vk(p) : ''}${l.s ? `<span class="chip sku">SKU ${esc(l.s)}</span> ` : ''}${esc(l.n)}</div>
     <div class="row"><div class="qty"><button onclick="chg('${l.u}',-1)">−</button>
       <input value="${l.q}" inputmode="numeric" onchange="setQ('${l.u}',this.value)"><button onclick="chg('${l.u}',1)">＋</button></div>
       <input class="pr" value="${l.p}" inputmode="numeric" onchange="setP('${l.u}',this.value)" title="السعر">
-      <span class="sum">${fmt(l.p * l.q)}</span><button class="del" onclick="setQ('${l.u}',0)">🗑</button></div></div>`).join('')
+      <span class="sum">${fmt(l.p * l.q)}</span>${editLink(p)}<button class="del" onclick="setQ('${l.u}',0)">🗑</button></div></div>`; }).join('')
     : '<div class="empty">السلة فارغة</div>';
   sums();
 }
@@ -426,9 +449,9 @@ function setP(u, v) { pushUndo(); CART[u].p = num(v); saveCart(); }
 function nowLocal() { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
   return d.toISOString().slice(0, 16); }
 function openCart() { drawLines(); if (!$('sdate').dataset.edited) $('sdate').value = nowLocal();
-  $('cart').classList.add('on'); }
+  $('cart').classList.add('on'); if (window.pawPlace) pawPlace(); }
 $('sdate').addEventListener('change', () => { $('sdate').dataset.edited = '1'; syncFields(); persist(); });
-function closeSheet(id) { $(id).classList.remove('on'); }
+function closeSheet(id) { $(id).classList.remove('on'); if (window.pawPlace) pawPlace(); }
 function clearCart() { if (!confirm('تفريغ السلة؟')) return; pushUndo(); CART = C().lines = {}; saveCart(); render(); }
 
 async function doSell() {
@@ -522,7 +545,7 @@ function openProject(uuid) {
       <span>${x.kind === 'client' ? 'دفعة زبون' : 'تسليم للنظري'} ${x.note ? '· ' + esc(x.note) : ''}</span>
       <span>${esc(x.date)} · <b>${fmt(x.amount)}</b></span></div>`).join('') : '<div class="muted">لا توجد دفعات</div>';
   } else { $('pjFin').style.display = 'none'; $('pjPays').style.display = 'none'; }
-  $('proj').classList.add('on');
+  $('proj').classList.add('on'); if (window.pawPlace) pawPlace();
 }
 function toggleTheory() {
   const on = $('pj_has_theory').checked;
@@ -555,6 +578,53 @@ async function addPayment() {
   } catch (e) { if (e.message !== 'login') alert(e.message); }
 }
 
+// بعد تعديل مادة في لوحة الإدارة: الاسم والحافظة الجديدان يظهران في السلال،
+// والسعر يتحدّث فقط إن لم يُغيَّر يدوياً في السلة
+function freshLines(oldPrice) {
+  if (!CARTS.length) return;
+  const byU = Object.fromEntries(PRODUCTS.map(p => [p.u, p]));
+  let changed = false;
+  CARTS.forEach(c => { if (c.edit) return; Object.values(c.lines).forEach(l => {
+    const p = byU[l.u]; if (!p) return;
+    if (l.n !== p.n || l.s !== p.s) { l.n = p.n; l.s = p.s; changed = true; }
+    if (oldPrice[l.u] !== undefined && oldPrice[l.u] === l.p && p.p !== l.p) { l.p = p.p; changed = true; }
+  }); });
+  if (changed) saveCart();
+}
+// عند الرجوع للصفحة (مثلاً بعد تعديل مادة بتبويب آخر) تُحدَّث المنتجات بصمت
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && Date.now() - LOADED_AT > 20000) loadProducts();
+});
+
+// ---------------- مساعد القطع (الزر الطافي): اضغط قطعة ← تُضاف للنافذة المفتوحة
+window.pawAddToSale = (it, qty) => {
+  const p = PRODUCTS.find(x => x.u === it.uuid);
+  if (!p) { loadProducts(); return { ok: false, msg: 'المادة غير موجودة بقائمة البيع — جرّب ⟳ تحديث' }; }
+  const room = C().quote ? qty : Math.min(qty, leftOf(p));
+  if (room <= 0) return { ok: false, msg: (CART[p.u] ? 'بالسلة ' + CART[p.u].q + ' — ' : '') + 'لا توجد كمية أكثر من المتوفر (' + (p.q + held(p.u)) + ')' };
+  pushUndo();
+  const line = CART[p.u] || (CART[p.u] = { u: p.u, n: p.n, s: p.s, p: p.p, q: 0 });
+  line.q += room; saveCart(); render();
+  return { ok: true, added: room, inCart: line.q };
+};
+window.pawHidden = () => !!document.querySelector('.sheet.on');
+window.pawCartCount = () => Object.values(CART).reduce((s, l) => s + l.q, 0);
+// أثناء الكتابة يُخفى الشريطان السفليان فينزل الزر (وفوق لوحة المفاتيح يرفعه المساعد نفسه)
+window.pawBase = () => document.body.classList.contains('typing') ? 14 : ($('cartbar').style.display !== 'none' ? 132 : 72);
+window.pawPrefill = () => (document.querySelector('.tab.on')?.id === 't-sell' ? $('q').value : '');
+
+// السلة نفسها محفوظة بالمتصفح: إن أضاف المساعد من لوحة الإدارة بتبويب آخر تتحدّث هنا فوراً
+window.addEventListener('storage', e => {
+  if (e.key !== 'pos_carts' || !e.newValue) return;
+  try {
+    const s = JSON.parse(e.newValue);
+    if (!s || !Array.isArray(s.carts) || !s.carts.length) return;
+    CARTS = s.carts.map(c => newCart(c)); CUR = Math.min(s.cur || 0, CARTS.length - 1);
+    NO_PERSIST = true; loadFields(); saveCart(); render(); NO_PERSIST = false;
+    toast('🤖 تحدّثت السلة من مساعد القطع', 1500);
+  } catch (err) { NO_PERSIST = false; }
+});
+
 // ---------------- ثبات الشاشة أثناء الكتابة
 document.addEventListener('focusin', e => { if (e.target.matches('input,textarea')) document.body.classList.add('typing'); });
 document.addEventListener('focusout', () => setTimeout(() => {
@@ -577,5 +647,6 @@ if (EDIT) history.replaceState(null, '', '/pos/');
 loadProducts().then(() => { saveCart(); if (EDIT) openEdit(EDIT); });
 try { const t = sessionStorage.getItem('pos_tab'); if (t && t !== 'sell') document.querySelector(`nav.bottom button[data-t="${t}"]`).click(); } catch (e) {}
 </script>
+{% pn_assistant_widget 'pos' 132 %}
 </body>
 </html>

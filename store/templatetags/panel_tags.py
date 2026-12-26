@@ -70,7 +70,7 @@ _ICONS = {
 # أيقونة كل قسم (اسم كلاس النموذج)
 MODEL_ICONS = {
     'Product': 'package', 'ProductReview': 'tag', 'StockCheckLink': 'cards', 'Category': 'folder', 'StockMove': 'arrows',
-    'Order': 'receipt', 'ChatThread': 'chat', 'PartsAssistant': 'bot', 'SaleReservation': 'clock', 'Customer': 'users',
+    'MobilePos': 'phone', 'Order': 'receipt', 'ChatThread': 'chat', 'PartsAssistant': 'bot', 'SaleReservation': 'clock', 'Customer': 'users',
     'Review': 'star', 'PushSubscription': 'bell', 'IotPayment': 'receipt', 'IotAccount': 'user', 'IotPlan': 'tag', 'Channel': 'cards', 'IotSettings': 'settings', 'PhoneOTP': 'key',
     'Course': 'cap', 'CourseRegistration': 'clipboard', 'CourseReview': 'star',
     'EducationalVideo': 'video', 'DownloadableFile': 'download',
@@ -112,3 +112,37 @@ def pn_iqd(value):
         return f'{int(round(float(value or 0))):,}'
     except (TypeError, ValueError):
         return value
+
+
+def pos_enabled(user):
+    """له حساب بيع بالهاتف مفعّل ← تظهر له أزرار «أضف للبيع»."""
+    if not (user and user.is_authenticated and user.is_active):
+        return False
+    from store.models import MobilePosProfile
+    return MobilePosProfile.objects.filter(user=user, is_active=True).exists()
+
+
+def assistant_widget_html(request, context_name, csrf_token, base=18):
+    """زر مساعد القطع الطافي (لوحة الإدارة وصفحة البيع بالهاتف) — يحمّل panel/assistant.js بإعداداته."""
+    from django.templatetags.static import static
+    from django.urls import reverse
+    from store.parts_assistant import _allowed
+    user = getattr(request, 'user', None)
+    if not (user and _allowed(user)):
+        return ''
+    page = reverse('parts_assistant')
+    if context_name == 'admin' and request.path.startswith(page):
+        return ''          # الصفحة الكاملة نفسها — لا حاجة للزر
+    return format_html(
+        '<script src="{}" data-api="{}" data-page="{}" data-ctx="{}" data-pos="{}" data-csrf="{}" '
+        'data-base="{}" defer></script>',
+        static('panel/assistant.js'), reverse('parts_assistant_api'), page, context_name,
+        '1' if pos_enabled(user) else '', csrf_token or '', base)
+
+
+@register.simple_tag(takes_context=True)
+def pn_assistant_widget(context, context_name='admin', base=18):
+    request = context.get('request')
+    if request is None:
+        return ''
+    return assistant_widget_html(request, context_name, context.get('csrf_token'), base)

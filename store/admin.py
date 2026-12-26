@@ -82,7 +82,7 @@ _default_get_app_list = admin.site.get_app_list
 
 # تصنيف قوائم لوحة التحكم في مجموعات عربية مرتّبة (أسماء كلاسات النماذج)
 _ADMIN_GROUPS = [
-    ('المبيعات والزبائن', ['Order', 'ChatThread', 'PartsAssistant', 'SaleReservation', 'Customer']),
+    ('المبيعات والزبائن', ['MobilePos', 'Order', 'ChatThread', 'PartsAssistant', 'SaleReservation', 'Customer']),
     ('المنتجات والمخزون', ['ProductReview', 'StockCheckLink', 'Product', 'Category', 'StockMove']),
     ('تفاعل الزبائن', ['Review', 'PushSubscription', 'PhoneOTP']),
     ('المحتوى التعليمي', ['Course', 'CourseRegistration', 'CourseReview', 'EducationalVideo', 'DownloadableFile']),
@@ -127,6 +127,13 @@ def _get_app_list_grouped(request, app_label=None):
         models_by_name['PartsAssistant'] = {
             'name': 'مساعد القطع', 'object_name': 'PartsAssistant',
             'admin_url': reverse('parts_assistant'), 'add_url': None,
+            'perms': {'view': True}, 'view_only': True, 'pn_badge': 0,
+        }
+    if user.is_active and MobilePosProfile.objects.filter(user=user, is_active=True).exists():
+        # البيع بالهاتف (/pos/) — لمن له حساب بيع بالهاتف فقط، وإلا لا تفتح له الصفحة
+        models_by_name['MobilePos'] = {
+            'name': 'البيع بالهاتف', 'object_name': 'MobilePos',
+            'admin_url': '/pos/', 'add_url': None,
             'perms': {'view': True}, 'view_only': True, 'pn_badge': 0,
         }
     grouped, used = [], set()
@@ -1404,6 +1411,23 @@ def _wa_number(phone):
     return ('964' + digits[-10:]) if len(digits) >= 10 else ''
 
 
+def _order_full_address(order):
+    """المحافظة — المنطقة — العنوان (لنسخه لشركة التوصيل)."""
+    return ' — '.join(p.strip() for p in (order.province, order.district, order.address) if p and p.strip())
+
+
+def _order_delivery_text(order):
+    """معلومات التوصيل جاهزة للنسخ: الاسم والهاتف والعنوان وأقرب نقطة دالة والمبلغ."""
+    wa = _wa_number(order.phone)
+    lines = [f'طلب #{order.pk}', f'الاسم: {order.full_name}',
+             f"الهاتف: {('0' + wa[3:]) if wa else (order.phone or '')}",
+             f'العنوان: {_order_full_address(order)}']
+    if (order.landmark or '').strip():
+        lines.append(f'أقرب نقطة دالة: {order.landmark.strip()}')
+    lines.append(f'المبلغ: {_fmt_iqd(order.total)} د.ع')
+    return '\n'.join(lines)
+
+
 def _order_share_text(order, items, site, link):
     """نص الوصل الذي يُرسل للزبون على واتساب (بلا أرقام الحافظات)."""
     lines = [f'مرحباً {order.full_name} 👋', f'وصل طلبك رقم #{order.pk} من {site.site_name}:', '']
@@ -1542,6 +1566,7 @@ class OrderAdmin(admin.ModelAdmin):
             o.items_n = len(items)
             o.badge = _ORDER_BADGE.get(o.status, 'mute')
             o.wa = _wa_number(o.phone)
+            o.delivery_text = _order_delivery_text(o)
             orders.append(o)
         pages = []
         if page.paginator.num_pages > 1:
@@ -1598,6 +1623,8 @@ class OrderAdmin(admin.ModelAdmin):
             'wa_url': f'https://wa.me/{wa}?text={quote(text)}' if wa else '',
             'wa_chat_url': f'https://wa.me/{wa}' if wa else '',
             'phone_local': ('0' + wa[3:]) if wa else order.phone,
+            'full_address': _order_full_address(order),
+            'delivery_text': _order_delivery_text(order),
             'next_actions': [{'status': k, 'label': lbl, 'tone': tone} for k, lbl, tone in _ORDER_NEXT.get(order.status, [])],
             'next_hint': _ORDER_HINT.get(order.status, ''),
             'status_badge': _ORDER_BADGE.get(order.status, 'mute'),

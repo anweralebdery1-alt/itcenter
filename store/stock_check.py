@@ -64,6 +64,16 @@ def grey_checks(since=None):
     return {pid: chk for pid, chk in latest.items() if chk.action == 'grey'}
 
 
+def card_verified_ids():
+    """المنتجات المؤكَّدة يدوياً بالبطاقات: آخر تقليبة غير ملغاة لها (من أي جولة) «تأكيد».
+    الإخفاء أو «للتأكيد بالمحل» بعد التأكيد يُلغيان العلامة."""
+    latest = {}
+    for pid, action in (StockCheck.objects.filter(undone=False)
+                        .order_by('created_at', 'pk').values_list('product_id', 'action').iterator()):
+        latest[pid] = action
+    return {pid for pid, action in latest.items() if action == 'ok'}
+
+
 def progress(since=None):
     since = since or round_start()
     total = Product.objects.filter(deleted_at__isnull=True).count()

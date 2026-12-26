@@ -318,14 +318,17 @@ def public_receipt(request, sale_uuid):
 @require_GET
 @_profile_required
 def api_products(request):
-    """كل منتجات البرنامج — الظاهرة في الموقع والمخفية — عدا المحذوفة."""
+    """كل منتجات البرنامج — الظاهرة في الموقع والمخفية — عدا المحذوفة.
+    v = مؤكَّد يدوياً ببطاقات التدقيق، id = لفتح صفحة تعديله في لوحة الإدارة."""
+    from .stock_check import card_verified_ids
+    verified = card_verified_ids()
     rows = []
     for p in Product.objects.filter(deleted_at__isnull=True).only(
-            'uuid', 'name', 'sku', 'sell_price', 'quantity', 'image'):
+            'pk', 'uuid', 'name', 'sku', 'sell_price', 'quantity', 'image'):
         rows.append({
-            'u': str(p.uuid), 'n': p.name, 's': p.sku or '',
+            'id': p.pk, 'u': str(p.uuid), 'n': p.name, 's': p.sku or '',
             'p': float(p.sell_price or 0), 'q': int(p.quantity or 0),
-            'i': p.image.url if p.image else '',
+            'i': p.image.url if p.image else '', 'v': 1 if p.pk in verified else 0,
         })
     return JsonResponse({'ok': True, 'products': rows})
 

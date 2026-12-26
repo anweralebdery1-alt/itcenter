@@ -43,6 +43,10 @@
   .od-info { display: grid; gap: 12px; }
   .od-info .f b { display: block; font-size: 12px; color: var(--pn-faint); font-weight: 700; margin-bottom: 1px; }
   .od-info .f { font-size: 14.5px; font-weight: 600; overflow-wrap: anywhere; }
+  .od-cp { display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--pn-border-strong); background: var(--pn-surface); vertical-align: middle;
+           color: var(--pn-muted); border-radius: 9px; padding: 3px 9px; font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; margin-inline-start: 8px; }
+  .od-cp:hover, .od-cp:active { color: var(--pn-primary); border-color: var(--pn-primary); }
+  .od-cpall { width: 100%; justify-content: center; }
   .od-share { display: grid; gap: 8px; }
   .od-share .pn-btn { justify-content: flex-start; padding: 11px 14px; font-size: 14px; }
   .od-share .pn-btn small { margin-inline-start: auto; font-weight: 500; opacity: .8; font-size: 12px; }
@@ -141,16 +145,17 @@
     <div class="pn-card">
       <div class="pn-card-h"><h2>الزبون والتوصيل</h2></div>
       <div class="pn-card-b od-info">
-        <div class="f"><b>الاسم</b>{{ order.full_name }}</div>
-        <div class="f"><b>الهاتف</b><span dir="ltr">{{ phone_local }}</span></div>
+        <button type="button" class="pn-btn pn-btn-primary od-cpall" data-pn-copy="{{ delivery_text }}" data-pn-copy-msg="نُسخت معلومات التوصيل كاملة ✓">{% pn_icon 'copy' 16 %} نسخ معلومات التوصيل كاملة</button>
+        <div class="f"><b>الاسم</b>{{ order.full_name }} <button type="button" class="od-cp" data-pn-copy="{{ order.full_name }}" data-pn-copy-msg="نُسخ الاسم ✓" title="نسخ">{% pn_icon 'copy' 14 %} نسخ</button></div>
+        <div class="f"><b>الهاتف</b><span dir="ltr">{{ phone_local }}</span> <button type="button" class="od-cp" data-pn-copy="{{ phone_local }}" data-pn-copy-msg="نُسخ رقم الهاتف ✓" title="نسخ">{% pn_icon 'copy' 14 %} نسخ</button></div>
         <div class="pn-row">
           <a class="pn-btn pn-btn-sm" href="tel:{{ phone_local }}">{% pn_icon 'call' 15 %} اتصال</a>
           {% if wa_chat_url %}<a class="pn-btn pn-btn-sm pn-btn-wa" href="{{ wa_chat_url }}" target="_blank" rel="noopener">{% pn_icon 'wa' 15 %} محادثة واتساب</a>{% endif %}
         </div>
         <div class="f"><b>المحافظة</b>{{ order.province }}</div>
         {% if order.district %}<div class="f"><b>المنطقة / القضاء</b>{{ order.district }}</div>{% endif %}
-        <div class="f"><b>العنوان</b>{{ order.address }}</div>
-        {% if order.landmark %}<div class="f"><b>أقرب نقطة دالة</b>{{ order.landmark }}</div>{% endif %}
+        <div class="f"><b>العنوان</b>{{ order.address }} <button type="button" class="od-cp" data-pn-copy="{{ full_address }}" data-pn-copy-msg="نُسخ العنوان (المحافظة والمنطقة والعنوان) ✓" title="نسخ">{% pn_icon 'copy' 14 %} نسخ</button></div>
+        {% if order.landmark %}<div class="f"><b>أقرب نقطة دالة</b>{{ order.landmark }} <button type="button" class="od-cp" data-pn-copy="{{ order.landmark }}" data-pn-copy-msg="نُسخت أقرب نقطة دالة ✓" title="نسخ">{% pn_icon 'copy' 14 %} نسخ</button></div>{% endif %}
         {% if order.prepared_at %}<div class="f"><b>جُهّز في البرنامج</b>{{ order.prepared_at|date:"Y-m-d H:i" }}</div>{% endif %}
       </div>
     </div>

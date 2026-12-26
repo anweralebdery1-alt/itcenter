@@ -74,6 +74,7 @@
         <span class="or-total">{{ o.total|pn_iqd }} <small>د.ع</small></span>
         {% if o.wa %}<a class="pn-btn pn-btn-sm pn-btn-wa" href="https://wa.me/{{ o.wa }}" target="_blank" rel="noopener" title="واتساب الزبون">{% pn_icon 'wa' 16 %}واتساب</a>{% endif %}
         <a class="pn-btn pn-btn-sm" href="tel:{{ o.phone }}" title="اتصال">{% pn_icon 'call' 15 %}</a>
+        <button type="button" class="pn-btn pn-btn-sm" data-pn-copy="{{ o.delivery_text }}" data-pn-copy-msg="نُسخت معلومات التوصيل للطلب #{{ o.id }} ✓" title="نسخ الاسم والهاتف والعنوان وأقرب نقطة دالة">{% pn_icon 'copy' 15 %}</button>
         <a class="pn-btn pn-btn-sm pn-btn-primary" href="{% url 'admin:store_order_change' o.pk %}">فتح</a>
       </div>
     </div>

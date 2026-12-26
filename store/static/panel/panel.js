@@ -49,8 +49,30 @@
     });
   };
 
+  // نسخ نص للحافظة (مع بديل للمتصفحات القديمة / الصفحات غير الآمنة)
+  window.pnCopy = function (text, msg) {
+    function ok() { window.pnToast(msg || 'تم النسخ ✓', 'ok'); }
+    function fallback() {
+      var t = document.createElement('textarea');
+      t.value = text; t.setAttribute('readonly', ''); t.style.position = 'fixed'; t.style.opacity = '0';
+      document.body.appendChild(t); t.select();
+      try { document.execCommand('copy'); ok(); } catch (e) { window.prompt('انسخ:', text); }
+      document.body.removeChild(t);
+    }
+    if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(text).then(ok, fallback);
+    else fallback();
+  };
+
   ready(function () {
     var body = document.body;
+
+    // أي زر عليه data-pn-copy ينسخ نصّه (مثل معلومات الزبون في الطلبات)
+    document.addEventListener('click', function (e) {
+      var b = e.target.closest('[data-pn-copy]');
+      if (!b) return;
+      e.preventDefault(); e.stopPropagation();
+      window.pnCopy(b.getAttribute('data-pn-copy'), b.getAttribute('data-pn-copy-msg') || 'نُسخ ✓');
+    });
 
     // القائمة الجانبية على الهاتف
     var burger = document.getElementById('pn-burger');

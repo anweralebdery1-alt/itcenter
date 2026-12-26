@@ -1,5 +1,5 @@
 {% extends "admin/base_site.html" %}
-{% load panel_tags %}
+{% load panel_tags static %}
 {% block title %}مساعد القطع | لوحة الإدارة{% endblock %}
 {% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">الرئيسية</a> › مساعد القطع</div>{% endblock %}
 {% block content_title %}{% endblock %}
@@ -71,6 +71,9 @@
   .pa-foot { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 12px; }
   .pa-chk { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--pn-muted); font-weight: 700; cursor: pointer; }
   .pa-small { font-size: 12.5px; color: var(--pn-muted); margin-top: 8px; }
+  .pa-v { font-weight: 900; } .pa-v.y { color: var(--pn-success); } .pa-v.n { color: var(--pn-danger); }
+  .pn-btn.pa-add { background: var(--pn-success); border-color: var(--pn-success); color: #fff; }
+  .pn-btn.pa-add[disabled] { opacity: .45; }
 
   /* صندوق الكتابة */
   .pa-composer { border-top: 1px solid var(--pn-border); padding: 12px 14px; display: grid; gap: 8px; background: var(--pn-surface); border-radius: 0 0 14px 14px;
@@ -135,6 +138,7 @@
   'use strict';
   var API = '{{ api_url|escapejs }}';
   var STORE = '{{ store_name|escapejs }}';
+  var POS = {{ pos_enabled|yesno:'true,false' }};
   var log = document.getElementById('pa-log');
   var input = document.getElementById('pa-input');
   var form = document.getElementById('pa-form');
@@ -169,6 +173,15 @@
       try { document.execCommand('copy'); ok(); } catch (e) { window.pnToast && pnToast('تعذّر النسخ', 'bad'); }
       document.body.removeChild(t);
     }
+  }
+  function toSale(it, qty, price) {
+    if (!window.pawAddItem) return { ok: false, msg: 'أعد تحميل الصفحة' };
+    var x = Object.assign({}, it); if (price) x.price = price;
+    return window.pawAddItem(x, qty);
+  }
+  function saleToast(r, what) {
+    if (r.ok) pnToast((what || 'أُضيف لسلة البيع') + (r.added > 1 ? ' ×' + r.added : '') + ' (بالسلة ' + r.inCart + ') — افتح «البيع بالهاتف»', 'ok');
+    else pnToast(r.msg || 'تعذّرت الإضافة', 'bad');
   }
   function lineCount(text) { return text.split('\n').filter(function (l) { return l.trim(); }).length; }
 
@@ -236,7 +249,8 @@
     return it.stock > 0 ? '<span class="pn-badge ok">متوفر ' + fmt(it.stock) + '</span>' : '<span class="pn-badge bad">نافد</span>';
   }
   function metaBadges(it, conf) {
-    var h = (it.sku ? '<span class="pn-sku">#' + esc(it.sku) + '</span>' : '') + stockBadge(it);
+    var h = (it.sku ? '<span class="pn-sku">#' + esc(it.sku) + '</span>' : '') + stockBadge(it) +
+      (it.checked ? '<span class="pa-v y" title="مؤكَّد يدوياً ببطاقات التدقيق">✓</span>' : '<span class="pa-v n" title="لم يُؤكَّد بالبطاقات بعد">✗</span>');
     if (it.hidden) h += '<span class="pn-badge warn" title="غير ظاهر للزبائن بالموقع — تأكد من سعره">مخفي بالموقع</span>';
     if (!it.price) h += '<span class="pn-badge bad">بلا سعر</span>';
     if (conf === 'low') h += '<span class="pn-badge" title="تطابق جزئي — تأكد أنها القطعة المطلوبة">تقريبي</span>';
@@ -256,11 +270,14 @@
           '<div class="pa-meta">' + metaBadges(it, it.confidence) + '</div></div>' +
           '<div class="pa-price">' + (it.price ? fmt(it.price) + ' <small>د.ع</small>' : '—') + '</div>' +
           '<div class="pa-acts">' +
+            (POS ? '<button type="button" class="pn-btn pn-btn-sm pa-add" data-s title="أضف لسلة البيع بالهاتف"' + (it.stock > 0 ? '' : ' disabled') + '>＋ للبيع</button>' : '') +
             '<button type="button" class="pn-btn pn-btn-sm" data-c title="نسخ الاسم والسعر">{% pn_icon "copy" 14 %}</button>' +
             '<a class="pn-btn pn-btn-sm" href="' + esc(it.url) + '" target="_blank" rel="noopener" title="صفحة القطعة بالموقع">{% pn_icon "external" 14 %}</a>' +
             '<a class="pn-btn pn-btn-sm" href="' + esc(it.admin) + '" target="_blank" rel="noopener" title="تعديل القطعة">{% pn_icon "edit" 14 %}</a>' +
           '</div></div>');
         row.querySelector('[data-c]').addEventListener('click', function () { copyText(itemLine(it)); });
+        var sb = row.querySelector('[data-s]');
+        if (sb) sb.addEventListener('click', function () { saleToast(toSale(it, 1)); });
         list.appendChild(row);
       });
       b.appendChild(list);
@@ -306,6 +323,7 @@
       '<a class="pn-btn" data-act="wa" target="_blank" rel="noopener">{% pn_icon "wa" 16 %} واتساب</a>' +
       '<button type="button" class="pn-btn" data-act="print">{% pn_icon "print" 16 %} طباعة / PDF</button>' +
       '<button type="button" class="pn-btn" data-act="tsv">{% pn_icon "grid" 16 %} نسخ كجدول Excel</button>' +
+      (POS ? '<button type="button" class="pn-btn pa-add" data-act="sale">＋ أضف المتوفر لسلة البيع</button>' : '') +
       '<label class="pa-chk"><input type="checkbox" data-opt="alts" checked> البدائل في الرسالة</label>' +
       '</div>');
     b.appendChild(foot);
@@ -521,6 +539,17 @@
       if (act === 'copy') copyText(customerText(), 'نُسخ نص الزبون ✓');
       else if (act === 'tsv') copyText(tsv(), 'نُسخ الجدول — الصقه في Excel ✓');
       else if (act === 'print') printQuote();
+      else if (act === 'sale') {
+        var ok = 0, pieces = 0, fail = 0;
+        lines.forEach(function (l) {
+          var q = priced(l), it = l.opts[l.chosen];
+          if (!q || !it) return;
+          var r = toSale(it, q, l.unit);
+          if (r.ok) { ok++; pieces += r.added; } else fail++;
+        });
+        if (ok) pnToast('أُضيف ' + ok + ' مادة (' + pieces + ' قطعة) لسلة البيع بالهاتف' + (fail ? ' — تعذّر ' + fail : ''), 'ok');
+        else pnToast(fail ? 'لم يُضف شيء — الكميات بالسلة مسبقاً أو نفدت' : 'لا يوجد متوفر للإضافة', 'bad');
+      }
     });
     foot.querySelector('[data-opt=alts]').addEventListener('change', update);
     update();
@@ -528,6 +557,13 @@
   }
 
   grow(); updateHint();
+  // قادم من الزر الطافي («الجدول الكامل»): نفس النص يُرسل تلقائياً
+  try {
+    var pre = JSON.parse(localStorage.getItem('pa_prefill') || 'null');
+    localStorage.removeItem('pa_prefill');
+    if (pre && pre.text && Date.now() - pre.t < 120000) { input.value = pre.text; grow(); updateHint(); send(); }
+  } catch (e) {}
 })();
 </script>
+{% if pos_enabled %}<script src="{% static 'panel/assistant.js' %}" data-nofab="1" defer></script>{% endif %}
 {% endblock %}

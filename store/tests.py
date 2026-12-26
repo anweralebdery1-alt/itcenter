@@ -934,6 +934,7 @@ class OnlineOrderFlowTests(TestCase):
         self.assertEqual(state['messages'][0]['text'], 'هل المنتج متوفر؟')
 
 
+@override_settings(STATICFILES_STORAGE='django.contrib.staticfiles.storage.StaticFilesStorage')
 class MobilePosTests(TestCase):
     """البيع من الهاتف يكتب أحداث البرنامج نفسها ويخصم المخزون."""
 
@@ -2172,3 +2173,83 @@ class PartsAssistantTests(TestCase):
         line = match_list('4 channel relay\nRelay 2 channel')['lines']
         self.assertEqual(line[0]['status'], 'missing')            # لا نبيع 4 قنوات على أنها قناتين
         self.assertEqual(line[1]['match']['id'], self.relay.pk)
+
+
+@override_settings(STATICFILES_STORAGE='django.contrib.staticfiles.storage.StaticFilesStorage')
+class AssistantSaleHarmonyTests(TestCase):
+    """المساعد الطافي ↔ البيع بالهاتف: علامة التأكيد بالبطاقات، الإضافة للسلة، رابط القائمة، ونسخ معلومات الطلب."""
+
+    def setUp(self):
+        from django.contrib.auth.models import User
+        from .models import MobilePosProfile, StockCheck, StockCheckLink
+        self.boss = User.objects.create_superuser('h-boss', 'h@x.com', 'pw-12345678')
+        MobilePosProfile.objects.create(user=self.boss, pos_username='انور', receipt_prefix='AP')
+        self.client.force_login(self.boss)
+        self.link = StockCheckLink.objects.create(name='مهند')
+        mk = lambda name, sku: Product.objects.create(name=name, sku=sku, quantity=5, sell_price=3000, reviewed=True)
+        self.ok = mk('DHT11 Temperature & Humidity Sensor | حساس حرارة ورطوبة DHT11', '16')
+        self.grey = mk('DHT22 Temperature & Humidity Sensor | حساس حرارة ورطوبة DHT22', '16')
+        self.undone = mk('HC-SR04 Ultrasonic Sensor | حساس مسافة الترا سونك HC-SR04', '14')
+        self.never = mk('SG90 Micro Servo | ماطور سيرفو صغير SG90', '383')
+        chk = lambda p, a, **kw: StockCheck.objects.create(link=self.link, product=p, action=a, **kw)
+        chk(self.ok, 'grey'); chk(self.ok, 'ok')                 # الأحدث هو المهم
+        chk(self.grey, 'ok'); chk(self.grey, 'grey')             # أُعيد للتأكيد بالمحل ← غير مؤكَّد
+        chk(self.undone, 'ok', undone=True)
+
+    def test_card_verified_ids(self):
+        from .stock_check import card_verified_ids
+        self.assertEqual(card_verified_ids(), {self.ok.pk})
+
+    def test_pos_products_carry_check_mark_and_edit_id(self):
+        rows = {p['u']: p for p in self.client.get('/pos/api/products/').json()['products']}
+        self.assertEqual(rows[str(self.ok.uuid)]['v'], 1)
+        self.assertEqual(rows[str(self.grey.uuid)]['v'], 0)
+        self.assertEqual(rows[str(self.never.uuid)]['v'], 0)
+        self.assertEqual(rows[str(self.ok.uuid)]['id'], self.ok.pk)
+
+    def test_assistant_items_have_uuid_for_the_sale_cart(self):
+        r = self.client.post(reverse('parts_assistant_api'), data=json.dumps({'text': 'DHT11'}),
+                             content_type='application/json').json()
+        top = r['items'][0]
+        self.assertEqual(top['uuid'], str(self.ok.uuid))
+        self.assertTrue(top['checked'])
+        self.assertEqual(top['full'], self.ok.name)
+
+    def test_floating_widget_on_admin_and_pos_pages(self):
+        r = self.client.get(reverse('admin:index'))
+        self.assertContains(r, 'panel/assistant.js')
+        self.assertContains(r, 'data-pos="1"')
+        self.assertContains(r, 'data-ctx="admin"')
+        r = self.client.get('/pos/')
+        self.assertContains(r, 'data-ctx="pos"')
+        self.assertContains(r, 'pawAddToSale')
+        # الصفحة الكاملة: بلا زر طافي، لكن بأزرار «أضف للبيع»
+        r = self.client.get(reverse('parts_assistant'))
+        self.assertNotContains(r, 'data-ctx="admin"')
+        self.assertContains(r, 'data-nofab="1"')
+
+    def test_phone_sale_link_in_sales_group_only_with_profile(self):
+        from django.contrib.auth.models import User
+        r = self.client.get(reverse('admin:index'))
+        groups = {g['name']: [m['object_name'] for m in g['models']] for g in r.context['available_apps']}
+        self.assertEqual(groups['المبيعات والزبائن'][0], 'MobilePos')
+        self.assertContains(r, 'href="/pos/"')
+        clerk = User.objects.create_user('h-clerk', password='pw-12345678', is_staff=True)
+        self.client.force_login(clerk)
+        r = self.client.get(reverse('admin:index'))
+        names = [m['object_name'] for g in r.context['available_apps'] for m in g['models']]
+        self.assertNotIn('MobilePos', names)
+        self.assertNotContains(r, 'panel/assistant.js')      # بلا صلاحية المنتجات لا مساعد
+
+    def test_order_page_copy_buttons(self):
+        from .models import Order
+        o = Order.objects.create(full_name='علي حسن', phone='+9647801234567', province='النجف', district='الكوفة',
+                                 address='حي ميسان شارع 20', landmark='قرب جامع الكوفة', total=45000)
+        r = self.client.get(reverse('admin:store_order_change', args=[o.pk]))
+        html = unescape(r.content.decode())
+        self.assertIn('data-pn-copy="07801234567"', html)
+        self.assertIn('data-pn-copy="قرب جامع الكوفة"', html)
+        self.assertIn('data-pn-copy="النجف — الكوفة — حي ميسان شارع 20"', html)
+        self.assertIn('أقرب نقطة دالة: قرب جامع الكوفة\nالمبلغ: 45,000 د.ع', html)
+        r = self.client.get(reverse('admin:store_order_changelist'))
+        self.assertIn('الاسم: علي حسن', unescape(r.content.decode()))
