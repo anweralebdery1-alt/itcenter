@@ -211,13 +211,19 @@ def _codes(prepped):
 _NOT_PREFIX = set('to and for of in on ohm pcs pc with qty no led lcd usb pin pins type x mm cm'.split())
 
 
+_COUNT_RX = re.compile(r'(?<![a-z0-9.])(\d{1,2})[\s-]*(channels?|ch|ways?|pins?|keys?|digits?|ports?|bits?|axis|cells?|gangs?|slots?|buttons?)(?![a-z])')
+
+
 def _merges(prepped):
-    """«DHT 11»، «HC 05» مكتوبة بمسافة: (الرمز المدموج، الحروف، الرقم) — تُعتمد فقط إن وُجدت بمنتج."""
+    """«DHT 11»، «HC 05»، «1 channel» مكتوبة بمسافة: (الرمز المدموج، جزء، جزء) — تُعتمد إن وُجدت بمنتج."""
     out = []
     for m in _MERGE_RX.finditer(prepped):
         if m[1] in _NOT_PREFIX or _UNIT_ONLY.match(m[2]):
             continue
         out.append((m[1] + m[2], m[1], m[2]))
+    for m in _COUNT_RX.finditer(prepped):
+        word = m[2][:-1] if m[2].endswith('s') and m[2] not in ('axis',) else m[2]
+        out.append((m[1] + word, word, m[1]))
     return out
 
 
@@ -591,7 +597,9 @@ _QTY_PATTERNS = (
     re.compile(r'^(\d{1,4})\s*(?:pcs|pc|قطعه|قطعة|قطع|حبه|حبة|حبات)\s+'),               # 2 pcs …
 )
 _LEAD_QTY = re.compile(r'^(\d{1,3})\s+(?=\S)')
-_UNIT_AFTER = re.compile(r'^\s*(?:v|a|ma|mah|w|mm|cm|m|k|r|ohm|uf|nf|pf|kg|g|hz|mhz|rpm|awg|pin|x\d|inch|"|اوم|فولت|فولط|امبير|واط|ملم|سم|متر|كيلو|غرام|انج|انش)\b', re.I)
+_UNIT_AFTER = re.compile(r'^\s*-?\s*(?:v|a|ma|mah|w|mm|cm|m|k|r|ohm|uf|nf|pf|kg|g|hz|mhz|rpm|awg|pins?|x\d|inch|"|channels?|ch|ways?|keys?|'
+                         r'digits?|ports?|bits?|axis|cells?|gangs?|slots?|buttons?|اوم|فولت|فولط|امبير|واط|ملم|سم|متر|كيلو|'
+                         r'غرام|انج|انش|قناه|قناة|قنوات)\b', re.I)
 
 
 def _strip_bullet(line):

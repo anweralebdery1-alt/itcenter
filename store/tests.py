@@ -2164,3 +2164,11 @@ class PartsAssistantTests(TestCase):
         self.assertEqual(self.client.post(api, data=json.dumps({'text': 'x'}), content_type='application/json').status_code, 403)
         self.client.logout()
         self.assertEqual(self.client.get(page).status_code, 302)
+
+    def test_channel_count_is_part_of_the_model(self):
+        from .parts_assistant import answer, match_list
+        one = Product.objects.create(name='1-Channel 5V Relay Module', sku='362', quantity=8, sell_price=2000, reviewed=True)
+        self.assertEqual(answer('relay module 1 channel')['items'][0]['id'], one.pk)
+        line = match_list('4 channel relay\nRelay 2 channel')['lines']
+        self.assertEqual(line[0]['status'], 'missing')            # لا نبيع 4 قنوات على أنها قناتين
+        self.assertEqual(line[1]['match']['id'], self.relay.pk)
