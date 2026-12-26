@@ -124,8 +124,11 @@
     '.paw-hint{font-size:11.5px;color:var(--pmut);padding:0 12px 6px;background:var(--pb)}' +
     '.paw-toast{position:fixed;left:50%;top:70px;transform:translateX(-50%);z-index:9995;background:#111;color:#fff;padding:9px 15px;' +
     'border-radius:10px;font-size:14px;display:none;max-width:90vw}.paw-toast.on{display:block}' +
+    // صفحة البيع: أزرار ＋ والتعديل على اليسار، فالزر الطافي على اليمين (فوق صور المواد فقط)
+    '.paw.side-r .paw-fab{left:auto;right:16px}.paw.side-r .paw-fab .paw-dot{right:auto;left:-3px}' +
+    '.paw.side-r .paw-panel{left:auto;right:16px}' +
     '@media (max-width:700px){' +
-    '.paw-fab{left:12px}' +
+    '.paw-fab{left:12px}.paw.side-r .paw-fab{left:auto;right:12px}.paw.side-r .paw-panel{left:0;right:0}' +
     '.paw-panel{left:0;right:0;width:auto;max-width:none;top:var(--paw-top,0);bottom:auto;height:var(--paw-h,100vh);border-radius:0;border:0}' +
     '}' +
     '@media print{.paw{display:none!important}}';
@@ -134,7 +137,7 @@
     '<rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 4v4M9 13h.01M15 13h.01M9.5 16.5h5"/><path d="M2 13v3M22 13v3"/></svg>';
 
   var root = document.createElement('div');
-  root.className = 'paw';
+  root.className = 'paw' + (CFG.ctx === 'pos' ? ' side-r' : '');
   root.innerHTML =
     '<style>' + css + '</style>' +
     '<button type="button" class="paw-fab" aria-label="مساعد القطع" title="مساعد القطع — اسأل عن قطعة">' + BOT_SVG + '<span class="paw-dot"></span></button>' +

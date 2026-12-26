@@ -112,24 +112,28 @@
   .seg button { flex:1; border:1px solid var(--bd); background:#fff; border-radius:9px; padding:8px; font:inherit; font-size:13px; }
   .seg button.on { background:var(--pri); color:#fff; border-color:var(--pri); }
   /* نوافذ البيع: أكثر من وصل مفتوح بنفس الوقت (كتبويبات البرنامج) */
-  .carts { display:flex; gap:6px; overflow-x:auto; padding:2px 0 8px; scrollbar-width:none; }
+  .carts { display:flex; gap:8px; overflow-x:auto; padding:2px 1px 9px; scrollbar-width:none; align-items:stretch; }
   .carts::-webkit-scrollbar { display:none; }
-  .ct { flex:none; display:flex; align-items:center; gap:5px; white-space:nowrap; border:1px solid var(--bd); background:#fff; border-radius:10px;
-        padding:6px 9px; font:inherit; font-size:13px; color:var(--tx); }
-  .ct.on { background:var(--pri); color:#fff; border-color:var(--pri); font-weight:bold; }
-  .ct.q { border-color:#f59e0b; } .ct.q.on { background:#b45309; border-color:#b45309; }
-  .ct.e { border-color:#7c3aed; } .ct.e.on { background:#6d28d9; border-color:#6d28d9; }
-  .ct .n { background:rgba(0,0,0,.12); border-radius:8px; padding:0 6px; font-size:12px; }
-  .ct .cx { opacity:.75; padding:0 2px; }
-  .ct.add { color:var(--ok); font-weight:bold; }
+  .ct { flex:none; display:flex; align-items:center; gap:6px; white-space:nowrap; border:1.5px solid #c9d2dc; background:#fff;
+        border-radius:10px; padding:0 12px; height:38px; font:inherit; font-size:13.5px; color:var(--tx); font-weight:bold;
+        box-shadow:0 1px 2px rgba(0,0,0,.06); cursor:pointer; }
+  .ct.on { background:var(--pri); color:#fff; border-color:var(--pri); box-shadow:0 2px 6px rgba(11,78,162,.3); }
+  .ct.q { border-color:#f59e0b; color:#92400e; } .ct.q.on { background:#b45309; border-color:#b45309; color:#fff; }
+  .ct.e { border-color:#7c3aed; color:#5b21b6; } .ct.e.on { background:#6d28d9; border-color:#6d28d9; color:#fff; }
+  .ct .n { background:rgba(0,0,0,.1); border-radius:8px; min-width:20px; text-align:center; padding:0 6px; font-size:12px; line-height:20px; }
+  .ct.on .n { background:rgba(255,255,255,.25); }
+  .ct.newc { border:1.5px dashed var(--ok); color:var(--ok); background:#f1f8f2; box-shadow:none; }
   label.quote { background:#fff8e1; border:1px solid #f6d38a; border-radius:10px; padding:9px 10px; color:#92400e; margin:8px 0; }
   .banner { border-radius:10px; padding:9px 11px; font-size:13px; margin-bottom:8px; line-height:1.6; }
   .banner.e { background:#ede9fe; color:#4c1d95; }
   .chip.q { background:#fff3e0; color:#b45309; font-weight:bold; }
   /* مؤكَّد يدوياً ببطاقات التدقيق ✓ أو لا ✗ */
-  .vk { display:inline-flex; align-items:center; justify-content:center; width:20px; height:20px; border-radius:50%;
-        font-size:13px; font-weight:900; flex:none; vertical-align:middle; margin-inline-end:4px; }
-  .vk.y { background:#e7f5e9; color:var(--ok); } .vk.n { background:#fdecea; color:var(--bad); }
+  .vk { display:flex; align-items:center; justify-content:center; width:34px; height:34px; border-radius:50%;
+        font-size:17px; font-weight:900; flex:none; border:1.5px solid; }
+  .vk.y { background:#e7f5e9; color:var(--ok); border-color:#9fd3a6; } .vk.n { background:#fdecea; color:var(--bad); border-color:#f3b1ab; }
+  .acts { display:flex; align-items:center; gap:6px; flex:none; }
+  .line .vk { width:30px; height:30px; font-size:15px; }
+  .line .lacts { margin-inline-start:auto; }
   .edit { width:36px; height:36px; border-radius:50%; border:1px solid var(--bd); background:#fff; font-size:16px; flex:none;
           display:flex; align-items:center; justify-content:center; text-decoration:none; color:var(--tx); }
   .line .edit { width:32px; height:32px; font-size:14px; }
@@ -319,12 +323,12 @@ function render() {
     const left = leftOf(p), quote = C().quote;
     return `<div class="prod ${left <= 0 && !quote ? 'out' : ''}">
       ${p.i ? `<img loading="lazy" src="${esc(p.i)}" alt="">` : '<div class="noimg"></div>'}
-      <div class="info"><div class="nm">${vk(p)}${esc(p.n)}</div>
+      <div class="info"><div class="nm">${esc(p.n)}</div>
         <div class="meta">${p.s ? `<span class="chip sku">SKU ${esc(p.s)}</span>` : ''}
           <span class="price">${fmt(p.p)}</span>
           <span class="chip ${left <= 0 ? 'z' : ''}">متوفر ${left}</span></div></div>
-      ${editLink(p)}
-      <button class="add" ${left <= 0 && !quote ? 'disabled' : ''} onclick="addToCart('${p.u}')">＋</button></div>`;
+      <div class="acts">${vk(p)}${editLink(p)}
+        <button class="add" ${left <= 0 && !quote ? 'disabled' : ''} onclick="addToCart('${p.u}')">＋</button></div></div>`;
   }).join('');
 }
 $('q').addEventListener('input', render);
@@ -366,13 +370,27 @@ function drawCarts() {
   $('carts').innerHTML = CARTS.map((c, i) => {
     const n = Object.values(c.lines).reduce((s, l) => s + l.q, 0);
     return `<button class="ct ${i === CUR ? 'on' : ''} ${c.edit ? 'e' : c.quote ? 'q' : ''}" onclick="switchCart(${i})">${esc(cartLabel(c, i))}${n ? `<span class="n">${n}</span>` : ''}</button>`;
-  }).join('') + '<button class="ct add" onclick="addCart()">＋ بيع جديد</button>';
+  }).join('') + '<button class="ct newc" onclick="addCart()">＋ بيع جديد</button>';
+}
+// نافذة فارغة: بلا مواد ولا مشتري ولا وصل قيد التعديل
+const isBlank = c => !c.edit && !Object.keys(c.lines).length && !(c.buyer || '').trim() && !(c.phone || '').trim();
+function pruneBlank(keep) {      // يحذف النوافذ الفارغة عدا المطلوبة — حتى لا تتكرر «بيع 1، بيع 2…» بلا داعٍ
+  CARTS = CARTS.filter(c => c === keep || !isBlank(c));
+  if (!CARTS.length) CARTS.push(newCart());
+  CUR = Math.max(0, CARTS.indexOf(keep));
 }
 function switchCart(i) {
   if (i === CUR) { if (Object.keys(CART).length) openCart(); return; }
-  syncFields(); CUR = i; loadFields(); saveCart(); render();
+  syncFields(); pruneBlank(CARTS[i]); loadFields(); saveCart(); render();
 }
-function addCart(extra) { syncFields(); CARTS.push(newCart(extra)); CUR = CARTS.length - 1; loadFields(); saveCart(); render(); }
+function addCart(extra) {
+  syncFields();
+  if (!extra) {                 // يوجد نافذة فارغة؟ استعملها بدل فتح نافذة مكررة
+    const blank = CARTS.find(isBlank);
+    if (blank) { pruneBlank(blank); loadFields(); saveCart(); render(); $('q').focus(); toast('هذه نافذة بيع فارغة — ابحث وأضف المواد', 1600); return; }
+  }
+  const c = newCart(extra); CARTS.push(c); pruneBlank(c); loadFields(); saveCart(); render();
+}
 function closeCart() {
   const c = C(), n = Object.keys(c.lines).length;
   if ((n || c.edit) && !confirm(c.edit ? 'إغلاق تعديل الوصل ' + c.edit.no + ' بلا حفظ؟' : 'إغلاق هذه النافذة وحذف موادها؟')) return;
@@ -423,11 +441,11 @@ function drawLines() {
   if (c.edit) $('editBanner').innerHTML = 'أضف من البحث، عدّل الكمية أو السعر، احذف عنصراً (↶ تراجع يعيده)، وغيّر المشتري والتاريخ والخصم.<br>' +
     'المخزون يتحرك بالفرق فقط عند الحفظ.' + (c.edit.quote0 ? ' إلغاء «عرض سعر» يحوّله إلى بيع فتُخصم كمياته.' : '');
   $('sellBtn').textContent = c.edit ? '💾 حفظ تعديل ' + (c.quote ? 'عرض السعر' : 'الوصل') : (c.quote ? '📝 إصدار عرض السعر' : '✔ إصدار الوصل');
-  $('lines').innerHTML = lines.length ? lines.map((l, i) => { const p = PRODUCTS.find(x => x.u === l.u); return `<div class="line"><div class="nm"><span class="seq">${i + 1}</span>${p ? vk(p) : ''}${l.s ? `<span class="chip sku">SKU ${esc(l.s)}</span> ` : ''}${esc(l.n)}</div>
+  $('lines').innerHTML = lines.length ? lines.map((l, i) => { const p = PRODUCTS.find(x => x.u === l.u); return `<div class="line"><div class="nm"><span class="seq">${i + 1}</span>${l.s ? `<span class="chip sku">SKU ${esc(l.s)}</span> ` : ''}${esc(l.n)}</div>
     <div class="row"><div class="qty"><button onclick="chg('${l.u}',-1)">−</button>
       <input value="${l.q}" inputmode="numeric" onchange="setQ('${l.u}',this.value)"><button onclick="chg('${l.u}',1)">＋</button></div>
       <input class="pr" value="${l.p}" inputmode="numeric" onchange="setP('${l.u}',this.value)" title="السعر">
-      <span class="sum">${fmt(l.p * l.q)}</span>${editLink(p)}<button class="del" onclick="setQ('${l.u}',0)">🗑</button></div></div>`; }).join('')
+      <span class="sum">${fmt(l.p * l.q)}</span><div class="acts lacts">${p ? vk(p) : ''}${editLink(p)}<button class="del" onclick="setQ('${l.u}',0)">🗑</button></div></div></div>`; }).join('')
     : '<div class="empty">السلة فارغة</div>';
   sums();
 }
@@ -641,6 +659,7 @@ try {
     CARTS = [newCart({ lines: old })]; localStorage.removeItem('pos_cart');
   }
 } catch (e) { CARTS = [newCart()]; CUR = 0; }
+pruneBlank(CARTS[CUR]);      // نوافذ فارغة متراكمة من قبل
 loadFields();
 const EDIT = new URLSearchParams(location.search).get('edit');
 if (EDIT) history.replaceState(null, '', '/pos/');
