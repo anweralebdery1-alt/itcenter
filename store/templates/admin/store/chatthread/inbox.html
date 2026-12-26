@@ -72,7 +72,8 @@
 </style>
 {% endblock %}
 {% block content %}
-<div style="margin:0 0 12px"><a class="button" href="{% url 'support_push_page' %}" style="display:inline-block;padding:8px 14px;border-radius:6px">🔔 إشعارات الدعم</a></div>
+<div style="margin:0 0 12px;display:flex;gap:8px;flex-wrap:wrap"><a class="button" href="{% url 'support_push_page' %}" style="display:inline-block;padding:8px 14px;border-radius:6px">🔔 إشعارات الدعم</a>
+  <a class="button" href="{% url 'parts_assistant' %}" target="_blank" rel="noopener" style="display:inline-block;padding:8px 14px;border-radius:6px">🤖 مساعد القطع</a></div>
 
 <div class="inbox" id="inbox" data-open="{{ open_thread }}" data-wa="{{ wa_intl }}">
   <aside class="ib-side">

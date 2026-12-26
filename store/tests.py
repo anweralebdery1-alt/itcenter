@@ -2061,3 +2061,106 @@ class AiVisibilityTests(TestCase):
                 self.assertEqual(body['host'], 'itcenterstore.com')
                 self.assertIn(f'https://itcenterstore.com/product/{self.product.pk}/', body['urlList'])
                 self.assertTrue(all(u.startswith('https://itcenterstore.com/') for u in body['urlList']))
+
+
+@override_settings(STATICFILES_STORAGE='django.contrib.staticfiles.storage.StaticFilesStorage')
+class PartsAssistantTests(TestCase):
+    """مساعد القطع في الإدارة: سؤال/وصف ← اقتراحات، وقائمة مواد ← متوفر/غير متوفر مسعّرة مع بدائل."""
+
+    def setUp(self):
+        from django.contrib.auth.models import User
+        from django.utils import timezone
+        self.boss = User.objects.create_superuser('pa-boss', 'pa@x.com', 'pw-12345678')
+        self.client.force_login(self.boss)
+
+        def mk(name, qty, price, sku='', reviewed=True, **kw):
+            return Product.objects.create(name=name, sku=sku, quantity=qty, sell_price=price, reviewed=reviewed, **kw)
+        self.uno = mk('arduino uno اردوينو اونو', 20, 11750, '1')
+        self.case = mk('Transparent Acrylic Case for Arduino Uno R3 | علبة أكريليك شفّافة لأردوينو Uno R3', 5, 2000, '185')
+        self.dht11 = mk('DHT11 Temperature & Humidity Sensor | حساس حرارة ورطوبة DHT11', 30, 3500, '16')
+        self.r220 = mk('1/4W Carbon Film Resistor 220R | مقاومة كربونية 1/4 واط — 220 أوم', 5000, 100, '394')
+        self.r10k = mk('1/4W Carbon Film Resistor 10K | مقاومة كربونية 1/4 واط — 10 كيلو أوم', 5000, 100, '390')
+        self.relay = mk('2-Channel 5V Relay Module | مديول ريلي قناتين 5V', 10, 3000, '355')
+        self.led = mk('LED 5mm Red | ليد 5مم احمر', 6, 200, '64')
+        self.nano_out = mk('Arduino nano CH340 اردوينو نانو', 0, 7500, '3')
+        self.nano_ft = mk('Arduino Nano FT232', 9, 10000, '3')
+        self.cap = mk('متسعة 104', 100, 0, '504', reviewed=False)
+        self.gone = mk('HC-05 Bluetooth Module', 4, 8500, '158', deleted_at=timezone.now())
+
+    def test_parse_line_quantities(self):
+        from .parts_assistant import parse_line
+        self.assertEqual(parse_line('2 x Arduino Uno'), ('Arduino Uno', 2))
+        self.assertEqual(parse_line('Arduino Uno R3 x1'), ('Arduino Uno R3', 1))
+        self.assertEqual(parse_line('HC-SR04 Ultrasonic sensor - 2'), ('HC-SR04 Ultrasonic sensor', 2))
+        self.assertEqual(parse_line('3. SG90 Servo Motor ×2'), ('SG90 Servo Motor', 2))
+        self.assertEqual(parse_line('١٠ ليد احمر'), ('ليد احمر', 10))
+        self.assertEqual(parse_line('حساس DHT11 عدد 3'), ('حساس DHT11', 3))
+        self.assertEqual(parse_line('5\tاردوينو نانو\t2'), ('اردوينو نانو', 2))
+        # رقم القيمة ليس عدداً
+        self.assertEqual(parse_line('220 ohm resistor'), ('220 ohm resistor', 1))
+        self.assertEqual(parse_line('Breadboard 830 points'), ('Breadboard 830 points', 1))
+
+    def test_material_list_statuses_prices_and_alternatives(self):
+        from .parts_assistant import match_list
+        text = ('ت\tالمادة\tالعدد\n'
+                'Arduino Uno R3 x1\nDHT22 sensor\nResistor 220Ω x10\nLED red 5mm - 10\n'
+                'اردوينو نانو 2 قطعة\nCapacitor 100nF\nHC-05 bluetooth\nRaspberry Pi 4 Model B')
+        res = match_list(text)
+        self.assertEqual(res['skipped'], 1)            # سطر العناوين
+        rows = {r['name']: r for r in res['lines']}
+        uno = rows['Arduino Uno R3']
+        self.assertEqual((uno['status'], uno['match']['id']), ('ok', self.uno.pk))   # البورد لا علبته
+        dht = rows['DHT22 sensor']
+        self.assertEqual(dht['status'], 'missing')
+        self.assertEqual(dht['alternatives'][0]['id'], self.dht11.pk)                 # نفس العائلة
+        r = rows['Resistor 220Ω']
+        self.assertEqual((r['qty'], r['match']['id']), (10, self.r220.pk))          # 220 لا 10K
+        led = rows['LED red 5mm']
+        self.assertEqual((led['status'], led['qty'], led['match']['stock']), ('partial', 10, 6))
+        nano = rows['اردوينو نانو']
+        self.assertEqual(nano['qty'], 2)
+        self.assertEqual(nano['match']['id'], self.nano_ft.pk)   # المتوفرة تتقدّم على النافدة عند التساوي
+        cap = rows['Capacitor 100nF']
+        self.assertEqual(cap['match']['id'], self.cap.pk)         # 100nF = 104
+        self.assertTrue(cap['match']['hidden'])
+        self.assertEqual(rows['HC-05 bluetooth']['status'], 'missing')   # المحذوف لا يظهر
+        self.assertEqual(rows['Raspberry Pi 4 Model B']['status'], 'missing')
+
+    def test_out_of_stock_match_offers_in_stock_alternative(self):
+        from .parts_assistant import match_list
+        res = match_list('Arduino nano CH340\nLED 5mm')
+        nano = res['lines'][0]
+        self.assertEqual((nano['status'], nano['match']['id']), ('out', self.nano_out.pk))
+        self.assertIn(self.nano_ft.pk, [a['id'] for a in nano['alternatives']])
+
+    def test_questions_by_name_description_and_sku(self):
+        from .parts_assistant import answer
+        self.assertEqual(answer('قطعة تشغل جهاز 220 من الاردوينو')['items'][0]['id'], self.relay.pk)
+        self.assertEqual(answer('حساس حرارة ورطوبة')['items'][0]['id'], self.dht11.pk)
+        self.assertEqual(answer('مقاومة 10 كيلو')['items'][0]['id'], self.r10k.pk)
+        res = answer('عندكم DHT22؟')
+        self.assertIn('DHT22', res['note'])
+        self.assertEqual(res['items'][0]['id'], self.dht11.pk)
+        self.assertEqual([i['id'] for i in answer('394')['items']], [self.r220.pk])
+
+    def test_page_api_and_permissions(self):
+        from django.contrib.auth.models import User
+        page = reverse('parts_assistant')
+        api = reverse('parts_assistant_api')
+        r = self.client.get(page)
+        self.assertContains(r, 'مساعد القطع')
+        self.assertContains(self.client.get(reverse('admin:index')), page)
+        r = self.client.post(api, data=json.dumps({'text': 'Arduino Uno\nDHT11', 'mode': 'auto'}),
+                             content_type='application/json')
+        self.assertEqual(r.json()['type'], 'list')
+        r = self.client.post(api, data=json.dumps({'text': 'Arduino Uno', 'mode': 'auto'}),
+                             content_type='application/json')
+        self.assertEqual(r.json()['type'], 'search')
+        self.assertEqual(self.client.post(api, data='{}', content_type='application/json').status_code, 400)
+        # موظف بلا صلاحية المنتجات، وزائر
+        clerk = User.objects.create_user('pa-clerk', password='pw-12345678', is_staff=True)
+        self.client.force_login(clerk)
+        self.assertEqual(self.client.get(page).status_code, 403)
+        self.assertEqual(self.client.post(api, data=json.dumps({'text': 'x'}), content_type='application/json').status_code, 403)
+        self.client.logout()
+        self.assertEqual(self.client.get(page).status_code, 302)

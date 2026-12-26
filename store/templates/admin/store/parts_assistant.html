@@ -1,0 +1,533 @@
+{% extends "admin/base_site.html" %}
+{% load panel_tags %}
+{% block title %}مساعد القطع | لوحة الإدارة{% endblock %}
+{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">الرئيسية</a> › مساعد القطع</div>{% endblock %}
+{% block content_title %}{% endblock %}
+{% block extrastyle %}{{ block.super }}
+<style>
+  .pa-wrap { max-width: 1180px; }
+  .pa-chat { display: flex; flex-direction: column; min-height: 62vh; }
+  .pa-log { flex: 1; padding: 16px; display: flex; flex-direction: column; gap: 14px; min-height: 320px; }
+  .pa-msg { max-width: 860px; line-height: 1.75; font-size: 14px; }
+  .pa-msg.me { align-self: flex-start; background: var(--pn-primary); color: #fff; padding: 9px 14px; border-radius: 14px 14px 14px 4px; white-space: pre-wrap; overflow-wrap: anywhere; max-width: 640px; }
+  .pa-msg.me .pa-more { opacity: .8; font-size: 12.5px; display: block; margin-top: 2px; }
+  .pa-msg.bot { align-self: stretch; }
+  .pa-bubble { background: var(--pn-surface-2); border: 1px solid var(--pn-border); border-radius: 14px 14px 4px 14px; padding: 12px 14px; }
+  .pa-note { font-weight: 700; margin-bottom: 8px; white-space: pre-wrap; }
+  .pa-note:last-child { margin-bottom: 0; }
+  .pa-intro h3 { margin: 0 0 4px; font-size: 15px; }
+  .pa-intro p { margin: 0 0 10px; color: var(--pn-muted); font-size: 13.5px; }
+  .pa-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .pa-chip { border: 1px solid var(--pn-border-strong); background: var(--pn-surface); color: var(--pn-text); border-radius: 999px; padding: 5px 12px; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
+  .pa-chip:hover { border-color: var(--pn-primary); color: var(--pn-primary); }
+  .pa-typing { color: var(--pn-muted); font-size: 13.5px; }
+  .pa-typing i { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: currentColor; margin: 0 2px; animation: pa-b 1s infinite; }
+  .pa-typing i:nth-child(2) { animation-delay: .15s } .pa-typing i:nth-child(3) { animation-delay: .3s }
+  @keyframes pa-b { 0%, 80%, 100% { opacity: .25 } 40% { opacity: 1 } }
+
+  /* نتائج السؤال */
+  .pa-items { display: grid; gap: 8px; }
+  .pa-item { display: grid; grid-template-columns: 1fr auto auto; gap: 6px 14px; align-items: center; background: var(--pn-surface); border: 1px solid var(--pn-border); border-radius: 11px; padding: 9px 12px; }
+  .pa-name { font-weight: 800; overflow-wrap: anywhere; }
+  .pa-ar { display: block; font-weight: 600; color: var(--pn-muted); font-size: 12.5px; }
+  .pa-meta { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 4px; align-items: center; }
+  .pa-price { font-weight: 800; font-size: 15px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .pa-price small { font-size: 11.5px; color: var(--pn-muted); font-weight: 700; }
+  .pa-acts { display: flex; gap: 4px; }
+  .pa-acts .pn-btn { padding: 5px 8px; }
+
+  /* قائمة المواد */
+  .pa-sum { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 10px; }
+  .pa-total { margin-inline-start: auto; font-weight: 800; font-size: 16px; font-variant-numeric: tabular-nums; }
+  .pa-rows { display: grid; gap: 6px; }
+  .pa-row { display: grid; grid-template-columns: 26px minmax(150px, 1.05fr) minmax(220px, 1.6fr) 150px 84px 26px; gap: 8px 12px; align-items: start;
+            background: var(--pn-surface); border: 1px solid var(--pn-border); border-inline-start: 4px solid var(--pn-border-strong); border-radius: 10px; padding: 9px 10px; }
+  .pa-row.st-ok { border-inline-start-color: var(--pn-success); }
+  .pa-row.st-partial { border-inline-start-color: var(--pn-warning); }
+  .pa-row.st-out, .pa-row.st-missing { border-inline-start-color: var(--pn-danger); }
+  .pa-row.st-alt { border-inline-start-color: var(--pn-violet); }
+  .pa-row.off { opacity: .45; }
+  .pa-head { display: grid; grid-template-columns: 26px minmax(150px, 1.05fr) minmax(220px, 1.6fr) 150px 84px 26px; gap: 12px; padding: 0 10px 2px 14px; font-size: 12px; font-weight: 800; color: var(--pn-muted); }
+  .pa-n { font-weight: 800; color: var(--pn-muted); padding-top: 4px; font-variant-numeric: tabular-nums; }
+  .pa-req { font-weight: 700; overflow-wrap: anywhere; }
+  .pa-qtyl { display: inline-flex; align-items: center; gap: 6px; margin-top: 5px; font-size: 12.5px; color: var(--pn-muted); font-weight: 700; }
+  .pa-qty, .pa-unit { width: 74px; padding: 4px 7px !important; border-radius: 7px !important; font-variant-numeric: tabular-nums; }
+  .pa-unit { width: 92px; }
+  .pa-pick { max-width: 100%; padding: 3px 8px !important; border-radius: 8px !important; font-size: 12.5px !important; margin-top: 6px; color: var(--pn-muted); }
+  .pa-chosen { font-weight: 800; overflow-wrap: anywhere; }
+  .pa-chosen .pa-ar { display: block; }
+  .pa-ltr { direction: ltr; unicode-bidi: isolate; display: inline-block; }
+  .pa-none { color: var(--pn-danger); font-weight: 700; padding-top: 4px; }
+  .pa-alts { margin-top: 7px; display: flex; flex-wrap: wrap; gap: 5px; align-items: center; font-size: 12.5px; }
+  .pa-alts b { color: var(--pn-violet); }
+  .pa-alt { border: 1px dashed var(--pn-violet); background: var(--pn-violet-soft); color: var(--pn-text); border-radius: 8px; padding: 3px 8px; font: inherit; font-size: 12.5px; cursor: pointer; text-align: start; }
+  .pa-alt:hover { border-style: solid; }
+  .pa-pr { font-variant-numeric: tabular-nums; }
+  .pa-line { display: block; margin-top: 5px; font-size: 12.5px; color: var(--pn-muted); }
+  .pa-line b { color: var(--pn-text); font-size: 13.5px; }
+  .pa-st { padding-top: 3px; }
+  .pa-del { border: 0; background: none; color: var(--pn-faint); font-size: 18px; cursor: pointer; padding: 0 4px; line-height: 1; }
+  .pa-del:hover { color: var(--pn-danger); }
+  .pa-foot { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 12px; }
+  .pa-chk { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--pn-muted); font-weight: 700; cursor: pointer; }
+  .pa-small { font-size: 12.5px; color: var(--pn-muted); margin-top: 8px; }
+
+  /* صندوق الكتابة */
+  .pa-composer { border-top: 1px solid var(--pn-border); padding: 12px 14px; display: grid; gap: 8px; background: var(--pn-surface); border-radius: 0 0 14px 14px;
+                 position: sticky; bottom: 0; z-index: 5; box-shadow: 0 -6px 18px rgba(0,0,0,.08); }
+  .pa-composer textarea { width: 100%; resize: none; min-height: 46px; max-height: 40vh; padding: 10px 12px !important; border-radius: 11px !important; font: inherit; font-size: 14.5px !important; line-height: 1.6; box-sizing: border-box; }
+  .pa-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .pa-tools .pn-tab { padding: 5px 11px; font-size: 12.5px; cursor: pointer; font-family: inherit; }
+  .pa-hint { font-size: 12.5px; color: var(--pn-muted); }
+
+  @media (max-width: 860px) {
+    .pa-head { display: none; }
+    .pa-row { grid-template-columns: 22px 1fr auto; grid-template-areas: "n req x" "n match match" "n price st"; }
+    .pa-row > .pa-n { grid-area: n; } .pa-row > .pa-c-req { grid-area: req; } .pa-row > .pa-c-match { grid-area: match; }
+    .pa-row > .pa-c-price { grid-area: price; } .pa-row > .pa-st { grid-area: st; text-align: end; } .pa-row > .pa-x { grid-area: x; }
+    .pa-item { grid-template-columns: 1fr auto; }
+    .pa-item .pa-acts { grid-column: 1 / -1; }
+  }
+</style>
+{% endblock %}
+
+{% block content %}
+<div id="content-main" class="pa-wrap">
+  <div class="pn-page-head">
+    <div><h1>مساعد القطع</h1>
+      <p>اسأل عن قطعة باسمها أو وصفها أو فائدتها، أو الصق قائمة مواد بأعدادها، فيرتّبها لك: الموجود مسعّراً، وغير الموجود مع بدائل قريبة متوفرة.</p></div>
+    <div class="pn-row"><button type="button" class="pn-btn pn-btn-sm" id="pa-clear">{% pn_icon 'x' 14 %} محادثة جديدة</button></div>
+  </div>
+
+  <div class="pn-card pa-chat">
+    <div class="pa-log" id="pa-log" aria-live="polite">
+      <div class="pa-msg bot pa-intro" id="pa-intro"><div class="pa-bubble">
+        <h3>هلا! شنو تحتاج؟</h3>
+        <p>أبحث في كل قطع المحل (حتى المخفية عن الموقع) وأعطيك الكمية بالمخزن والسعر.
+          للقائمة: كل قطعة بسطر وعددها جنبها (مثل «<bdi>2 x Arduino Uno</bdi>» أو «<bdi>حساس DHT11 - 3</bdi>»)، أو انسخها من Excel أو Word.</p>
+        <div class="pa-chips">
+          <button type="button" class="pa-chip" data-ask="حساس حرارة ورطوبة">حساس حرارة ورطوبة</button>
+          <button type="button" class="pa-chip" data-ask="شي يقيس المسافة">شي يقيس المسافة</button>
+          <button type="button" class="pa-chip" data-ask="قطعة تخلي الماطور يمشي بالاتجاهين">يعكس اتجاه الماطور</button>
+          <button type="button" class="pa-chip" data-ask="عندكم DHT22؟">عندكم DHT22؟</button>
+          <button type="button" class="pa-chip" data-sample="1">📋 مثال قائمة مواد</button>
+        </div>
+      </div></div>
+    </div>
+    <form class="pa-composer" id="pa-form" autocomplete="off">{% csrf_token %}
+      <textarea id="pa-input" class="pn-input" rows="1" placeholder="اكتب سؤالك، أو الصق قائمة المواد (كل قطعة بسطر مع عددها)…" aria-label="سؤالك أو قائمة المواد"></textarea>
+      <div class="pa-tools">
+        <div class="pn-tabs" role="tablist" aria-label="نوع الطلب">
+          <button type="button" class="pn-tab on" data-mode="auto">تلقائي</button>
+          <button type="button" class="pn-tab" data-mode="search">سؤال / بحث</button>
+          <button type="button" class="pn-tab" data-mode="list">قائمة مواد</button>
+        </div>
+        <span class="pa-hint" id="pa-hint">Enter للإرسال · Shift+Enter لسطر جديد</span>
+        <span class="pn-spacer" style="flex:1"></span>
+        <button class="pn-btn pn-btn-primary" type="submit" id="pa-send">{% pn_icon 'send' 16 %} إرسال</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+  var API = '{{ api_url|escapejs }}';
+  var STORE = '{{ store_name|escapejs }}';
+  var log = document.getElementById('pa-log');
+  var input = document.getElementById('pa-input');
+  var form = document.getElementById('pa-form');
+  var hint = document.getElementById('pa-hint');
+  var sendBtn = document.getElementById('pa-send');
+  var mode = 'auto';
+  var busy = false;
+  var SAMPLE = 'Arduino Uno R3 x1\nHC-SR04 Ultrasonic sensor - 2\nSG90 Servo Motor ×2\nBreadboard 830 points\nLCD 16x2 with I2C\nResistor 220Ω x10\nLED red 5mm - 10\nDHT22 sensor\nL298N motor driver\nRaspberry Pi 4 Model B 4GB\nPush button 12mm x 4\nCapacitor 100uF';
+  var ST = { ok: ['ok', 'متوفر'], partial: ['warn', 'جزئي'], out: ['bad', 'نافد'], missing: ['bad', 'غير موجود'], alt: ['vio', 'بديل'] };
+
+  function fmt(n) { return Math.round(n || 0).toLocaleString('en-US'); }
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function el(html) { var d = document.createElement('div'); d.innerHTML = html.trim(); return d.firstChild; }
+  function scrollEnd() { window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'smooth' }); }
+  function scrollTo(node) {
+    var top = node.getBoundingClientRect().top + window.pageYOffset - 70;
+    window.scrollTo({ top: top, behavior: 'smooth' });
+  }
+  function copyText(text, msg) {
+    function ok() { window.pnToast && pnToast(msg || 'تم النسخ ✓', 'ok'); }
+    if (navigator.clipboard && window.isSecureContext) {
+      navigator.clipboard.writeText(text).then(ok, fallback);
+    } else { fallback(); }
+    function fallback() {
+      var t = document.createElement('textarea');
+      t.value = text; t.style.position = 'fixed'; t.style.opacity = '0';
+      document.body.appendChild(t); t.select();
+      try { document.execCommand('copy'); ok(); } catch (e) { window.pnToast && pnToast('تعذّر النسخ', 'bad'); }
+      document.body.removeChild(t);
+    }
+  }
+  function lineCount(text) { return text.split('\n').filter(function (l) { return l.trim(); }).length; }
+
+  // ---------------------------------------------------------- صندوق الكتابة
+  function grow() { input.style.height = 'auto'; input.style.height = Math.min(input.scrollHeight, window.innerHeight * 0.4) + 'px'; }
+  function updateHint() {
+    var n = lineCount(input.value);
+    if (mode === 'list' || (mode === 'auto' && n >= 2)) hint.textContent = 'سيُرتَّب كقائمة مواد' + (n ? ' (' + n + ' سطر)' : '') + ' · Ctrl+Enter للإرسال';
+    else hint.textContent = 'Enter للإرسال · Shift+Enter لسطر جديد';
+  }
+  input.addEventListener('input', function () { grow(); updateHint(); });
+  input.addEventListener('keydown', function (e) {
+    if (e.key !== 'Enter' || e.isComposing) return;
+    var multi = lineCount(input.value) >= 2 || mode === 'list';
+    if ((multi && (e.ctrlKey || e.metaKey)) || (!multi && !e.shiftKey)) { e.preventDefault(); send(); }
+  });
+  document.querySelectorAll('[data-mode]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      mode = b.dataset.mode;
+      document.querySelectorAll('[data-mode]').forEach(function (x) { x.classList.toggle('on', x === b); });
+      updateHint(); input.focus();
+    });
+  });
+  form.addEventListener('submit', function (e) { e.preventDefault(); send(); });
+  log.addEventListener('click', function (e) {
+    var chip = e.target.closest('[data-ask],[data-sample]');
+    if (!chip) return;
+    input.value = chip.dataset.sample ? SAMPLE : chip.dataset.ask;
+    grow(); updateHint(); send();
+  });
+  document.getElementById('pa-clear').addEventListener('click', function () {
+    Array.prototype.slice.call(log.children).forEach(function (c) { if (c.id !== 'pa-intro') log.removeChild(c); });
+    input.focus();
+  });
+
+  function send() {
+    var text = input.value.trim();
+    if (!text || busy) return;
+    busy = true; sendBtn.disabled = true;
+    var n = lineCount(text);
+    var shown = n > 8 ? text.split('\n').filter(function (l) { return l.trim(); }).slice(0, 6).join('\n') : text;
+    var me = el('<div class="pa-msg me"></div>');
+    me.textContent = shown;
+    if (n > 8) me.appendChild(el('<span class="pa-more">… و' + (n - 6) + ' سطر آخر (' + n + ' سطر)</span>'));
+    log.appendChild(me);
+    var wait = el('<div class="pa-msg bot"><div class="pa-bubble pa-typing">أدوّر <i></i><i></i><i></i></div></div>');
+    log.appendChild(wait); scrollEnd();
+    input.value = ''; grow(); updateHint();
+    var answerNode = null;
+    pnPost(API, { text: text, mode: mode }).then(function (res) {
+      answerNode = res.type === 'list' ? renderList(res) : renderSearch(res);
+      log.replaceChild(answerNode, wait);
+    }).catch(function (err) {
+      log.replaceChild(el('<div class="pa-msg bot"><div class="pa-bubble"><div class="pa-note" style="color:var(--pn-danger)">' +
+        esc(err.message || 'صار خطأ') + '</div></div></div>'), wait);
+    }).then(function () {
+      busy = false; sendBtn.disabled = false;
+      if (answerNode) scrollTo(me); else scrollEnd();
+      input.focus({ preventScroll: true });
+    });
+  }
+
+  // ---------------------------------------------------------- بطاقات القطع
+  function stockBadge(it) {
+    return it.stock > 0 ? '<span class="pn-badge ok">متوفر ' + fmt(it.stock) + '</span>' : '<span class="pn-badge bad">نافد</span>';
+  }
+  function metaBadges(it, conf) {
+    var h = (it.sku ? '<span class="pn-sku">#' + esc(it.sku) + '</span>' : '') + stockBadge(it);
+    if (it.hidden) h += '<span class="pn-badge warn" title="غير ظاهر للزبائن بالموقع — تأكد من سعره">مخفي بالموقع</span>';
+    if (!it.price) h += '<span class="pn-badge bad">بلا سعر</span>';
+    if (conf === 'low') h += '<span class="pn-badge" title="تطابق جزئي — تأكد أنها القطعة المطلوبة">تقريبي</span>';
+    return h;
+  }
+  function itemLine(it) { return it.name + (it.price ? ' — ' + fmt(it.price) + ' د.ع' : '') + (it.stock > 0 ? '' : ' (نافدة حالياً)'); }
+
+  function renderSearch(res) {
+    var box = el('<div class="pa-msg bot"><div class="pa-bubble"></div></div>');
+    var b = box.firstChild;
+    b.appendChild(el('<div class="pa-note"></div>')).textContent = res.note || '';
+    if (res.items && res.items.length) {
+      var list = el('<div class="pa-items"></div>');
+      res.items.forEach(function (it) {
+        var row = el('<div class="pa-item">' +
+          '<div><div class="pa-name">' + esc(it.name) + (it.ar ? '<span class="pa-ar">' + esc(it.ar) + '</span>' : '') + '</div>' +
+          '<div class="pa-meta">' + metaBadges(it, it.confidence) + '</div></div>' +
+          '<div class="pa-price">' + (it.price ? fmt(it.price) + ' <small>د.ع</small>' : '—') + '</div>' +
+          '<div class="pa-acts">' +
+            '<button type="button" class="pn-btn pn-btn-sm" data-c title="نسخ الاسم والسعر">{% pn_icon "copy" 14 %}</button>' +
+            '<a class="pn-btn pn-btn-sm" href="' + esc(it.url) + '" target="_blank" rel="noopener" title="صفحة القطعة بالموقع">{% pn_icon "external" 14 %}</a>' +
+            '<a class="pn-btn pn-btn-sm" href="' + esc(it.admin) + '" target="_blank" rel="noopener" title="تعديل القطعة">{% pn_icon "edit" 14 %}</a>' +
+          '</div></div>');
+        row.querySelector('[data-c]').addEventListener('click', function () { copyText(itemLine(it)); });
+        list.appendChild(row);
+      });
+      b.appendChild(list);
+      if (res.items.length > 1) {
+        var all = el('<div class="pa-foot"><button type="button" class="pn-btn pn-btn-sm">{% pn_icon "copy" 14 %} نسخ كل النتائج</button></div>');
+        all.firstChild.addEventListener('click', function () {
+          copyText(res.items.map(function (it, i) { return (i + 1) + ') ' + itemLine(it); }).join('\n'));
+        });
+        b.appendChild(all);
+      }
+    }
+    return box;
+  }
+
+  // ---------------------------------------------------------- قائمة المواد
+  function renderList(res) {
+    var lines = res.lines.map(function (l) {
+      var opts = {};
+      (l.candidates || []).concat(l.alternatives || []).forEach(function (it) { opts[it.id] = it; });
+      if (l.match) opts[l.match.id] = l.match;
+      return {
+        raw: l.raw, name: l.name, qty: l.qty, conf: l.confidence, cands: l.candidates || [], alts: l.alternatives || [],
+        opts: opts, chosen: l.match ? l.match.id : null, unit: l.match ? l.match.price : 0, off: false,
+        candIds: (l.candidates || []).map(function (c) { return c.id; })
+      };
+    });
+    var box = el('<div class="pa-msg bot"><div class="pa-bubble"></div></div>');
+    var b = box.firstChild;
+    var sum = el('<div class="pa-sum"></div>');
+    var head = el('<div class="pa-head"><span>#</span><span>المطلوب</span><span>القطعة عندنا</span><span>السعر</span><span>الحالة</span><span></span></div>');
+    var rows = el('<div class="pa-rows"></div>');
+    b.appendChild(sum); b.appendChild(head); b.appendChild(rows);
+    if (!lines.length) {
+      b.appendChild(el('<div class="pa-note">ما لگيت أسطر قطع بالقائمة.</div>'));
+      return box;
+    }
+    var notes = [];
+    if (res.skipped) notes.push('تجاهلت ' + res.skipped + ' سطر عناوين.');
+    if (res.truncated) notes.push('القائمة طويلة — رتّبت أول 150 سطر فقط.');
+    notes.push('تگدر تغيّر العدد أو السعر أو تختار قطعة ثانية من القائمة، أو تضغط بديلاً لتعتمده — المجموع ونص الزبون يتحدثون تلقائياً. التعديل هنا للعرض فقط ولا يغيّر المنتجات.');
+    var foot = el('<div class="pa-foot">' +
+      '<button type="button" class="pn-btn pn-btn-wa" data-act="copy">{% pn_icon "copy" 16 %} نسخ للزبون</button>' +
+      '<a class="pn-btn" data-act="wa" target="_blank" rel="noopener">{% pn_icon "wa" 16 %} واتساب</a>' +
+      '<button type="button" class="pn-btn" data-act="print">{% pn_icon "print" 16 %} طباعة / PDF</button>' +
+      '<button type="button" class="pn-btn" data-act="tsv">{% pn_icon "grid" 16 %} نسخ كجدول Excel</button>' +
+      '<label class="pa-chk"><input type="checkbox" data-opt="alts" checked> البدائل في الرسالة</label>' +
+      '</div>');
+    b.appendChild(foot);
+    b.appendChild(el('<div class="pa-small"></div>')).textContent = notes.join(' ');
+
+    function status(l) {
+      var it = l.chosen != null ? l.opts[l.chosen] : null;
+      if (!it) return 'missing';
+      if (it.stock <= 0) return 'out';
+      if (it.stock < l.qty) return 'partial';
+      if (l.candIds.indexOf(it.id) < 0) return 'alt';
+      return 'ok';
+    }
+    function priced(l) {
+      var st = status(l), it = l.opts[l.chosen];
+      if (l.off || !it || st === 'out' || st === 'missing') return 0;
+      return st === 'partial' ? it.stock : l.qty;
+    }
+
+    function optionLabel(it) {
+      return it.name + (it.price ? ' — ' + fmt(it.price) : ' — بلا سعر') + ' · ' + (it.stock > 0 ? 'المخزن ' + fmt(it.stock) : 'نافد') + (it.hidden ? ' · مخفي' : '');
+    }
+
+    lines.forEach(function (l, i) {
+      var row = el('<div class="pa-row"></div>');
+      l.row = row;
+      row.innerHTML =
+        '<div class="pa-n">' + (i + 1) + '</div>' +
+        '<div class="pa-c-req"><div class="pa-req"></div>' +
+          '<label class="pa-qtyl">العدد <input type="number" min="0" step="1" class="pn-input pa-qty" value="' + l.qty + '"></label></div>' +
+        '<div class="pa-c-match"></div>' +
+        '<div class="pa-c-price"><input type="number" min="0" step="250" class="pn-input pa-unit" title="سعر الوحدة (للعرض فقط)"><span class="pa-line"></span></div>' +
+        '<div class="pa-st"></div>' +
+        '<div class="pa-x"><button type="button" class="pa-del" title="استبعاد السطر / إرجاعه">×</button></div>';
+      row.querySelector('.pa-req').textContent = l.name;
+      row.querySelector('.pa-qty').addEventListener('input', function () { l.qty = Math.max(0, parseInt(this.value, 10) || 0); update(); });
+      row.querySelector('.pa-unit').addEventListener('input', function () { l.unit = Math.max(0, parseFloat(this.value) || 0); update(); });
+      row.querySelector('.pa-del').addEventListener('click', function () { l.off = !l.off; update(); });
+      drawMatch(l);
+      rows.appendChild(row);
+    });
+
+    function drawMatch(l) {
+      var cell = l.row.querySelector('.pa-c-match');
+      cell.innerHTML = '';
+      var ids = Object.keys(l.opts);
+      var it = l.chosen != null ? l.opts[l.chosen] : null;
+      if (it) {
+        var nm = el('<div class="pa-chosen" dir="auto"></div>');
+        nm.textContent = it.name;
+        if (it.ar) { var ar = el('<span class="pa-ar" dir="auto"></span>'); ar.textContent = it.ar; nm.appendChild(ar); }
+        cell.appendChild(nm);
+        cell.appendChild(el('<div class="pa-meta">' + metaBadges(it, l.candIds.indexOf(it.id) >= 0 ? l.conf : '') +
+          '<a class="pn-btn pn-btn-ghost pn-btn-sm" href="' + esc(it.url) + '" target="_blank" rel="noopener" title="صفحة القطعة">{% pn_icon "external" 13 %}</a></div>'));
+      } else {
+        cell.appendChild(el('<div class="pa-none">' + (ids.length ? 'غير متوفر — ما اخترت قطعة' : 'ما لگيت هالقطعة بالمحل') + '</div>'));
+      }
+      if (ids.length > (it ? 1 : 0)) {
+        // قائمة «تغيير»: تختار قطعة ثانية مطابقة أو بديلاً، أو «لا شيء»
+        var sel = document.createElement('select');
+        sel.className = 'pn-input pa-pick';
+        sel.appendChild(new Option('↻ ' + (it ? 'تغيير القطعة' : 'اختيار قطعة') + '…', '__'));
+        function add(parent, x) {
+          var o = new Option((x.id === l.chosen ? '✓ ' : '') + optionLabel(x), x.id);
+          o.dir = 'auto';
+          parent.appendChild(o);
+        }
+        if (l.cands.length) {
+          var g1 = document.createElement('optgroup'); g1.label = 'مطابقة';
+          l.cands.forEach(function (x) { add(g1, x); });
+          sel.appendChild(g1);
+        }
+        var others = l.alts.filter(function (x) { return l.candIds.indexOf(x.id) < 0; });
+        if (others.length) {
+          var g2 = document.createElement('optgroup'); g2.label = 'بدائل متوفرة';
+          others.forEach(function (x) { add(g2, x); });
+          sel.appendChild(g2);
+        }
+        if (it) sel.appendChild(new Option('✕ لا شيء (غير متوفر)', ''));
+        sel.value = '__';
+        sel.addEventListener('change', function () {
+          if (this.value === '__') return;
+          l.chosen = this.value ? parseInt(this.value, 10) : null;
+          l.unit = l.chosen != null ? (l.opts[l.chosen].price || 0) : 0;
+          drawMatch(l); update();
+        });
+        cell.appendChild(sel);
+      }
+      var st = status(l);
+      var showAlts = l.alts.filter(function (a) { return a.id !== l.chosen && a.stock > 0; });
+      if (showAlts.length && (st === 'missing' || st === 'out' || st === 'partial' || (l.conf === 'low' && st !== 'alt'))) {
+        var alts = el('<div class="pa-alts"><b>💡 بدائل متوفرة:</b></div>');
+        showAlts.forEach(function (a) {
+          var btn = el('<button type="button" class="pa-alt" title="اعتماد هذا البديل"></button>');
+          btn.textContent = a.name + (a.price ? ' — ' + fmt(a.price) : '') + ' (' + fmt(a.stock) + ')';
+          btn.addEventListener('click', function () { l.chosen = a.id; l.unit = a.price || 0; drawMatch(l); update(); });
+          alts.appendChild(btn);
+        });
+        cell.appendChild(alts);
+      }
+      l.row.querySelector('.pa-unit').value = l.chosen != null ? (l.unit || '') : '';
+      l.row.querySelector('.pa-unit').disabled = l.chosen == null;
+    }
+
+    function update() {
+      var total = 0, counts = { ok: 0, partial: 0, out: 0, missing: 0, alt: 0 }, unpriced = 0;
+      lines.forEach(function (l) {
+        var st = status(l), q = priced(l);
+        l.row.className = 'pa-row st-' + st + (l.off ? ' off' : '');
+        var s = ST[st];
+        l.row.querySelector('.pa-st').innerHTML = l.off ? '<span class="pn-badge">مستبعد</span>' : '<span class="pn-badge ' + s[0] + '">' + s[1] + '</span>';
+        var line = l.row.querySelector('.pa-line');
+        if (q && l.unit) {
+          line.innerHTML = '<span class="pa-ltr">' + fmt(q) + ' × ' + fmt(l.unit) + ' = <b>' + fmt(q * l.unit) + '</b></span>' +
+            (st === 'partial' ? '<br>المطلوب ' + fmt(l.qty) + '، المتوفر ' + fmt(q) : '');
+          total += q * l.unit;
+        } else if (q) { line.textContent = 'اكتب السعر'; unpriced++; }
+        else line.textContent = '';
+        if (!l.off) counts[st]++;
+      });
+      sum.innerHTML =
+        '<span class="pn-badge ok">متوفر: ' + (counts.ok + counts.alt) + (counts.alt ? ' (منها ' + counts.alt + ' بديل)' : '') + '</span>' +
+        (counts.partial ? '<span class="pn-badge warn">جزئي: ' + counts.partial + '</span>' : '') +
+        (counts.out + counts.missing ? '<span class="pn-badge bad">غير متوفر: ' + (counts.out + counts.missing) + '</span>' : '') +
+        (unpriced ? '<span class="pn-badge warn">بلا سعر: ' + unpriced + '</span>' : '') +
+        '<span class="pa-total">المجموع: ' + fmt(total) + ' د.ع</span>';
+      foot.querySelector('[data-act=wa]').href = 'https://wa.me/?text=' + encodeURIComponent(customerText());
+    }
+
+    function today() {
+      var d = new Date();
+      return d.getFullYear() + '/' + String(d.getMonth() + 1).padStart(2, '0') + '/' + String(d.getDate()).padStart(2, '0');
+    }
+    function customerText() {
+      var withAlts = foot.querySelector('[data-opt=alts]').checked;
+      var have = [], miss = [], altLines = [], total = 0, unpriced = 0, n = 0;
+      lines.forEach(function (l) {
+        if (l.off) return;
+        var st = status(l), it = l.opts[l.chosen], q = priced(l);
+        if (q) {
+          n++;
+          var t = n + ') ' + it.name + ' — ';
+          if (l.unit) { t += fmt(q) + ' × ' + fmt(l.unit) + ' = ' + fmt(q * l.unit) + ' د.ع'; total += q * l.unit; }
+          else { t += 'العدد ' + fmt(q) + ' (السعر عند التجهيز)'; unpriced++; }
+          if (st === 'partial') t += ' (المطلوب ' + fmt(l.qty) + '، المتوفر ' + fmt(q) + ')';
+          if (st === 'alt') t += ' (بديل عن ' + l.name + ')';
+          have.push(t);
+        }
+        if (st === 'missing' || st === 'out' || st === 'partial') {
+          var lack = st === 'partial' ? l.qty - q : l.qty;
+          miss.push('• ' + l.name + ' — العدد ' + fmt(lack));
+          if (withAlts) {
+            var a = l.alts.filter(function (x) { return x.id !== l.chosen && x.stock > 0; })[0];
+            if (a) altLines.push('• بدل «' + l.name + '»: ' + a.name + (a.price ? ' — ' + fmt(a.price) + ' د.ع' : ''));
+          }
+        }
+      });
+      var out = [STORE + ' — قائمة المواد والأسعار', 'التاريخ: ' + today(), ''];
+      if (have.length) {
+        out.push('✅ المتوفر:'); out = out.concat(have); out.push('');
+        out.push('المجموع: ' + fmt(total) + ' د.ع' + (unpriced ? ' (عدا ' + unpriced + ' قطعة سعرها عند التجهيز)' : ''));
+      }
+      if (miss.length) { out.push(''); out.push('❌ غير متوفر حالياً:'); out = out.concat(miss); }
+      if (altLines.length) { out.push(''); out.push('💡 بدائل متوفرة:'); out = out.concat(altLines); }
+      return out.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+    }
+
+    function tsv() {
+      var out = [['المطلوب', 'القطعة', 'رقم المادة', 'العدد', 'سعر الوحدة', 'المجموع', 'الحالة'].join('\t')];
+      lines.forEach(function (l) {
+        if (l.off) return;
+        var st = status(l), it = l.opts[l.chosen], q = priced(l);
+        out.push([l.name, it ? it.name : '', it ? it.sku : '', q || l.qty, l.unit || '', q && l.unit ? q * l.unit : '', ST[st][1]].join('\t'));
+      });
+      return out.join('\n');
+    }
+
+    function printQuote() {
+      var rowsHtml = '', total = 0, n = 0, miss = [];
+      lines.forEach(function (l) {
+        if (l.off) return;
+        var st = status(l), it = l.opts[l.chosen], q = priced(l);
+        if (q) {
+          n++;
+          var lt = l.unit ? q * l.unit : 0; total += lt;
+          rowsHtml += '<tr><td>' + n + '</td><td>' + esc(it.name) + (st === 'alt' ? '<small>بديل عن ' + esc(l.name) + '</small>' : '') +
+            (st === 'partial' ? '<small>المطلوب ' + fmt(l.qty) + '، المتوفر ' + fmt(q) + '</small>' : '') + '</td><td>' + fmt(q) +
+            '</td><td>' + (l.unit ? fmt(l.unit) : '—') + '</td><td>' + (lt ? fmt(lt) : '—') + '</td></tr>';
+        }
+        if (st === 'missing' || st === 'out' || st === 'partial') miss.push(esc(l.name) + ' — العدد ' + fmt(st === 'partial' ? l.qty - q : l.qty));
+      });
+      var w = window.open('', '_blank');
+      if (!w) { pnToast && pnToast('اسمح بالنوافذ المنبثقة للطباعة', 'bad'); return; }
+      w.document.write('<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>عرض سعر — ' + esc(STORE) + '</title>' +
+        '<style>body{font-family:Tahoma,Arial,sans-serif;margin:28px;color:#111}h1{font-size:20px;margin:0}' +
+        '.top{display:flex;justify-content:space-between;align-items:end;border-bottom:2px solid #0B4EA2;padding-bottom:10px;margin-bottom:16px}' +
+        'table{width:100%;border-collapse:collapse;font-size:13.5px}th,td{border:1px solid #ccd;padding:7px 9px;text-align:right;vertical-align:top}' +
+        'th{background:#eef3fb}td:nth-child(n+3){white-space:nowrap}small{display:block;color:#666;font-size:11.5px}' +
+        '.tot{font-size:16px;font-weight:bold;text-align:left;margin-top:10px}.miss{margin-top:18px;font-size:13.5px}.miss li{margin:3px 0}' +
+        '@media print{body{margin:10mm}}</style></head><body>' +
+        '<div class="top"><div><h1>' + esc(STORE) + '</h1><div>عرض سعر — قائمة المواد</div></div><div>' + today() + '</div></div>' +
+        (rowsHtml ? '<table><thead><tr><th>#</th><th>القطعة</th><th>العدد</th><th>سعر الوحدة (د.ع)</th><th>المجموع (د.ع)</th></tr></thead><tbody>' + rowsHtml +
+          '</tbody></table><div class="tot">المجموع: ' + fmt(total) + ' د.ع</div>' : '') +
+        (miss.length ? '<div class="miss"><b>غير متوفر حالياً:</b><ul><li>' + miss.join('</li><li>') + '</li></ul></div>' : '') +
+        '<script>window.onload=function(){window.print()}<\/script></body></html>');
+      w.document.close();
+    }
+
+    foot.addEventListener('click', function (e) {
+      var a = e.target.closest('[data-act]');
+      if (!a) return;
+      var act = a.dataset.act;
+      if (act === 'copy') copyText(customerText(), 'نُسخ نص الزبون ✓');
+      else if (act === 'tsv') copyText(tsv(), 'نُسخ الجدول — الصقه في Excel ✓');
+      else if (act === 'print') printQuote();
+    });
+    foot.querySelector('[data-opt=alts]').addEventListener('change', update);
+    update();
+    return box;
+  }
+
+  grow(); updateHint();
+})();
+</script>
+{% endblock %}

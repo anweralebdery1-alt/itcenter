@@ -5,12 +5,14 @@ from django.contrib.sitemaps.views import sitemap
 from django.urls import include, path, re_path
 from django.views.generic import RedirectView
 
-from store import chat, mobile_pos, partner_feed, stock_check, views
+from store import chat, mobile_pos, partner_feed, parts_assistant, stock_check, views
 from store.sitemaps import SITEMAPS
 
 
 urlpatterns = [
     path('admin/support-notifications/', views.push_page, {'support': True}, name='support_push_page'),
+    path('admin/parts-assistant/', admin.site.admin_view(parts_assistant.page), name='parts_assistant'),
+    path('admin/parts-assistant/api/', admin.site.admin_view(parts_assistant.api), name='parts_assistant_api'),
     path('admin/', admin.site.urls),
     path('sitemap.xml', sitemap, {'sitemaps': SITEMAPS}, name='django.contrib.sitemaps.views.sitemap'),
     path('robots.txt', views.robots_txt, name='robots_txt'),

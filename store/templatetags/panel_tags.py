@@ -61,13 +61,16 @@ _ICONS = {
     'sun': '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
     'store': '<path d="M3 9 5 4h14l2 5"/><path d="M3 9a3 3 0 0 0 6 0 3 3 0 0 0 6 0 3 3 0 0 0 6 0"/><path d="M5 12v8h14v-8"/>',
     'cards': '<rect x="8" y="3" width="12" height="16" rx="2"/><path d="M5 6.5V19a2 2 0 0 0 2 2h9"/><path d="m11 11 2 2 4-4"/>',
+    'bot': '<rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 4v4M9 13h.01M15 13h.01M9.5 16.5h5"/><path d="M2 13v3M22 13v3"/>',
+    'copy': '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>',
+    'send': '<path d="M21 3 10 14"/><path d="m21 3-7 18-4-7-7-4z"/>',
     'grid': '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
 }
 
 # أيقونة كل قسم (اسم كلاس النموذج)
 MODEL_ICONS = {
     'Product': 'package', 'ProductReview': 'tag', 'StockCheckLink': 'cards', 'Category': 'folder', 'StockMove': 'arrows',
-    'Order': 'receipt', 'ChatThread': 'chat', 'SaleReservation': 'clock', 'Customer': 'users',
+    'Order': 'receipt', 'ChatThread': 'chat', 'PartsAssistant': 'bot', 'SaleReservation': 'clock', 'Customer': 'users',
     'Review': 'star', 'PushSubscription': 'bell', 'IotPayment': 'receipt', 'IotAccount': 'user', 'IotPlan': 'tag', 'Channel': 'cards', 'IotSettings': 'settings', 'PhoneOTP': 'key',
     'Course': 'cap', 'CourseRegistration': 'clipboard', 'CourseReview': 'star',
     'EducationalVideo': 'video', 'DownloadableFile': 'download',

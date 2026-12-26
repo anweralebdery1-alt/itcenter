@@ -82,7 +82,7 @@ _default_get_app_list = admin.site.get_app_list
 
 # تصنيف قوائم لوحة التحكم في مجموعات عربية مرتّبة (أسماء كلاسات النماذج)
 _ADMIN_GROUPS = [
-    ('المبيعات والزبائن', ['Order', 'ChatThread', 'SaleReservation', 'Customer']),
+    ('المبيعات والزبائن', ['Order', 'ChatThread', 'PartsAssistant', 'SaleReservation', 'Customer']),
     ('المنتجات والمخزون', ['ProductReview', 'StockCheckLink', 'Product', 'Category', 'StockMove']),
     ('تفاعل الزبائن', ['Review', 'PushSubscription', 'PhoneOTP']),
     ('المحتوى التعليمي', ['Course', 'CourseRegistration', 'CourseReview', 'EducationalVideo', 'DownloadableFile']),
@@ -120,6 +120,13 @@ def _get_app_list_grouped(request, app_label=None):
         models_by_name['SupportPushSettings'] = {
             'name': 'إشعارات الدعم', 'object_name': 'SupportPushSettings',
             'admin_url': reverse('support_push_page'), 'add_url': None,
+            'perms': {'view': True}, 'view_only': True, 'pn_badge': 0,
+        }
+    if user.is_active and user.is_staff and (user.has_perm('store.view_product') or
+                                             user.has_perm('store.view_productreview')):
+        models_by_name['PartsAssistant'] = {
+            'name': 'مساعد القطع', 'object_name': 'PartsAssistant',
+            'admin_url': reverse('parts_assistant'), 'add_url': None,
             'perms': {'view': True}, 'view_only': True, 'pn_badge': 0,
         }
     grouped, used = [], set()
