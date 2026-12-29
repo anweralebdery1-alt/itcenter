@@ -75,6 +75,21 @@
   .pn-btn.pa-add { background: var(--pn-success); border-color: var(--pn-success); color: #fff; }
   .pn-btn.pa-add[disabled] { opacity: .45; }
 
+  /* علّم المساعد */
+  .pa-teach { margin-top: 14px; }
+  .pa-teach summary { cursor: pointer; font-weight: 800; padding: 12px 14px; list-style: none; display: flex; align-items: center; gap: 8px; }
+  .pa-teach summary::-webkit-details-marker { display: none; }
+  .pa-teach summary small { color: var(--pn-muted); font-weight: 600; }
+  .pa-teach-body { padding: 0 14px 14px; display: grid; gap: 10px; }
+  .pa-teach-form { display: grid; grid-template-columns: minmax(140px, 1fr) minmax(200px, 2fr) auto; gap: 8px; align-items: end; }
+  .pa-teach-form label { display: grid; gap: 4px; font-size: 12.5px; font-weight: 700; color: var(--pn-muted); }
+  .pa-words { display: flex; flex-wrap: wrap; gap: 6px; }
+  .pa-word { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--pn-border); background: var(--pn-surface-2); border-radius: 999px; padding: 3px 6px 3px 11px; font-size: 13px; }
+  .pa-word b { font-weight: 800; } .pa-word span { color: var(--pn-muted); }
+  .pa-word button { border: 0; background: none; color: var(--pn-faint); cursor: pointer; font-size: 15px; line-height: 1; padding: 0 3px; }
+  .pa-word button:hover { color: var(--pn-danger); }
+  @media (max-width: 700px) { .pa-teach-form { grid-template-columns: 1fr; } }
+
   /* صندوق الكتابة */
   .pa-composer { border-top: 1px solid var(--pn-border); padding: 12px 14px; display: grid; gap: 8px; background: var(--pn-surface); border-radius: 0 0 14px 14px;
                  position: sticky; bottom: 0; z-index: 5; box-shadow: 0 -6px 18px rgba(0,0,0,.08); }
@@ -131,6 +146,19 @@
       </div>
     </form>
   </div>
+
+  <details class="pn-card pa-teach" id="pa-teach">
+    <summary>🎓 علّم المساعد كلمة <small>— كلمة يكتبها الزبائن ولا يفهمها البوت؟ علّمه معناها، فيفهمها بوت الموقع ومساعد القطع فوراً</small></summary>
+    <div class="pa-teach-body">
+      <form class="pa-teach-form" id="pa-teach-form" autocomplete="off">
+        <label>كلمة الزبون <input class="pn-input" name="word" maxlength="60" placeholder="مثل: ريزستر، كيبل شحن، ماطور ماي"></label>
+        <label>تعني (كلمات من أسماء القطع أو رقم الموديل) <input class="pn-input" name="meaning" maxlength="200" placeholder="مثل: resistor مقاومة — أو: usb cable"></label>
+        <button type="submit" class="pn-btn pn-btn-primary">حفظ</button>
+      </form>
+      <div class="pa-small">والمساعد يتعلّم وحده أيضاً: حين تغيّر القطعة المقترحة لسطر بالقائمة، أو تضيف للبيع قطعة غير الأولى بالنتائج، يتذكّر اختيارك لنفس الطلب (ويستفيد منه بوت الزبائن). الدروس كلها بقائمة «🎓 دروس تعلّمها البوت» بلوحة الإدارة.</div>
+      <div class="pa-words" id="pa-words"></div>
+    </div>
+  </details>
 </div>
 
 <script>
@@ -139,6 +167,8 @@
   var API = '{{ api_url|escapejs }}';
   var STORE = '{{ store_name|escapejs }}';
   var POS = {{ pos_enabled|yesno:'true,false' }};
+  var LEARN = '{{ learn_url|escapejs }}', TEACH = '{{ teach_url|escapejs }}';
+  var WORDS = {{ words_json|safe }};
   var log = document.getElementById('pa-log');
   var input = document.getElementById('pa-input');
   var form = document.getElementById('pa-form');
@@ -184,6 +214,34 @@
     else pnToast(r.msg || 'تعذّرت الإضافة', 'bad');
   }
   function lineCount(text) { return text.split('\n').filter(function (l) { return l.trim(); }).length; }
+  // اختيار الموظف لقطعة غير المقترحة ← درس للعقل (يستفيد منه بوت الزبائن أيضاً)
+  function learn(q, id) { if (q && id) pnPost(LEARN, { q: q, id: id }).catch(function () {}); }
+
+  // ---------------------------------------------------------- علّم المساعد
+  var wordsBox = document.getElementById('pa-words');
+  function drawWords() {
+    wordsBox.innerHTML = '';
+    WORDS.forEach(function (w) {
+      var chip = el('<span class="pa-word"><b dir="auto"></b><span dir="auto"></span><button type="button" title="حذف">×</button></span>');
+      chip.querySelector('b').textContent = w.word;
+      chip.querySelector('span').textContent = '= ' + w.meaning;
+      chip.querySelector('button').addEventListener('click', function () {
+        if (!confirm('حذف الكلمة «' + w.word + '»؟')) return;
+        pnPost(TEACH, { delete: w.id }).then(function (r) { WORDS = r.words; drawWords(); });
+      });
+      wordsBox.appendChild(chip);
+    });
+  }
+  document.getElementById('pa-teach-form').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var f = e.target, word = f.word.value.trim(), meaning = f.meaning.value.trim();
+    if (!word || !meaning) { pnToast('اكتب الكلمة ومعناها', 'bad'); return; }
+    pnPost(TEACH, { word: word, meaning: meaning }).then(function (r) {
+      WORDS = r.words; drawWords(); f.reset(); f.word.focus();
+      pnToast('تعلّم المساعد: «' + word + '» ✓', 'ok');
+    }).catch(function (err) { pnToast(err.message || 'تعذّر الحفظ', 'bad'); });
+  });
+  drawWords();
 
   // ---------------------------------------------------------- صندوق الكتابة
   function grow() { input.style.height = 'auto'; input.style.height = Math.min(input.scrollHeight, window.innerHeight * 0.4) + 'px'; }
@@ -232,7 +290,7 @@
     input.value = ''; grow(); updateHint();
     var answerNode = null;
     pnPost(API, { text: text, mode: mode }).then(function (res) {
-      answerNode = res.type === 'list' ? renderList(res) : renderSearch(res);
+      answerNode = res.type === 'list' ? renderList(res) : renderSearch(res, text);
       log.replaceChild(answerNode, wait);
     }).catch(function (err) {
       log.replaceChild(el('<div class="pa-msg bot"><div class="pa-bubble"><div class="pa-note" style="color:var(--pn-danger)">' +
@@ -258,13 +316,13 @@
   }
   function itemLine(it) { return it.name + (it.price ? ' — ' + fmt(it.price) + ' د.ع' : '') + (it.stock > 0 ? '' : ' (نافدة حالياً)'); }
 
-  function renderSearch(res) {
+  function renderSearch(res, q) {
     var box = el('<div class="pa-msg bot"><div class="pa-bubble"></div></div>');
     var b = box.firstChild;
     b.appendChild(el('<div class="pa-note"></div>')).textContent = res.note || '';
     if (res.items && res.items.length) {
       var list = el('<div class="pa-items"></div>');
-      res.items.forEach(function (it) {
+      res.items.forEach(function (it, idx) {
         var row = el('<div class="pa-item">' +
           '<div><div class="pa-name">' + esc(it.name) + (it.ar ? '<span class="pa-ar">' + esc(it.ar) + '</span>' : '') + '</div>' +
           '<div class="pa-meta">' + metaBadges(it, it.confidence) + '</div></div>' +
@@ -277,7 +335,10 @@
           '</div></div>');
         row.querySelector('[data-c]').addEventListener('click', function () { copyText(itemLine(it)); });
         var sb = row.querySelector('[data-s]');
-        if (sb) sb.addEventListener('click', function () { saleToast(toSale(it, 1)); });
+        if (sb) sb.addEventListener('click', function () {
+          var r = toSale(it, 1); saleToast(r);
+          if (r.ok && idx > 0) learn(q, it.id);          // اختار غير الأولى ← يتعلّم
+        });
         list.appendChild(row);
       });
       b.appendChild(list);
@@ -300,7 +361,7 @@
       if (l.match) opts[l.match.id] = l.match;
       return {
         raw: l.raw, name: l.name, qty: l.qty, conf: l.confidence, cands: l.candidates || [], alts: l.alternatives || [],
-        opts: opts, chosen: l.match ? l.match.id : null, unit: l.match ? l.match.price : 0, off: false,
+        opts: opts, chosen: l.match ? l.match.id : null, auto: l.match ? l.match.id : null, unit: l.match ? l.match.price : 0, off: false,
         candIds: (l.candidates || []).map(function (c) { return c.id; })
       };
     });
@@ -323,7 +384,8 @@
       '<a class="pn-btn" data-act="wa" target="_blank" rel="noopener">{% pn_icon "wa" 16 %} واتساب</a>' +
       '<button type="button" class="pn-btn" data-act="print">{% pn_icon "print" 16 %} طباعة / PDF</button>' +
       '<button type="button" class="pn-btn" data-act="tsv">{% pn_icon "grid" 16 %} نسخ كجدول Excel</button>' +
-      (POS ? '<button type="button" class="pn-btn pa-add" data-act="sale">＋ أضف المتوفر لسلة البيع</button>' : '') +
+      (POS ? '<button type="button" class="pn-btn pa-add" data-act="prep" title="كل المتوفر بنافذة بيع ثم فتح البيع بالهاتف">🛒 تجهيز البيع بالهاتف</button>' +
+             '<button type="button" class="pn-btn" data-act="sale" title="إضافة المتوفر لنافذة البيع الحالية بدون الانتقال">＋ للسلة الحالية</button>' : '') +
       '<label class="pa-chk"><input type="checkbox" data-opt="alts" checked> البدائل في الرسالة</label>' +
       '</div>');
     b.appendChild(foot);
@@ -408,6 +470,7 @@
           if (this.value === '__') return;
           l.chosen = this.value ? parseInt(this.value, 10) : null;
           l.unit = l.chosen != null ? (l.opts[l.chosen].price || 0) : 0;
+          if (l.chosen != null && l.chosen !== l.auto) learn(l.name, l.chosen);
           drawMatch(l); update();
         });
         cell.appendChild(sel);
@@ -419,7 +482,10 @@
         showAlts.forEach(function (a) {
           var btn = el('<button type="button" class="pa-alt" title="اعتماد هذا البديل"></button>');
           btn.textContent = a.name + (a.price ? ' — ' + fmt(a.price) : '') + ' (' + fmt(a.stock) + ')';
-          btn.addEventListener('click', function () { l.chosen = a.id; l.unit = a.price || 0; drawMatch(l); update(); });
+          btn.addEventListener('click', function () {
+            l.chosen = a.id; l.unit = a.price || 0; drawMatch(l); update();
+            if (a.id !== l.auto) learn(l.name, a.id);
+          });
           alts.appendChild(btn);
         });
         cell.appendChild(alts);
@@ -539,6 +605,16 @@
       if (act === 'copy') copyText(customerText(), 'نُسخ نص الزبون ✓');
       else if (act === 'tsv') copyText(tsv(), 'نُسخ الجدول — الصقه في Excel ✓');
       else if (act === 'print') printQuote();
+      else if (act === 'prep') {
+        if (!window.pawPrepare) { pnToast('أعد تحميل الصفحة', 'bad'); return; }
+        var rowsP = [];
+        lines.forEach(function (l) {
+          var q = priced(l), it = l.opts[l.chosen];
+          if (q && it) rowsP.push({ it: it, qty: q, price: l.unit || it.price });
+        });
+        var r = window.pawPrepare(rowsP);
+        if (!r.ok) pnToast(r.msg || 'لا يوجد متوفر للتجهيز', 'bad');
+      }
       else if (act === 'sale') {
         var ok = 0, pieces = 0, fail = 0;
         lines.forEach(function (l) {

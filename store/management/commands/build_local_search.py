@@ -10,9 +10,10 @@ class Command(BaseCommand):
     def handle(self, **options):
         if not settings.PILOT_SEARCH_MODEL or not settings.PILOT_SEARCH_INDEX:
             raise CommandError('Set the local model folder and index file first.')
-        rows = Product.objects.storefront().order_by('pk').values(
+        # كل غير المحذوف (حتى المخفي): مساعد الإدارة يبحث فيه، وبوت الزبائن يصفّي لمنتجات الموقع فقط
+        rows = Product.objects.visible().order_by('pk').values(
             'pk', 'name', 'sku', 'description', 'specifications', 'category__name'
         ).iterator()
         total, changed = build(rows, settings.PILOT_SEARCH_MODEL, settings.PILOT_SEARCH_INDEX)
-        self.stdout.write(self.style.SUCCESS(f'Indexed {total} public products; encoded {changed}.'))
+        self.stdout.write(self.style.SUCCESS(f'Indexed {total} products; encoded {changed}.'))
 

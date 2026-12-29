@@ -1676,8 +1676,12 @@ class BotUnderstandingTests(TestCase):
 
     def test_main_product_before_accessory_and_pick_by_number(self):
         reply = self._ask('شكد سعر الاردوينو اونو')
-        self.assertLess(reply.index('اردوينو اونو:'), reply.index('علبة'))
-        self.assertIn('11,750', self._ask('1'))
+        self.assertIn('اردوينو اونو:', reply)
+        self.assertNotIn('علبة', reply)                       # الملحق لا يُقدَّم على البورد
+        reply = self._ask('الفرق بين سيرفو و مضخة')
+        self.assertIn('1)', reply)
+        first = reply.split('1)')[1].split('\n')[0]
+        self.assertIn(first.split(':')[0].strip(), self._ask('1'))
 
     def test_technical_question_answers_from_product_data(self):
         from .models import ChatThread
@@ -2253,3 +2257,109 @@ class AssistantSaleHarmonyTests(TestCase):
         self.assertIn('أقرب نقطة دالة: قرب جامع الكوفة\nالمبلغ: 45,000 د.ع', html)
         r = self.client.get(reverse('admin:store_order_changelist'))
         self.assertIn('الاسم: علي حسن', unescape(r.content.decode()))
+
+
+@override_settings(STATICFILES_STORAGE='django.contrib.staticfiles.storage.StaticFilesStorage',
+                   PILOT_CHAT_ENABLED=True, PILOT_CHAT_WEB_PUSH=False, PILOT_SEARCH_ENABLED=False)
+class UnifiedBrainTests(TestCase):
+    """العقل الموحّد: نفس الفهم لبوت الزبائن ومساعد الإدارة، ويتعلّم من الموظف والزبائن."""
+
+    def setUp(self):
+        from django.contrib.auth.models import User
+        from .models import MobilePosProfile, SiteSettings
+        from . import brain
+        brain.forget_cache()
+        self.boss = User.objects.create_superuser('br-boss', 'br@x.com', 'pw-12345678')
+        MobilePosProfile.objects.create(user=self.boss, pos_username='انور', receipt_prefix='AP')
+        mk = lambda name, sku='', qty=5, price=3000, reviewed=True: Product.objects.create(
+            name=name, sku=sku, quantity=qty, sell_price=price, reviewed=reviewed)
+        self.fg = mk('DDS Function Signal Generator Module (up to 8MHz) | مديول مولد اشارة وظيفي DDS', '94')
+        self.osc = mk('DSO138 2.4" TFT Digital Oscilloscope DIY Kit | طقم اوسلوسكوب رقمي DSO138', '560')
+        self.buck2 = mk('Mini360 DC-DC 2A Step-Down Buck Converter | خافض جهد صغير Mini360 2A', '300')
+        self.buck5 = mk('XL4015 DC-DC 5A 75W Adjustable Step-Down Module | خافض جهد XL4015 5A', '299')
+        self.boost = mk('MT3608 DC-DC Step-Up Boost Converter (Max 28V 2A) | رافع جهد MT3608', '285')
+        self.mlx = mk('MLX90614 Infrared Temperature Sensor | حساس حرارة بالأشعة تحت الحمراء MLX90614', '62')
+        self.dht = mk('DHT11 Temperature & Humidity Sensor | حساس حرارة ورطوبة DHT11', '16')
+        self.jumper = mk('Male-to-Female Jumper Wires | اسلاك جمبر ذكر-انثى', '7')
+        self.hidden = mk('Soldering Iron 60W | كاوية لحيم', '900', reviewed=False)
+        self.pi5 = mk('Raspberry Pi 5 — 8GB RAM | راسبيري باي 5 — رام 8 غيغابايت', '548', qty=0)
+        conf = SiteSettings.load()
+        conf.work_hours, conf.delivery_time = 'مساءً من 6 إلى 10', 'عادةً يوصل الطلب ثاني يوم'
+        conf.save()
+
+    def _ask(self, text, page='/'):
+        return self.client.post('/chat/send/', data=json.dumps({'text': text, 'page': page}),
+                                content_type='application/json', HTTP_HOST='localhost').json()['messages'][-1]['text']
+
+    def test_same_understanding_for_customer_and_admin(self):
+        from . import brain
+        for q, want in (('اريد فكشن جنريتر', self.fg), ('اوسلسكوب', self.osc),
+                        ('حساس حرارة لا تلامسي', self.mlx), ('اسلاك توصيل ذكر انثى', self.jumper)):
+            self.assertEqual(brain.find(q, 'public')[0].pk, want.pk, q)
+            self.assertEqual(brain.find(q, 'admin')[0].pk, want.pk, q)
+        # المخفي عن الموقع: للموظف فقط
+        self.assertEqual(brain.find('كاويه لحام', 'admin')[0].pk, self.hidden.pk)
+        self.assertNotIn(self.hidden.pk, [e.pk for e in brain.find('كاويه لحام', 'public')])
+
+    def test_current_rating_and_two_parts_in_one_request(self):
+        from . import brain
+        self.assertEqual(brain.find('خافض فولتية اكثر من 3 امبير', 'public')[0].pk, self.buck5.pk)
+        found = brain.search('رافع فولتية وخافض بنفس الوقت', 'public')
+        ids = [s.entry.pk for s in found.matches[:3]]
+        self.assertTrue(found.split)
+        self.assertIn(self.boost.pk, ids)
+        self.assertTrue({self.buck2.pk, self.buck5.pk} & set(ids))
+
+    def test_chat_follow_up_faq_and_pinned_greeting(self):
+        self._ask('اريد خافض فولتية')
+        self.assertIn('XL4015', self._ask('اريده تيار اكثر من 3 امبير'))        # تكملة للسؤال السابق
+        self.assertIn('ثاني يوم', self._ask('شوكت يوصل الطلب الرجاء غدا'))
+        self.assertIn('6 إلى 10', self._ask('اوقات الدوام'))
+        self.assertIn('اسلاك جمبر', self._ask('اسلاك توصيل ذكر انثى'))            # قطعة لا سؤال عن التوصيل
+        self.assertIn('لأي محافظة', self._ask('كم أجور التوصيل؟'))
+        reply = self._ask('📌 استفسار عن: ' + self.pi5.name + '\nسلام', page=f'/product/{self.pi5.pk}/')
+        self.assertIn('راسبيري باي 5', reply)
+        self.assertIn('هلا', reply)
+        reply = self._ask('اريد زنر دايود')
+        self.assertIn('ما لگيت', reply)
+
+    def test_staff_choice_and_taught_word_reach_the_customer_bot(self):
+        from . import brain
+        from .models import BotLesson
+        self.client.force_login(self.boss)
+        learn = reverse('parts_assistant_learn')
+        self.assertEqual(brain.find('حساس حرارة', 'public')[0].pk, self.dht.pk)
+        r = self.client.post(learn, data=json.dumps({'q': 'حساس حرارة', 'id': self.mlx.pk}), content_type='application/json')
+        self.assertTrue(r.json()['ok'])
+        self.assertEqual(brain.find('عندكم حساس حرارة؟', 'public')[0].pk, self.mlx.pk)   # نفس السؤال بصيغة ثانية
+        self.assertEqual(BotLesson.objects.get().source, 'staff')
+        # كلمة جديدة يعلّمها الموظف
+        self.assertEqual(brain.find('بلبلة', 'public'), [])
+        r = self.client.post(reverse('parts_assistant_teach'), data=json.dumps({'word': 'بلبلة', 'meaning': 'oscilloscope'}),
+                             content_type='application/json')
+        self.assertEqual(r.json()['words'][0]['word'], 'بلبلة')
+        self.assertEqual(brain.find('عندكم بلبلة', 'public')[0].pk, self.osc.pk)
+        self.client.logout()
+        self.assertIn('اوسلوسكوب', self._ask('اريد بلبلة'))
+        # بلا صلاحية
+        from django.contrib.auth.models import User
+        self.client.force_login(User.objects.create_user('br-clerk', password='pw-12345678', is_staff=True))
+        self.assertEqual(self.client.post(learn, data='{"q":"x","id":1}', content_type='application/json').status_code, 403)
+
+    def test_customer_picks_are_counted(self):
+        from .models import BotLesson
+        self._ask('الفرق بين رافع و خافض')
+        self._ask('1')
+        lesson = BotLesson.objects.get()
+        self.assertEqual((lesson.source, lesson.hits), ('customer', 1))
+
+    def test_prepare_button_and_pos_opens_cart(self):
+        self.client.force_login(self.boss)
+        r = self.client.get(reverse('parts_assistant'))
+        self.assertContains(r, 'data-act="prep"')
+        self.assertContains(r, 'pa-teach-form')
+        r = self.client.get('/pos/')
+        self.assertContains(r, 'window.pawPrepareSale')
+        self.assertContains(r, "OPEN === 'cart'")
+        r = self.client.get(reverse('admin:index'))
+        self.assertContains(r, 'data-learn="' + reverse('parts_assistant_learn') + '"')

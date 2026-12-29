@@ -8,7 +8,8 @@ from django.db import transaction
 from django.db.models import F, Q
 from django.urls import reverse
 
-from .local_search import keyword_search, normalize, rank
+from . import brain
+from .local_search import normalize
 from .models import ChatMessage, ChatThread, Course, Product
 
 logger = logging.getLogger(__name__)
@@ -17,11 +18,23 @@ TRANSFER = 'بلّغت فريق الدعم وراح يردّون عليك هنا
 CLARIFY = ('ما گدرت أعرف القطعة من كلامك 🤔 اكتب اسمها (عربي أو إنكليزي) أو رقم الموديل مثل DHT11 أو HC-SR04، '
            'أو گلي شنو تريد تسوي بيها، أو اضغط «👤 موظف».')
 STOP = re.compile(r'\b(موظف|بشري|انسان|الدعم|دعم|مشكلة|مشكله|شكوى|استرجاع|استبدال|الغاء|ضمان|طلباتي|طلبي)\b')
-TECH = re.compile(r'\b(?:يصلح|توافق|يتوافق|التركيب|تحترق|يحترق|فولتية|فولتيه|شلون اربط|شلون اوصل|شلون اشبك|الربط|(?:ت|ي)شتغل (?:ويه|ويا|مع|على))\b')
+TECH = re.compile(r'\b(?:يصلح|توافق|يتوافق|التركيب|تحترق|يحترق|فولتيته|فولتيتها|(?:شكد|كم|اي) فولتي(?:ة|ه)|فولتية التشغيل|فولتيه التشغيل|شلون اربط|شلون اوصل|شلون اشبك|الربط|(?:ت|ي)شتغل (?:ويه|ويا|مع|على))\b')
 SHIPPING = re.compile(r'\b(?:التوصيل|التوصيله|توصيل|توصلون|يصل الطلب|الشحن|تشحنون)\b')
 TRAINING = re.compile(r'\b(?:دوره|دورة|دورات|كورس|كورسات|تدريب|اسجل|التسجيل)\b')
 SKU = re.compile(r'\b(?:(?:sku|كود|رمز|رقم)(?:\s+(?:الماده|المادة|القطعه|القطعة|الصنف|المنتج))?\s+)([0-9]{1,12})\b')
 GREET = {'السلام عليكم','سلام عليكم','هلا','هلو','مرحبا','صباح الخير','مساء الخير','اهلا'}
+GREET_WORDS = set('السلام سلام عليكم وعليكم هلا هلو هلاو مرحبا مرحبتين اهلا اهلين صباح مساء الخير النور شلونك شلونكم '
+                  'هاي hi hello يا اخي اخوي استاذ'.split())
+# أسئلة المحل العامة — أجوبتها من «إعدادات الموقع» (فارغة ← يحوّل للموظف)
+HOURS = re.compile(r'(?:اوقات|وقت|اوكات|ساعات)\s*(?:ال)?(?:دوام|فتح|عمل|شغل)|(?:^|\s)(?:الدوام|دوامكم|تداومون)(?:\s|$)|'
+                   r'(?:شوكت|متى|امتى|اي ساعه|اي ساعة)\s*(?:تفتحون|تفتح|يفتح|تسدون|تغلقون|تبطلون|تسكرون)|'
+                   r'(?:^|\s)(?:فاتحين|مفتوحين|مفتوح|فاتح)(?:\s|$)')
+WHERE = re.compile(r'(?:وين|شنو|اين)\s*(?:مكانكم|محلكم|المحل|موقعكم|متجركم|عنوانكم|عنوان المحل|موقع المحل|مكان المحل|انتم)|'
+                   r'(?:^|\s)(?:عنوانكم|لوكيشن|لوكيشنكم)(?:\s|$)')
+DELIVERY_TIME = re.compile(r'(?:شوكت|متى|امتى|كم يوم|كم من الوقت|شكد وقت|شكد ياخذ|شكد يطول|شكد يحتاج|شكد تاخذ|بيش يوم)'
+                           r'\D{0,25}?(?:يوصل|توصل|يصل|تصل|الوصول|الوص|توصلون|الطلب|الطلبيه|الطلبية|الغرض|المواد|الاغراض)|'
+                           r'(?:يوصل|توصل|يصل)\s*(?:الطلب\s*)?(?:اليوم|باجر|غدا|غدوه)')
+FEE_WORDS = re.compile(r'(?:^|\s)(?:اجور|اجوره|اجرة|اجره|اجرت|كلفة|كلفه|سعر|شكد|كم|بكم|مجاني|مجانا|مجانية|مجانيه|اسعار)(?:\s|$)')
 YES = {'نعم','اي','اي نعم','صح','صحيح','هذا هو','هي نفسها','تمام هاي'}
 FOLLOW_WORDS = set('زين تمام اي نعم اوكي ها هاي هذي هذا هو هي وهو وهي بعد بعده بعدها اكو بعدكم هسه هسا حاليا اليوم شكد كم بكم السعر سعر سعرها سعره سعرهم متوفر متوفره متوفرة متوافر متوافره موجود موجودة موجوده موجودين عندكم منها منه المبلغ'.split())
 PRICE_STOCK = set('شكد كم بكم السعر سعر سعرها سعره سعرهم المبلغ متوفر متوفره متوفرة متوافر متوافره موجود موجودة موجوده موجودين اكو'.split())
@@ -67,14 +80,15 @@ def _facts(p):
     return f'{_label(p)}: {_stock(p)}. {price_text}\n{p.get_absolute_url()}'
 
 
-def _present(thread, items):
+def _present(thread, items, note=None):
     """قطعة واحدة ← تفاصيلها. أكثر ← قائمة مرقّمة بالسعر والتوفر يختار منها الزبون برقمها."""
     if len(items) == 1:
-        return _facts(items[0]), 'bot', items[0].pk, False
+        return (note + '\n' if note else '') + _facts(items[0]), 'bot', items[0].pk, False
     items = items[:4]
     thread._new_choices = ','.join(str(p.pk) for p in items)
     lines = [f'{i}) {_short_facts(p)}' for i, p in enumerate(items, 1)]
-    return 'لگيت هاي القطع:\n' + '\n'.join(lines) + '\nاكتب رقم القطعة حتى أعطيك تفاصيلها ورابطها.', 'bot', None, True
+    return ((note or 'لگيت هاي القطع:') + '\n' + '\n'.join(lines) +
+            '\nاكتب رقم القطعة حتى أعطيك تفاصيلها ورابطها.'), 'bot', None, True
 
 
 def _excerpt(p):
@@ -85,17 +99,56 @@ def _excerpt(p):
     return '؛ '.join(f'{k}: {v}' for k, v in list(specs.items())[:4])
 
 
+def _products(scored, limit=6):
+    ids = []
+    for s in scored:
+        if s.entry.pk not in ids:
+            ids.append(s.entry.pk)
+    found = _public().in_bulk(ids[:limit])
+    return [found[k] for k in ids[:limit] if k in found]
+
+
 def _find(query, raw=''):
-    """أقرب القطع لكلام الزبون: الاسم/الرمز بالضبط، ثم الكلمات والمرادفات، ثم البحث بالمعنى."""
+    """أقرب القطع لكلام الزبون — نفس عقل مساعد الإدارة (store/brain.py) على منتجات الموقع."""
     first = list(_public().filter(Q(name__iexact=query) | Q(sku__iexact=query)).order_by('name', 'pk')[:4])
     if first:
         return first
-    found = keyword_search(query, _public(), 6)
-    if found:
-        full = [p for p, ok in found if ok]
-        return full or [p for p, _ in found]
-    ranked = rank(query, _public(), 4, 'featured')
-    return ranked[0] if ranked else []
+    found = brain.search(query, 'public')
+    return _products(found.matches or found.near)
+
+
+def _search_reply(thread, query, previous=''):
+    """البحث الرئيسي: مطابقة ← القائمة؛ لا مطابقة ← نقول بصراحة ما لگينا ونعرض الأقرب.
+    «اريده تيار اكثر من 5 امبير» بعد سؤال سابق ← تكملة له لا سؤال جديد."""
+    first = list(_public().filter(Q(name__iexact=query) | Q(sku__iexact=query)).order_by('name', 'pk')[:4])
+    if first:
+        return _present(thread, first)
+    found = brain.search(query, 'public')
+    if found.query.refinement and previous:
+        found = brain.search(previous + ' ' + query, 'public')
+    if found.matches:
+        items = _products(found.matches, 4)
+        note = None
+        if found.split:
+            note = 'طلبك فيه أكثر من قطعة، هاي أقرب قطعة لكل وحدة:'
+        elif found.guessed:
+            note = 'أظن تقصد:' if len(items) > 1 else 'أظن تقصد هاي:'
+        return _present(thread, items, note) if items else None
+    if found.near:
+        items = _products(found.near, 3)
+        lost = [m for m in found.missing if not m.startswith('~')]
+        what = f'«{" ".join(lost[:3])}»' if lost else 'هالقطعة'
+        note = f'ما لگيت {what} بالضبط بالمتجر. أقرب شي عندنا:'
+        reply = _present(thread, items, note) if items else None
+        if reply:
+            return (reply[0] + '\nإذا تريدها بالضبط اضغط «👤 موظف» حتى نتأكد لك.',) + reply[1:]
+    # فهمنا القطعة (اسم معروف أو موديل) لكنها غير موجودة: نقولها بصراحة بدل «ما فهمت»
+    core = found.query.core
+    if core and any(len(g.alts) > 1 or g.kind in ('code', 'intent') for g in core):
+        lost = [m for m in found.missing if not m.startswith('~')] or [g.root for g in core]
+        return (f'ما لگيت «{" ".join(lost[:3])}» بالمتجر حالياً. إذا تريد نتأكد لك أو نوفرها اضغط «👤 موظف».',
+                'bot', None, True)
+    return None
 
 
 def _tech_answer(raw, q, thread):
@@ -117,6 +170,13 @@ def _tech_answer(raw, q, thread):
             (f'\n{excerpt}' if excerpt else '') +
             '\nللتوافق وطريقة الربط بالتفصيل اضغط «👤 موظف» ويرد عليك فني.\n' + p.get_absolute_url())
     return text, 'bot', p.pk, False
+
+
+def _clean_query(text):
+    """رسالة زبون سابقة ← كلمات البحث فقط (بلا سطر «📌 استفسار عن» ولا «عندكم/شكد سعره»)."""
+    text = text.split('\n', 1)[-1] if text.startswith('📌') else text
+    q = normalize(text.translate(str.maketrans('٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹', '01234567890123456789')))
+    return QUERY_SUFFIX.sub('', QUERY_PREFIX.sub('', q)).strip()
 
 
 def _past_question(thread):
@@ -158,6 +218,9 @@ def _shipping(q, previous):
     conf=_settings()
     province=_province(q,conf)
     if not SHIPPING.search(q) and not province:
+        return None
+    # «اسلاك توصيل ذكر انثى»، «بورد توصيل»: اسم قطعة لا سؤال عن التوصيل
+    if SHIPPING.search(q) and not province and not FEE_WORDS.search(' '+q+' ') and brain.analyze(SHIPPING.sub(' ', q)).core:
         return None
     if not province:
         return 'لأي محافظة تريد التوصيل؟ اكتب اسم المحافظة حتى أگلك الأجرة.'
@@ -218,6 +281,52 @@ def _handle_sku(sku,clarified):
     return f'الرقم {sku} مستخدم لأكثر من قطعة: {options}. شنو الموديل اللي تقصده؟','bot',None,True
 
 
+def _pinned(question, page):
+    """«📌 استفسار عن: …» من زر صفحة المنتج ← المنتج نفسه."""
+    if not question.startswith('📌 '):
+        return None
+    m = re.fullmatch(r'/product/([1-9][0-9]{0,9})/', page or '')
+    if m:
+        p = _public().filter(pk=int(m[1])).first()
+        if p:
+            return p
+    name = question.split('\n', 1)[0].split(':', 1)[-1].strip()
+    return _public().filter(name=name).first() if name else None
+
+
+def _is_greeting(q):
+    words = q.split()
+    return bool(words) and len(words) <= 6 and set(words) <= GREET_WORDS
+
+
+def _faq(q, conf=None):
+    """أوقات الدوام، مدة الوصول، عنوان المحل — من إعدادات الموقع."""
+    from .views import _settings
+    conf = conf or _settings()
+    if DELIVERY_TIME.search(q):
+        when = (conf.delivery_time or '').strip()
+        if not when:
+            return TRANSFER
+        province = _province(q, conf)
+        fee = ''
+        if province:
+            amount = conf.delivery_fee_for(province)
+            fee = f' وأجرة التوصيل إلى {province}: ' + (f'{amount:,.0f} د.ع.' if amount else 'مجانية.')
+        return f'{when.rstrip(".")}.{fee}\nإذا طلبك مستعجل اكتب «موظف» حتى نتابعه وياك.'
+    if HOURS.search(q):
+        hours = (conf.work_hours or '').strip()
+        if not hours:
+            return TRANSFER
+        where = f'\nالعنوان: {conf.address}' if conf.address else ''
+        return f'أوقات دوام المحل: {hours}.{where}\nوالطلب من الموقع متاح بأي وقت 🛒'
+    if WHERE.search(q):
+        if not conf.address:
+            return TRANSFER
+        hours = f'\nأوقات الدوام: {conf.work_hours}' if conf.work_hours else ''
+        return f'عنوان المحل: {conf.address}{hours}'
+    return None
+
+
 def _choose(thread,question,page=''):
     raw=question.split('\n',1)[-1] if question.startswith('📌 ') else question
     raw=raw.translate(str.maketrans('٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹','01234567890123456789'))
@@ -230,15 +339,29 @@ def _choose(thread,question,page=''):
         if int(pick) <= len(ids):
             p = _public().filter(pk=ids[int(pick) - 1]).first()
             if p:
+                # الزبون اختار من القائمة ← درس صغير للعقل (يرتفع إن اختاره أكثر من زبون)
+                asked = _clean_query(_past_question(thread))
+                if asked:
+                    try:
+                        brain.learn(asked, p.pk, 'customer')
+                    except Exception:
+                        logger.exception('bot lesson')
                 return _facts(p), 'bot', p.pk, False
+    pinned = _pinned(question, page)
+    if pinned and (not q or _is_greeting(q) or q in YES):
+        hello = 'هلا بيك! ' if _is_greeting(q) else ''
+        return hello + _facts(pinned), 'bot', pinned.pk, False
     if re.search(r'\b(?:بالجملة|بالجمله|الجملة|الجمله|جملة|جمله|المخزون|مخزون|مخزونكم|كمية|كميه|الكمية|الكميه|كم قطعة|كم قطعه|شكد قطعة|شكد باقي|كم باقي)\b|(?<![-\w])[0-9]{1,6}\s*(?:قطعة|قطعه|قطع|حبة|حبه|حبات|بيس)\b', q):
         return 'حوّلت استفسارك لفريق الدعم حتى يتابعون وياك تفاصيل الطلب.','waiting',None,False
     if STOP.search(q):
         return TRANSFER,'waiting',None,False
     if TECH.search(q):
         return _tech_answer(raw, q, thread) or (TRANSFER, 'waiting', None, False)
-    if q in GREET:
+    if q in GREET or _is_greeting(q):
         return 'هلا بيك! آني مساعد المتجر الآلي. شنو تدور عليه؟','bot',thread.bot_product_id,thread.bot_clarified
+    faq=_faq(q)
+    if faq:
+        return (faq,'waiting',None,False) if faq == TRANSFER else (faq,'bot',None,False)
     previous=normalize(_past_question(thread)) if thread.bot_clarified or any(normalize(n) in q for n in PROVINCES) else ''
     shipping=_shipping(q,previous)
     if shipping:
@@ -257,8 +380,8 @@ def _choose(thread,question,page=''):
             return _facts(hits[0]),'bot',hits[0].pk,False
     words=set(q.split())
     followup=q in YES or (bool(words & PRICE_STOCK) and words<=FOLLOW_WORDS)
-    if thread.bot_product_id and followup:
-        p=_public().filter(pk=thread.bot_product_id).first()
+    if (thread.bot_product_id or pinned) and followup:
+        p=pinned or _public().filter(pk=thread.bot_product_id).first()
         if p:
             return _facts(p),'bot',p.pk,False
     product_page=re.fullmatch(r'/product/([1-9][0-9]{0,9})/',page)
@@ -274,7 +397,7 @@ def _choose(thread,question,page=''):
         if len(groups)==1 and not groups[0][1]:
             alt = _find(QUERY_SUFFIX.sub('',QUERY_PREFIX.sub('',q)).strip())
             if alt:
-                return _present(thread, alt)
+                return _present(thread, alt[:4], f'ما عندنا {groups[0][0]} بالضبط. أقرب البدائل:')
             if thread.bot_clarified:
                 return TRANSFER,'waiting',None,False
             return f'ما لگيت الموديل {groups[0][0]} بالمتجر. راجعلي الكود أو اكتب اسم القطعة.','bot',None,True
@@ -299,10 +422,13 @@ def _choose(thread,question,page=''):
             items=_find(parts, raw) if parts else []
             if not items:
                 return PROJECT_HELP,'waiting',None,False
+            if items:
+                return _present(thread, items)
         else:
-            items=_find(query, raw)
-        if items:
-            return _present(thread, items)
+            previous = _clean_query(_past_question(thread))
+            reply = _search_reply(thread, query, previous)
+            if reply:
+                return reply
     if thread.bot_clarified:
         return TRANSFER,'waiting',None,False
     return CLARIFY,'bot',None,True

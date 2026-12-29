@@ -625,6 +625,27 @@ window.pawAddToSale = (it, qty) => {
   line.q += room; saveCart(); render();
   return { ok: true, added: room, inCart: line.q };
 };
+// «🛒 تجهيز البيع» من قائمة مواد بالمساعد: كل المتوفر بنافذة بيع (جديدة إن كانت الحالية مشغولة) والسلة تُفتح
+window.pawPrepareSale = rows => {
+  syncFields();
+  const c0 = C(), fresh = !!(Object.keys(c0.lines).length || c0.edit || (c0.buyer || '').trim());
+  if (fresh) { const c = newCart(); CARTS.push(c); pruneBlank(c); loadFields(); }
+  pushUndo();
+  let n = 0, pieces = 0, miss = 0;
+  (rows || []).forEach(r => {
+    const p = PRODUCTS.find(x => x.u === r.it.uuid);
+    if (!p) { miss++; return; }
+    const room = C().quote ? r.qty : Math.min(r.qty, leftOf(p));
+    if (room <= 0) { miss++; return; }
+    const line = CART[p.u] || (CART[p.u] = { u: p.u, n: p.n, s: p.s, p: r.price || p.p, q: 0 });
+    line.q += room; n++; pieces += room;
+  });
+  saveCart(); render();
+  if (!n) return { ok: false, msg: 'لا يوجد متوفر للتجهيز' + (miss ? ' — جرّب ⟳ تحديث' : '') };
+  openCart();
+  toast('🛒 جُهّز ' + n + ' مادة (' + pieces + ' قطعة)' + (fresh ? ' بنافذة بيع جديدة' : '') + (miss ? ' — تعذّر ' + miss : ''), 2200);
+  return { ok: true, items: n, pieces, fresh };
+};
 window.pawHidden = () => !!document.querySelector('.sheet.on');
 window.pawCartCount = () => Object.values(CART).reduce((s, l) => s + l.q, 0);
 // أثناء الكتابة يُخفى الشريطان السفليان فينزل الزر (وفوق لوحة المفاتيح يرفعه المساعد نفسه)
@@ -662,9 +683,15 @@ try {
 pruneBlank(CARTS[CUR]);      // نوافذ فارغة متراكمة من قبل
 loadFields();
 const EDIT = new URLSearchParams(location.search).get('edit');
-if (EDIT) history.replaceState(null, '', '/pos/');
-loadProducts().then(() => { saveCart(); if (EDIT) openEdit(EDIT); });
-try { const t = sessionStorage.getItem('pos_tab'); if (t && t !== 'sell') document.querySelector(`nav.bottom button[data-t="${t}"]`).click(); } catch (e) {}
+// قادم من «🛒 تجهيز البيع» بمساعد القطع (لوحة الإدارة): السلة جاهزة ← تُفتح مباشرة
+const OPEN = new URLSearchParams(location.search).get('open');
+if (EDIT || OPEN) history.replaceState(null, '', '/pos/');
+loadProducts().then(() => {
+  saveCart();
+  if (EDIT) openEdit(EDIT);
+  else if (OPEN === 'cart' && Object.keys(CART).length) { openCart(); toast('🛒 جُهّزت السلة من مساعد القطع — راجعها وأكمل البيع', 2400); }
+});
+try { const t = sessionStorage.getItem('pos_tab'); if (!OPEN && t && t !== 'sell') document.querySelector(`nav.bottom button[data-t="${t}"]`).click(); } catch (e) {}
 </script>
 {% pn_assistant_widget 'pos' 132 %}
 </body>

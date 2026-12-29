@@ -5,7 +5,9 @@
  *     · داخل صفحة البيع (/pos/) مباشرة للنافذة المفتوحة (window.pawAddToSale)،
  *     · وفي لوحة الإدارة لنفس السلة المحفوظة بالمتصفح (localStorage «pos_carts»)
  *       فتجدها عند فتح البيع، وتتحدّث فوراً إن كانت صفحة البيع مفتوحة بتبويب آخر.
- * الإعدادات من وسم السكربت: data-api, data-page, data-ctx (admin|pos), data-pos, data-csrf, data-base.
+ * - قائمة مواد ← «🛒 تجهيز البيع»: كل المتوفر بنافذة بيع (جديدة إن كانت الحالية فيها مواد) ثم صفحة البيع
+ *   والسلة مفتوحة. واختيار قطعة غير الأولى بالنتائج يُعلّم العقل (store/brain.py) لنفس السؤال.
+ * الإعدادات من وسم السكربت: data-api, data-learn, data-page, data-ctx (admin|pos), data-pos, data-csrf, data-base.
  */
 (function () {
   'use strict';
@@ -13,13 +15,14 @@
   if (!me || window.__pawLoaded) return;
   window.__pawLoaded = true;
   var CFG = {
-    api: me.dataset.api, page: me.dataset.page, ctx: me.dataset.ctx || 'admin',
+    api: me.dataset.api, learn: me.dataset.learn || '', page: me.dataset.page, ctx: me.dataset.ctx || 'admin',
     pos: me.dataset.pos === '1', csrf: me.dataset.csrf || '', base: parseInt(me.dataset.base, 10) || 18
   };
   var CARTS_KEY = 'pos_carts', LOG_KEY = 'paw_log', OPEN_KEY = 'paw_open', PREFILL_KEY = 'pa_prefill';
   var ST = { ok: ['ok', 'متوفر'], partial: ['warn', 'جزئي'], out: ['bad', 'نافد'], missing: ['bad', 'غير موجود'] };
-  // الصفحة الكاملة لمساعد القطع: بلا زر طافي، فقط «أضف للبيع» لنفس السلة
+  // الصفحة الكاملة لمساعد القطع: بلا زر طافي، فقط «أضف للبيع» و«تجهيز البيع» لنفس السلة
   window.pawAddItem = function (it, qty) { return addToSale(it, qty); };
+  window.pawPrepare = function (rows) { return prepare(rows); };
   if (me.dataset.nofab === '1') return;
 
   function fmt(n) { return Math.round(Number(n) || 0).toLocaleString('en-US'); }
@@ -284,6 +287,45 @@
     try { localStorage.setItem(CARTS_KEY, JSON.stringify(s)); } catch (e) { return { ok: false, msg: 'تعذّر الحفظ بالمتصفح' }; }
     return { ok: true, added: room, inCart: line.q };
   }
+  // «🛒 تجهيز البيع»: rows = [{it, qty, price}] ← نافذة بيع فيها كل المتوفر، ثم صفحة البيع والسلة مفتوحة
+  function prepare(rows) {
+    rows = (rows || []).filter(function (r) { return r && r.it && r.it.uuid && r.qty > 0; });
+    if (!rows.length) return { ok: false, msg: 'لا يوجد متوفر للتجهيز' };
+    if (typeof window.pawPrepareSale === 'function') {          // داخل صفحة البيع: نافذة جديدة والسلة تُفتح
+      var done = window.pawPrepareSale(rows);
+      if (done && done.ok && root.classList.contains('open')) close();
+      return done;
+    }
+    var s = readCarts(), cur = Math.min(s.cur || 0, s.carts.length - 1), c = s.carts[cur];
+    var busy = c && (Object.keys(c.lines || {}).length || c.edit || (c.buyer || '').trim());
+    if (busy) {
+      c = { id: Date.now() + Math.random(), lines: {}, buyer: '', phone: '', disc: '0', date: '', dateEdited: false,
+            quote: false, edit: null, undo: [] };
+      s.carts.push(c); cur = s.carts.length - 1;
+    }
+    c.lines = c.lines || {};
+    var n = 0, pieces = 0;
+    rows.forEach(function (r) {
+      var q = Math.min(r.qty, Math.max(0, r.it.stock || 0));
+      if (q <= 0) return;
+      var line = c.lines[r.it.uuid] || (c.lines[r.it.uuid] = { u: r.it.uuid, n: r.it.full || r.it.name, s: r.it.sku || '', p: r.price || r.it.price || 0, q: 0 });
+      line.q += q; n++; pieces += q;
+    });
+    if (!n) return { ok: false, msg: 'لا يوجد متوفر للتجهيز' };
+    s.cur = cur;
+    try { localStorage.setItem(CARTS_KEY, JSON.stringify(s)); } catch (e) { return { ok: false, msg: 'تعذّر الحفظ بالمتصفح' }; }
+    location.href = '/pos/?open=cart';
+    return { ok: true, items: n, pieces: pieces, fresh: !!busy };
+  }
+  // اختيار الموظف لقطعة غير المقترحة أولاً ← درس للعقل (يفيد بوت الزبائن أيضاً)
+  function learn(q, id) {
+    if (!CFG.learn || !q || !id) return;
+    try {
+      fetch(CFG.learn, { method: 'POST', credentials: 'same-origin', keepalive: true,
+        headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf(), 'X-Requested-With': 'XMLHttpRequest' },
+        body: JSON.stringify({ q: q, id: id }) });
+    } catch (e) {}
+  }
   function added(card, it, res) {
     if (!res.ok) { say(res.msg || 'تعذّرت الإضافة', 'bad'); return; }
     cartCount();
@@ -319,7 +361,7 @@
   }
   function replay() {
     log.innerHTML = '';
-    history.forEach(function (h) { log.appendChild(meBubble(h.q)); log.appendChild(h.r.type === 'list' ? renderList(h.r, h.q) : renderSearch(h.r)); });
+    history.forEach(function (h) { log.appendChild(meBubble(h.q)); log.appendChild(h.r.type === 'list' ? renderList(h.r, h.q) : renderSearch(h.r, h.q)); });
     log.scrollTop = log.scrollHeight;
   }
   function meBubble(text) {
@@ -347,7 +389,7 @@
       return r.json().catch(function () { throw new Error(r.status === 403 ? 'غير مسموح — سجّل الدخول من جديد' : 'خطأ في الاتصال بالسيرفر'); });
     }).then(function (res) {
       if (!res.ok) throw new Error(res.error || 'صار خطأ');
-      var node = res.type === 'list' ? renderList(res, text) : renderSearch(res);
+      var node = res.type === 'list' ? renderList(res, text) : renderSearch(res, text);
       log.replaceChild(node, wait);
       history.push({ q: text, r: res }); saveLog();
       log.scrollTop = mine.offsetTop - 8;
@@ -368,7 +410,7 @@
     return h;
   }
 
-  function itemCard(it) {
+  function itemCard(it, q, idx) {
     var card = el('<div class="paw-it' + (it.stock > 0 ? '' : ' out') + '" title="' + (CFG.pos ? 'اضغط لإضافتها لسلة البيع' : '') + '">' +
       '<div class="paw-main"><div class="paw-nm" dir="auto"></div>' + (it.ar ? '<div class="paw-ar" dir="auto"></div>' : '') +
         '<div class="paw-meta">' + badges(it) + '</div></div>' +
@@ -387,17 +429,19 @@
         return;
       }
       if (it.stock <= 0) { say('هذه القطعة نافدة — اختر بديلاً', 'bad'); return; }
-      added(card, it, addToSale(it, 1));
+      var r = addToSale(it, 1);
+      added(card, it, r);
+      if (r.ok && idx > 0) learn(q, it.id);
     });
     return card;
   }
 
-  function renderSearch(res) {
+  function renderSearch(res, q) {
     var box = el('<div class="paw-bot"></div>');
     if (res.note) box.appendChild(el('<div class="paw-note"></div>')).textContent = res.note;
     if (res.items && res.items.length) {
       var list = el('<div class="paw-items"></div>');
-      res.items.forEach(function (it) { list.appendChild(itemCard(it)); });
+      res.items.forEach(function (it, i) { list.appendChild(itemCard(it, q, i)); });
       box.appendChild(list);
     }
     return box;
@@ -438,8 +482,11 @@
         a.textContent = '💡 بديل: ' + x.alt.name + (x.alt.price ? ' — ' + fmt(x.alt.price) : '') + ' (' + x.alt.stock + ')' + (CFG.pos ? ' ＋' : '');
         if (CFG.pos) a.addEventListener('click', function () {
           var r = addToSale(x.alt, Math.min(x.l.qty - x.q, x.alt.stock));
-          if (r.ok) { cartCount(); say('أُضيف البديل ×' + r.added + ': ' + x.alt.name.slice(0, 34)); a.disabled = true; a.textContent = '✓ ' + a.textContent.replace(/ ＋$/, ''); }
-          else say(r.msg, 'bad');
+          if (r.ok) {
+            cartCount(); say('أُضيف البديل ×' + r.added + ': ' + x.alt.name.slice(0, 34)); a.disabled = true;
+            a.textContent = '✓ ' + a.textContent.replace(/ ＋$/, '');
+            learn(x.l.name, x.alt.id);
+          } else say(r.msg, 'bad');
         });
         row.appendChild(a);
       }
@@ -449,7 +496,15 @@
     var foot = el('<div class="paw-foot"></div>');
     var avail = lines.filter(function (x) { return x.q > 0; });
     if (CFG.pos && avail.length) {
-      var addAll = el('<button type="button" class="paw-btn add">＋ أضف المتوفر للسلة (' + avail.length + ')</button>');
+      // تجهيز: كل المتوفر بنافذة بيع ثم صفحة البيع والسلة مفتوحة
+      var prep = el('<button type="button" class="paw-btn add" title="كل المتوفر بنافذة بيع ثم فتح البيع بالهاتف">🛒 تجهيز البيع (' + avail.length + ')</button>');
+      prep.addEventListener('click', function () {
+        var r = prepare(avail.map(function (x) { return { it: x.it, qty: x.q, price: x.it.price }; }));
+        if (r.ok) { say('جُهّز ' + r.items + ' مادة (' + r.pieces + ' قطعة)' + (r.fresh ? ' بنافذة بيع جديدة' : '')); prep.disabled = true; }
+        else say(r.msg || 'تعذّر التجهيز', 'bad');
+      });
+      foot.appendChild(prep);
+      var addAll = el('<button type="button" class="paw-btn" title="إضافة المتوفر لنافذة البيع الحالية بدون الانتقال">＋ للسلة الحالية</button>');
       addAll.addEventListener('click', function () {
         var ok = 0, pieces = 0, fail = [];
         avail.forEach(function (x) {

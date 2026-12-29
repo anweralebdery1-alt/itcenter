@@ -17,6 +17,8 @@ from .pos_sync import push_products_to_offline
 from .models import (
     MAX_PRODUCT_IMAGES,
     AppRelease,
+    BotLesson,
+    BotWord,
     Category,
     ChatMessage,
     ChatThread,
@@ -82,7 +84,8 @@ _default_get_app_list = admin.site.get_app_list
 
 # تصنيف قوائم لوحة التحكم في مجموعات عربية مرتّبة (أسماء كلاسات النماذج)
 _ADMIN_GROUPS = [
-    ('المبيعات والزبائن', ['MobilePos', 'Order', 'ChatThread', 'PartsAssistant', 'SaleReservation', 'Customer']),
+    ('المبيعات والزبائن', ['MobilePos', 'Order', 'ChatThread', 'PartsAssistant', 'BotWord', 'BotLesson',
+                           'SaleReservation', 'Customer']),
     ('المنتجات والمخزون', ['ProductReview', 'StockCheckLink', 'Product', 'Category', 'StockMove']),
     ('تفاعل الزبائن', ['Review', 'PushSubscription', 'PhoneOTP']),
     ('المحتوى التعليمي', ['Course', 'CourseRegistration', 'CourseReview', 'EducationalVideo', 'DownloadableFile']),
@@ -352,7 +355,7 @@ class SiteSettingsAdmin(admin.ModelAdmin):
                            'تظهر للزبون في السلة وتتغيّر فور اختياره محافظته.',
         }),
         ('بوت الدردشة', {
-            'fields': ('bot_wait_minutes', 'bot_staff_idle_minutes'),
+            'fields': ('bot_wait_minutes', 'bot_staff_idle_minutes', 'work_hours', 'delivery_time'),
             'description': 'البوت يجيب الزبائن تلقائياً. حين يطلب الزبون موظفاً يسكت البوت، ثم يعود يساعده '
                            'إن لم يرد أحد خلال المدة الأولى. وبعد رد الموظف يعود البوت إن سأل الزبون بعد المدة الثانية.',
         }),
@@ -1670,6 +1673,49 @@ class OrderAdmin(admin.ModelAdmin):
                 if moves:
                     messages.success(request, f'أُعيدت مواد الطلب للمخزون ({len(moves)} مادة) '
                                               'وستصل للحاسبتين عند المزامنة.')
+
+
+@admin.register(BotWord)
+class BotWordAdmin(admin.ModelAdmin):
+    """كلمات يعلّمها الموظف لعقل البوت ومساعد القطع (store/brain.py) — يفهمها الاثنان خلال دقيقة."""
+    list_display = ('word', 'meaning', 'created_by', 'updated_at')
+    search_fields = ('word', 'meaning')
+    fields = ('word', 'meaning')
+
+    def save_model(self, request, obj, form, change):
+        if not obj.created_by_id:
+            obj.created_by = request.user
+        super().save_model(request, obj, form, change)
+        from .brain import forget_cache
+        forget_cache()
+
+    def delete_model(self, request, obj):
+        super().delete_model(request, obj)
+        from .brain import forget_cache
+        forget_cache()
+
+
+@admin.register(BotLesson)
+class BotLessonAdmin(admin.ModelAdmin):
+    """ما تعلّمه العقل من اختياراتكم: السؤال ← القطعة. احذف الدرس الخطأ فيرجع البوت لترتيبه العادي."""
+    list_display = ('text', 'product', 'source', 'hits', 'user', 'updated_at')
+    list_filter = ('source',)
+    search_fields = ('text', 'product__name')
+    readonly_fields = ('text', 'key', 'product', 'source', 'hits', 'user', 'updated_at')
+    fields = readonly_fields
+
+    def has_add_permission(self, request):
+        return False
+
+    def delete_model(self, request, obj):
+        super().delete_model(request, obj)
+        from .brain import forget_cache
+        forget_cache()
+
+    def delete_queryset(self, request, queryset):
+        super().delete_queryset(request, queryset)
+        from .brain import forget_cache
+        forget_cache()
 
 
 @admin.register(ChatThread)

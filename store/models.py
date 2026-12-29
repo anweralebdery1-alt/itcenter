@@ -204,6 +204,13 @@ class SiteSettings(ImageCompressMixin, models.Model):
     bot_staff_idle_minutes = models.PositiveIntegerField(
         default=30, verbose_name='يعود البوت بعد آخر رد للموظف بـ (دقيقة)',
         help_text='بعد أن يرد الموظف، يسكت البوت. إن عاد الزبون يسأل بعد هذه المدة من آخر رد للموظف يجيبه البوت.')
+    # أجوبة البوت الجاهزة لأسئلة المحل العامة (تُترك فارغة ← يحوّل السؤال للموظف)
+    work_hours = models.CharField(
+        max_length=200, blank=True, default='مساءً من 6 إلى 10', verbose_name='أوقات الدوام (لجواب البوت)',
+        help_text='يجيب بها البوت حين يسأل الزبون «شوكت تفتحون؟» أو «أوقات الدوام». فارغ = يحوّل السؤال للموظف.')
+    delivery_time = models.CharField(
+        max_length=200, blank=True, default='عادةً يوصل الطلب ثاني يوم', verbose_name='مدة وصول الطلب (لجواب البوت)',
+        help_text='يجيب بها البوت حين يسأل الزبون «شوكت يوصل الطلب؟». فارغ = يحوّل السؤال للموظف.')
     # بداية جولة «تدقيق المنتجات بالتقليب» الحالية: ما قُلّب قبلها يعود للتدقيق
     check_round_at = models.DateTimeField(null=True, blank=True, editable=False,
                                           verbose_name='بداية جولة التدقيق')
@@ -1332,6 +1339,45 @@ class ChatMessage(models.Model):
 
     def __str__(self):
         return self.text[:60]
+
+
+class BotWord(models.Model):
+    """كلمة يعلّمها الموظف لعقل البوت والمساعد: «ريزستر» = resistor، «ماطور ماي» = مضخة."""
+    word = models.CharField(max_length=60, unique=True, verbose_name='كلمة الزبون',
+                            help_text='كما يكتبها الزبون (عربي أو إنكليزي)، مثل: ريزستر، كيبل شحن، ماطور ماي.')
+    meaning = models.CharField(max_length=200, verbose_name='تعني',
+                               help_text='كلمات من أسماء القطع، مثل: resistor مقاومة — أو رقم الموديل.')
+    created_by = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ('word',)
+        verbose_name = 'كلمة علّمتها للبوت'
+        verbose_name_plural = '🎓 كلمات علّمتها للبوت'
+
+    def __str__(self):
+        return f'{self.word} = {self.meaning}'
+
+
+class BotLesson(models.Model):
+    """سؤال ← القطعة الصحيحة: يتعلّمه العقل من اختيار الموظف (تصحيح) أو الزبون (من القائمة المرقّمة)."""
+    SOURCES = [('staff', 'موظف'), ('customer', 'زبون')]
+    key = models.CharField(max_length=200, db_index=True)
+    text = models.CharField(max_length=200, verbose_name='السؤال')
+    product = models.ForeignKey(Product, on_delete=models.CASCADE, related_name='+', verbose_name='القطعة')
+    source = models.CharField(max_length=10, choices=SOURCES, default='staff', verbose_name='من')
+    hits = models.PositiveIntegerField(default=1, verbose_name='مرات')
+    user = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
+    updated_at = models.DateTimeField(auto_now=True, verbose_name='آخر مرة')
+
+    class Meta:
+        ordering = ('-updated_at',)
+        unique_together = ('key', 'product')
+        verbose_name = 'درس تعلّمه البوت'
+        verbose_name_plural = '🎓 دروس تعلّمها البوت'
+
+    def __str__(self):
+        return f'{self.text} → {self.product_id}'
 
 
 AI_VERIFIER = 'الذكاء الاصطناعي'
