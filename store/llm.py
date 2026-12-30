@@ -18,13 +18,47 @@ import os
 import re
 import socket
 import sys
+import tempfile
 import threading
 import time
+from contextlib import contextmanager
 
 logger = logging.getLogger(__name__)
 
 SOCKET = os.environ.get('PILOT_LLM_SOCKET', '').strip()
 MAX_LINES = 6          # أسطر بالطلب الواحد (الجواب ~10 كلمات لكل سطر ≈ 2-3 ثوانٍ)
+# النموذج يجيب طلباً واحداً بالمرة (3-8 ثوانٍ). من كل عمّال الموقع ينتظر 3 طلبات كحد أقصى؛
+# الزائد لا ينتظر: الزبون أخذ جوابه العادي أصلاً، والموظف يُعاد طلبه بعد ثوانٍ.
+MAX_WAITING = int(os.environ.get('PILOT_LLM_MAX_WAITING') or 3)
+_SLOTS_DIR = os.environ.get('PILOT_LLM_SLOTS') or os.path.join(tempfile.gettempdir(), 'itcenter-llm-slots')
+
+
+class Busy(Exception):
+    """كل أماكن الانتظار مشغولة."""
+
+
+@contextmanager
+def _slot():
+    try:
+        import fcntl
+    except ImportError:            # ويندوز (التطوير والاختبارات): بلا حد
+        yield
+        return
+    os.makedirs(_SLOTS_DIR, exist_ok=True)
+    for i in range(MAX_WAITING):
+        f = open(os.path.join(_SLOTS_DIR, f'{i}.lock'), 'a')
+        try:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            f.close()
+            continue
+        try:
+            yield
+        finally:
+            fcntl.flock(f, fcntl.LOCK_UN)
+            f.close()
+        return
+    raise Busy()
 _PHRASE_MAX = 34
 
 # التعليمات ثابتة حتى يحفظها الخادم (cache_prompt) ولا يعيد قراءتها كل مرة — أي تعديل هنا يكلّف
@@ -135,7 +169,7 @@ def available():
 
 def interpret(lines, timeout=90.0):
     """مثل ask لكن مع الحفظ: ما فُهم سابقاً يرجع فوراً، والباقي يُسأل عنه النموذج.
-    الناتج لكل سطر: قائمة عبارات، أو None إن لم يُفهم (النموذج متوقف/تعطل)."""
+    الناتج لكل سطر: قائمة عبارات، أو None إن لم يُفهم (النموذج متوقف/تعطل). يرفع Busy إن ازدحم."""
     from django.db.models import F
     from .models import BotThought
     keys = [_key(l) for l in lines]
@@ -150,7 +184,12 @@ def interpret(lines, timeout=90.0):
         chunk = todo[start:start + MAX_LINES]
         t0 = time.monotonic()
         try:
-            got = ask([lines[i] for i in chunk], timeout)
+            with _slot():
+                got = ask([lines[i] for i in chunk], timeout)
+        except Busy:
+            if start == 0:
+                raise
+            break
         except Exception as exc:
             logger.warning('llm interpret failed: %s', exc)
             break

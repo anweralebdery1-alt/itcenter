@@ -299,6 +299,11 @@
     log.appendChild(wait); scrollEnd();
     input.value = ''; grow(); updateHint();
     var answerNode = null;
+    if (typeof window.pnPost !== 'function') {
+      log.replaceChild(el('<div class="pa-msg bot"><div class="pa-bubble"><div class="pa-note" style="color:var(--pn-danger)">الصفحة لم تكتمل — أعد المحاولة</div></div></div>'), wait);
+      busy = false; sendBtn.disabled = false; input.value = text; grow(); updateHint();
+      return;
+    }
     pnPost(API, { text: text, mode: mode }).then(function (res) {
       answerNode = res.type === 'list' ? renderList(res) : renderSearch(res, text);
       log.replaceChild(answerNode, wait);
@@ -324,7 +329,14 @@
       '… <i></i><i></i><i></i></div>');
     node.firstChild.appendChild(tip);
     var body = isList ? { lines: idx.map(function (i) { var l = res.lines[i]; return { raw: l.raw, name: l.name, qty: l.qty, had: l.match ? l.match.id : null }; }) } : { q: q };
+    var tries = 0;
+    (function attempt() {
     pnPost(THINK, body).then(function (d) {
+      if (d && d.busy && ++tries <= 4) {       // مشغول بطلبات زبائن: نعيد بعد ثوانٍ
+        tip.firstChild.nodeValue = '🤖 النموذج مشغول بطلب آخر — أعيد المحاولة… ';
+        setTimeout(attempt, 5000);
+        return;
+      }
       if (!d || !d.ok) throw new Error('');
       var found = 0;
       if (isList) {
@@ -354,6 +366,7 @@
         tip.parentNode.removeChild(tip);
       } else redraw();
     }).catch(function () { if (tip.parentNode) tip.parentNode.removeChild(tip); });
+    })();
   }
 
   // ---------------------------------------------------------- بطاقات القطع
@@ -713,12 +726,15 @@
   }
 
   grow(); updateHint();
-  // قادم من الزر الطافي («الجدول الكامل»): نفس النص يُرسل تلقائياً
-  try {
-    var pre = JSON.parse(localStorage.getItem('pa_prefill') || 'null');
-    localStorage.removeItem('pa_prefill');
+  // قادم من الزر الطافي («الجدول الكامل»): نفس النص يُرسل تلقائياً — بعد تحميل panel.js (pnPost)،
+  // فهو يُحمَّل «defer» بعد هذا السكربت؛ الإرسال قبله كان يعلق على «أدوّر» بلا شيء.
+  function prefill() {
+    var pre = null;
+    try { pre = JSON.parse(localStorage.getItem('pa_prefill') || 'null'); localStorage.removeItem('pa_prefill'); } catch (e) {}
     if (pre && pre.text && Date.now() - pre.t < 120000) { input.value = pre.text; grow(); updateHint(); send(); }
-  } catch (e) {}
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', prefill);
+  else prefill();
 })();
 </script>
 {% if pos_enabled %}<script src="{% static 'panel/assistant.js' %}" data-nofab="1" defer></script>{% endif %}

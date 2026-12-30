@@ -162,7 +162,11 @@ LLM_NOTE = '🤖 فكّرت بطلبك أكثر — إذا قصدك «{}»، ه�
 def _llm_followup(thread_id, after_id, query, shown):
     """بالخلفية بعد جواب البوت: النموذج اللغوي المحلي يترجم كلام الزبون لأسماء قطع، والعقل يبحث بها.
     إن وجد قطعاً جديدة يضيف رسالة «🤖 فكّرت بطلبك أكثر…» — إلا إذا كتب الزبون بعدها أو استلم الموظف."""
-    got = brain.rescue([query], 'public')[0]
+    from . import llm
+    try:
+        got = brain.rescue([query], 'public')[0]
+    except llm.Busy:
+        return None                  # مزدحم: الزبون أخذ جوابه العادي، لا داعي للانتظار
     if not got:
         return None
     phrases, items = [], []

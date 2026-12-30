@@ -2446,6 +2446,28 @@ class StudentListAndLocalLLMTests(TestCase):
         from .models import BotThought
         self.assertTrue(BotThought.objects.filter(parts__contains='battery holder').exists())
 
+    def test_several_parts_in_one_line_are_split(self):
+        from . import parts_assistant as pa
+        mk = lambda name, sku, price=500: Product.objects.create(name=name, sku=sku, quantity=20, sell_price=price, reviewed=True)
+        bb = mk('830 Points Breadboard | بريد بورد 830 نقطة', '60', 3500)
+        mm = mk('Male-to-Male Jumper Wires 40pcs | اسلاك جمبر ذكر-ذكر', '8', 2500)
+        mf = mk('Male-to-Female Jumper Wires 40pcs | اسلاك جمبر ذكر-انثى', '9', 2500)
+        green = mk('LED 5mm Green | ليد 5مم اخضر', '52', 100)
+        red = mk('LED 5mm Red | ليد 5مم احمر', '51', 100)
+        res220 = mk('Resistor 220 Ohm 1/4W | مقاومة 220 اوم', '70', 50)
+        dht = mk('DHT11 Temperature & Humidity Sensor | حساس حرارة ورطوبة DHT11', '16', 3500)
+        text = ('1. لوحة تجارب Breadboard + أسلاك توصيل Jumper Wires (ربطة Male-Male وربطة Male-Female)\n'
+                '2. جرس Buzzer + ضوء LED أخضر وأحمر + مقاومتين 220 أوم\n'
+                '3. حساس حرارة ورطوبة\n'
+                '4. قارئ بطاقات RFID-RC522 (ملحوم جاهز + 5 بطاقات)')
+        res = pa.match_list(text)
+        got = [(l['match'] or {}).get('id') for l in res['lines']]
+        self.assertEqual(got, [bb.pk, mm.pk, mf.pk, self.buzzer.pk, green.pk, red.pk, res220.pk, dht.pk, self.rfid.pk],
+                         [(l['name'], (l['match'] or {}).get('name')) for l in res['lines']])
+        self.assertEqual(res['lines'][6]['qty'], 2)                          # «مقاومتين» ← 2
+        self.assertEqual(res['lines'][0]['part_of'], res['lines'][2]['part_of'])
+        self.assertNotIn('part_of', res['lines'][7])
+
     def test_invented_model_code_does_not_win(self):
         from unittest import mock
         from . import brain, llm

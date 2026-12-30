@@ -345,7 +345,14 @@
       '… <i></i><i></i><i></i></div>');
     node.appendChild(tip);
     var body = isList ? { lines: idx.map(function (i) { var l = res.lines[i]; return { raw: l.raw, name: l.name, qty: l.qty, had: l.match ? l.match.id : null }; }) } : { q: q };
+    var tries = 0;
+    (function attempt() {
     post(CFG.think, body).then(function (d) {
+      if (d && d.busy && ++tries <= 4) {       // مشغول بطلبات زبائن: نعيد بعد ثوانٍ
+        tip.firstChild.nodeValue = '🤖 النموذج مشغول بطلب آخر — أعيد المحاولة… ';
+        setTimeout(attempt, 5000);
+        return;
+      }
       if (!d || !d.ok) throw new Error('');
       if (isList) {
         var found = 0;
@@ -364,6 +371,7 @@
       if (node.parentNode) node.parentNode.replaceChild(fresh, node);
       saveLog();
     }).catch(function () { if (tip.parentNode) tip.parentNode.removeChild(tip); });
+    })();
   }
   // اختيار الموظف لقطعة غير المقترحة أولاً ← درس للعقل (يفيد بوت الزبائن أيضاً)
   function learn(q, id) {

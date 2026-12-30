@@ -144,6 +144,136 @@ def split_lines(text):
     return lines
 
 
+# ------------------------------------------------------------------ أكثر من قطعة بنفس السطر
+# «Breadboard + أسلاك جمبر (ربطة Male-Male وربطة Male-Female)»، «جرس + LED أخضر وأحمر + مقاومتين 220 أوم»:
+# يُفصل السطر إلى قطع، كل قطعة تُطابق بقاموس المنتجات (أسماؤها الإنكليزية والعربية + المرادفات + ما علّمتموه).
+_SEPS = '+＋;؛&'
+_ATTR = {ls._kw_norm(w) for w in (
+    'احمر أحمر اخضر أخضر ازرق أزرق اصفر أصفر ابيض أبيض اسود أسود برتقالي بنفسجي وردي '
+    'red green blue yellow white black orange purple pink warm cold '
+    'ذكر انثى أنثى انثي male female').split()}
+_NUM_WORDS = {ls._kw_norm(w): n for w, n in (
+    ('اثنين', 2), ('ثنين', 2), ('زوج', 2), ('ثلاث', 3), ('ثلاثه', 3), ('ثلاثة', 3), ('اربع', 4), ('اربعه', 4),
+    ('أربعة', 4), ('خمس', 5), ('خمسه', 5), ('خمسة', 5), ('ست', 6), ('سته', 6), ('ستة', 6), ('عشر', 10),
+    ('عشره', 10), ('عشرة', 10))}
+
+
+def _split_top(text):
+    """يفصل على + ; & خارج الأقواس فقط («(ملحوم جاهز + 5 بطاقات)» تبقى ملاحظة)."""
+    out, cur, depth = [], '', 0
+    for ch in text:
+        if ch in '([{':
+            depth += 1
+        elif ch in ')]}':
+            depth = max(0, depth - 1)
+        if depth == 0 and ch in _SEPS:
+            out.append(cur)
+            cur = ''
+        else:
+            cur += ch
+    out.append(cur)
+    return [p.strip(' -–،,.') for p in out if p.strip(' -–،,.')]
+
+
+def _attr_like(text):
+    """بديل داخل قوس يحدد نوعاً: لون، ذكر/أنثى، قيمة (12V، 220 اوم) أو رمز إنكليزي (Male-Male)."""
+    norm = ls._kw_norm(text.translate(_DIGITS).replace('-', ' '))
+    words = norm.split()
+    return bool(words) and len(words) <= 4 and (
+        bool(set(words) & _ATTR) or re.search(r'\d', norm) is not None or re.search(r'[a-z]{2,}', norm) is not None)
+
+
+def _paren_variants(seg):
+    """«أسلاك جمبر (ذكر-ذكر وذكر-أنثى)» ← «أسلاك جمبر ذكر-ذكر» و«أسلاك جمبر ذكر-أنثى»."""
+    for m in re.finditer(r'\(([^()]*)\)', seg):
+        alts = [a.strip() for a in re.split(r'\s+و(?=\S)|\s*[،,/]\s*|\s+(?:او|أو|or)\s+', m[1]) if a.strip()]
+        if len(alts) >= 2 and all(_attr_like(a) for a in alts):
+            base = (seg[:m.start()] + ' ' + seg[m.end():]).strip()
+            return [f'{base} {a}'.strip() for a in alts]
+    return None
+
+
+def _attr_pair(seg):
+    """«LED أخضر وأحمر» / «red and green LED» ← قطعتان بنفس الاسم واللون مختلف."""
+    words = seg.split()
+    norm = [ls._kw_norm(w) for w in words]
+    for i in range(1, len(words)):
+        n = norm[i]
+        if n.startswith('و') and n[1:] in _ATTR and norm[i - 1] in _ATTR:
+            first = words[:i] + words[i + 1:]
+            second = words[:i - 1] + [words[i][1:]] + words[i + 1:]
+            return [' '.join(first), ' '.join(second)]
+        if n in ('and', 'or', 'او', 'أو') and 0 < i < len(words) - 1 and norm[i - 1] in _ATTR and norm[i + 1] in _ATTR:
+            first = words[:i] + words[i + 2:]
+            second = words[:i - 1] + words[i + 1:]
+            return [' '.join(first), ' '.join(second)]
+    return None
+
+
+def _noun_pair(seg, entries):
+    """«اردوينو اونو وسيرفو»: كل جزء قطعة معروفة بقاموس المنتجات، والكل ليس قطعة واحدة ← قطعتان.
+    «حساس حرارة ورطوبة» تبقى واحدة لأن عندنا قطعة اسمها هكذا."""
+    words = seg.split()
+    _, vocab = brain._vocab(entries)
+    cuts = [i for i, w in enumerate(words) if i > 0 and len(ls._kw_norm(w)) >= 4 and ls._kw_norm(w).startswith('و')
+            and brain._stem(ls._kw_norm(w)[1:]) in vocab]
+    if not cuts:
+        return None
+    whole = brain.search(seg, 'admin', entries, semantic=False)
+    if whole.strong:
+        return None
+    parts, start = [], 0
+    for i in cuts:
+        parts.append(' '.join(words[start:i]))
+        words[i] = words[i][1:]
+        start = i
+    parts.append(' '.join(words[start:]))
+    tops = []
+    for p in parts:
+        f = brain.search(p, 'admin', entries, semantic=False)
+        if not f.strong:
+            return None
+        tops.append(f.strong[0].entry.pk)
+    return parts if len(set(tops)) == len(tops) else None
+
+
+def _count_words(seg):
+    """«مقاومتين 220 أوم» ← («مقاومة 220 أوم»، 2)، «ليدين» ← ليد ×2، «ثلاث مقاومات» ← ×3."""
+    words, mult = seg.split(), 1
+    for i, w in enumerate(words):
+        n = ls._kw_norm(w)
+        if n in _NUM_WORDS and len(words) > 1:
+            mult = _NUM_WORDS[n]
+            del words[i]
+            break
+        if len(n) >= 6 and n.endswith('تين'):
+            words[i], mult = n[:-3] + 'ه', 2
+            break
+        if len(n) >= 5 and n.endswith('ين') and not n.startswith('ال'):
+            stem = n[:-2]
+            if stem in _DUAL_OK:
+                words[i], mult = stem, 2
+                break
+    return ' '.join(words), mult
+
+
+_DUAL_OK = {ls._kw_norm(w) for w in 'حساس ليد ماطور محرك سيرفو بطاريه زر مفتاح ريلي سلك كيبل مروحه بورد'.split()}
+
+
+def split_parts(name, entries):
+    """سطر ← [(نص القطعة، مضاعف العدد)]. سطر بقطعة واحدة يرجع كما هو."""
+    out = []
+    for seg in _split_top(name) or [name]:
+        pieces = _paren_variants(seg) or [seg]
+        more = []
+        for piece in pieces:
+            more += _attr_pair(piece) or [piece]
+        for piece in more:
+            for p in (_noun_pair(piece, entries) or [piece]):
+                out.append(_count_words(p))
+    return out or [(name, 1)]
+
+
 def looks_like_list(text):
     lines = split_lines(text)
     return len(lines) >= 2
@@ -174,6 +304,8 @@ def _line_role(raw, structured):
         return 'greeting'
     marked = bool(_MARKED.match(raw))
     prose = sum(1 for w in words if w in _PROSE_WORDS)
+    if not marked and len(words) <= 8 and ('التوصيل' in words or _mentions_province(norm)):
+        return 'context'                     # «مع التوصيل للنجف»، «التوصيل داخل كربلاء»
     ends = raw.rstrip().endswith((':', '：', '؟', '?'))
     if marked:
         return 'item'
@@ -186,6 +318,12 @@ def _line_role(raw, structured):
     if prose >= 3 and len(words) >= 6:
         return 'context'
     return 'item'
+
+
+def _mentions_province(norm):
+    from .pilot_chat import SHIPPING, _province
+    from .views import _settings
+    return bool(SHIPPING.search(norm) and _province(norm, _settings()))
 
 
 def _delivery(context_lines, entries):
@@ -265,7 +403,12 @@ def match_list(text, entries=None):
             if name and role != 'skip' and not _is_header(name):
                 context.append(raw.strip())
             continue
-        out.append(_match_line(raw, name, qty, entries))
+        parts = split_parts(name, entries)
+        for part, mult in parts:
+            line = _match_line(raw, part, qty * mult, entries)
+            if len(parts) > 1:
+                line['part_of'] = name             # جزء من سطر فيه أكثر من قطعة
+            out.append(line)
     result = {'type': 'list', 'lines': out, 'skipped': skipped, 'context': context,
               'truncated': len(split_lines(text)) > MAX_LINES}
     ship = _delivery(context, entries) if context else None
@@ -451,13 +594,16 @@ def think(request):
     if not llm.available():
         return JsonResponse({'ok': False, 'error': 'النموذج اللغوي غير مفعّل'})
     entries = catalog()
-    if isinstance(data.get('lines'), list):
-        lines = [l for l in data['lines'] if isinstance(l, dict)][:12]
-        return JsonResponse({'ok': True, 'lines': think_lines(lines, entries)})
-    text = str(data.get('q') or '').strip()[:300]
-    if not text:
-        return JsonResponse({'ok': False, 'error': 'طلب فارغ'}, status=400)
-    return JsonResponse({'ok': True, **think_query(text, entries)})
+    try:
+        if isinstance(data.get('lines'), list):
+            lines = [l for l in data['lines'] if isinstance(l, dict)][:12]
+            return JsonResponse({'ok': True, 'lines': think_lines(lines, entries)})
+        text = str(data.get('q') or '').strip()[:300]
+        if not text:
+            return JsonResponse({'ok': False, 'error': 'طلب فارغ'}, status=400)
+        return JsonResponse({'ok': True, **think_query(text, entries)})
+    except llm.Busy:
+        return JsonResponse({'ok': False, 'busy': True, 'error': 'النموذج مشغول بطلبات أخرى'})
 
 
 @require_POST
