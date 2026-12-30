@@ -71,6 +71,16 @@
   .pa-foot { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 12px; }
   .pa-chk { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--pn-muted); font-weight: 700; cursor: pointer; }
   .pa-small { font-size: 12.5px; color: var(--pn-muted); margin-top: 8px; }
+  .pa-ctx { border: 1px dashed var(--pn-border); border-radius: 9px; padding: 6px 10px; margin-bottom: 8px; background: var(--pn-surface-2); font-size: 13px; }
+  .pa-ctx summary { cursor: pointer; font-weight: 700; color: var(--pn-muted); }
+  .pa-ctx div { white-space: pre-wrap; color: var(--pn-muted); margin-top: 4px; unicode-bidi: plaintext; }
+  .pa-ship { font-weight: 700; color: var(--pn-primary); margin-bottom: 8px; }
+  .pa-ai { display: inline-block; border-radius: 6px; padding: 0 6px; font-size: 12px; font-weight: 700; background: rgba(109,40,217,.1); color: var(--pn-violet); margin-inline-start: 6px; }
+  .pa-think { margin-top: 8px; font-size: 13px; font-weight: 700; color: var(--pn-violet); }
+  .pa-think i { display: inline-block; width: 5px; height: 5px; border-radius: 50%; background: currentColor; margin: 0 2px; animation: pathk 1s infinite; }
+  .pa-think i:nth-child(2) { animation-delay: .15s; } .pa-think i:nth-child(3) { animation-delay: .3s; }
+  @keyframes pathk { 0%,80%,100% { opacity: .25; } 40% { opacity: 1; } }
+  .pa-aibox { margin-top: 12px; padding-top: 10px; border-top: 1px dashed var(--pn-violet); }
   .pa-v { font-weight: 900; } .pa-v.y { color: var(--pn-success); } .pa-v.n { color: var(--pn-danger); }
   .pn-btn.pa-add { background: var(--pn-success); border-color: var(--pn-success); color: #fff; }
   .pn-btn.pa-add[disabled] { opacity: .45; }
@@ -167,7 +177,7 @@
   var API = '{{ api_url|escapejs }}';
   var STORE = '{{ store_name|escapejs }}';
   var POS = {{ pos_enabled|yesno:'true,false' }};
-  var LEARN = '{{ learn_url|escapejs }}', TEACH = '{{ teach_url|escapejs }}';
+  var LEARN = '{{ learn_url|escapejs }}', TEACH = '{{ teach_url|escapejs }}', THINK = '{{ think_url|escapejs }}';
   var WORDS = {{ words_json|safe }};
   var log = document.getElementById('pa-log');
   var input = document.getElementById('pa-input');
@@ -292,6 +302,7 @@
     pnPost(API, { text: text, mode: mode }).then(function (res) {
       answerNode = res.type === 'list' ? renderList(res) : renderSearch(res, text);
       log.replaceChild(answerNode, wait);
+      thinkLater(res, text, answerNode);
     }).catch(function (err) {
       log.replaceChild(el('<div class="pa-msg bot"><div class="pa-bubble"><div class="pa-note" style="color:var(--pn-danger)">' +
         esc(err.message || 'صار خطأ') + '</div></div></div>'), wait);
@@ -300,6 +311,49 @@
       if (answerNode) scrollTo(me); else scrollEnd();
       input.focus({ preventScroll: true });
     });
+  }
+
+  // ---------------------------------------------------------- النموذج اللغوي (بالخلفية)
+  // ما لم يفهمه العقل: الجواب ظاهر فوراً، ثم يسأل النموذج اللغوي المحلي ويُعيد الرسم بما وجد.
+  // إن بدأ الموظف يعدّل الجدول قبل وصول النتيجة لا نمسح تعديله: يظهر زر «اعرضها» بدل ذلك.
+  function thinkLater(res, q, node) {
+    if (!THINK || !node) return;
+    var isList = res.type === 'list', idx = isList ? (res.rethink || []) : null;
+    if (isList ? !idx.length : !res.think) return;
+    var tip = el('<div class="pa-think">🤖 ' + (isList ? 'أفكّر بالأسطر غير الموجودة (' + idx.length + ')' : 'أفكّر بطلبك أكثر') +
+      '… <i></i><i></i><i></i></div>');
+    node.firstChild.appendChild(tip);
+    var body = isList ? { lines: idx.map(function (i) { var l = res.lines[i]; return { raw: l.raw, name: l.name, qty: l.qty }; }) } : { q: q };
+    pnPost(THINK, body).then(function (d) {
+      if (!d || !d.ok) throw new Error('');
+      var found = 0;
+      if (isList) {
+        (d.lines || []).forEach(function (nl, k) {
+          if (!nl || nl.ai_none) return;
+          if (nl.match) found++;
+          res.lines[idx[k]] = nl;
+        });
+        res.ai_note = found ? '🤖 فكّرت بالأسطر غير الموجودة: لگيت ' + found + ' منها — معلّمة 🤖، تأكد منها.'
+                            : '🤖 فكّرت بالأسطر غير الموجودة — ما لگيت لها قطعاً بالمحل.';
+      } else if (d.note) {
+        res.ai = { note: d.note, items: d.items || [] };
+        found = (d.items || []).length;
+      }
+      res.rethink = []; res.think = false;
+      function redraw() {
+        var fresh = isList ? renderList(res) : renderSearch(res, q);
+        if (node.parentNode) node.parentNode.replaceChild(fresh, node);
+        node = fresh;
+      }
+      if (isList && node._touched && found) {
+        tip.innerHTML = '';
+        var btn = el('<button type="button" class="pn-btn pn-btn-sm">🤖 لگيت ' + found + ' من الأسطر الناقصة — اعرضها (يعيد رسم الجدول)</button>');
+        btn.addEventListener('click', redraw);
+        tip.appendChild(btn);
+      } else if (!isList && !d.note) {
+        tip.parentNode.removeChild(tip);
+      } else redraw();
+    }).catch(function () { if (tip.parentNode) tip.parentNode.removeChild(tip); });
   }
 
   // ---------------------------------------------------------- بطاقات القطع
@@ -320,9 +374,22 @@
     var box = el('<div class="pa-msg bot"><div class="pa-bubble"></div></div>');
     var b = box.firstChild;
     b.appendChild(el('<div class="pa-note"></div>')).textContent = res.note || '';
-    if (res.items && res.items.length) {
+    drawItems(b, res.items, q, 0);
+    if (res.ai) {
+      var ai = el('<div class="pa-aibox"><div class="pa-note"></div></div>');
+      ai.firstChild.textContent = res.ai.note;
+      drawItems(ai, res.ai.items, q, 100);             // اختيار منها يُعلّم العقل لنفس السؤال
+      b.appendChild(ai);
+    }
+    return box;
+  }
+
+  function drawItems(b, items, q, offset) {
+    if (items && items.length) {
+      var res = { items: items };
       var list = el('<div class="pa-items"></div>');
-      res.items.forEach(function (it, idx) {
+      res.items.forEach(function (it, i) {
+        var idx = offset + i;
         var row = el('<div class="pa-item">' +
           '<div><div class="pa-name">' + esc(it.name) + (it.ar ? '<span class="pa-ar">' + esc(it.ar) + '</span>' : '') + '</div>' +
           '<div class="pa-meta">' + metaBadges(it, it.confidence) + '</div></div>' +
@@ -350,7 +417,6 @@
         b.appendChild(all);
       }
     }
-    return box;
   }
 
   // ---------------------------------------------------------- قائمة المواد
@@ -362,11 +428,23 @@
       return {
         raw: l.raw, name: l.name, qty: l.qty, conf: l.confidence, cands: l.candidates || [], alts: l.alternatives || [],
         opts: opts, chosen: l.match ? l.match.id : null, auto: l.match ? l.match.id : null, unit: l.match ? l.match.price : 0, off: false,
-        candIds: (l.candidates || []).map(function (c) { return c.id; })
+        candIds: l.extra && l.match ? [l.match.id] : (l.candidates || []).map(function (c) { return c.id; }), extra: l.extra || '', ai: l.ai || ''
       };
     });
     var box = el('<div class="pa-msg bot"><div class="pa-bubble"></div></div>');
     var b = box.firstChild;
+    box.addEventListener('input', function () { box._touched = true; });
+    box.addEventListener('change', function () { box._touched = true; });
+    if (res.context && res.context.length) {
+      var ctx = el('<details class="pa-ctx"><summary></summary><div dir="auto"></div></details>');
+      ctx.firstChild.textContent = '📝 من رسالة الزبون (' + res.context.length + ' سطر ليس قطعاً — تحية/مقدمة/طلب)';
+      ctx.lastChild.textContent = res.context.join('\n');
+      b.appendChild(ctx);
+    }
+    if (res.delivery) {
+      b.appendChild(el('<div class="pa-ship"></div>')).textContent = '🚚 طلبوا التوصيل' +
+        (res.delivery.province ? ' إلى ' + res.delivery.province + ' — الأجرة ' + fmt(res.delivery.fee) + ' د.ع (مضافة كسطر بالجدول)' : ' — المحافظة غير مذكورة بالرسالة');
+    }
     var sum = el('<div class="pa-sum"></div>');
     var head = el('<div class="pa-head"><span>#</span><span>المطلوب</span><span>القطعة عندنا</span><span>السعر</span><span>الحالة</span><span></span></div>');
     var rows = el('<div class="pa-rows"></div>');
@@ -389,6 +467,7 @@
       '<label class="pa-chk"><input type="checkbox" data-opt="alts" checked> البدائل في الرسالة</label>' +
       '</div>');
     b.appendChild(foot);
+    if (res.ai_note) b.appendChild(el('<div class="pa-think"></div>')).textContent = res.ai_note;
     b.appendChild(el('<div class="pa-small"></div>')).textContent = notes.join(' ');
 
     function status(l) {
@@ -420,7 +499,8 @@
         '<div class="pa-c-price"><input type="number" min="0" step="250" class="pn-input pa-unit" title="سعر الوحدة (للعرض فقط)"><span class="pa-line"></span></div>' +
         '<div class="pa-st"></div>' +
         '<div class="pa-x"><button type="button" class="pa-del" title="استبعاد السطر / إرجاعه">×</button></div>';
-      row.querySelector('.pa-req').textContent = l.name;
+      row.querySelector('.pa-req').textContent = (l.extra ? '🚚 ' : '') + l.name;
+      if (l.ai) row.querySelector('.pa-req').appendChild(el('<span class="pa-ai" title="فهمه النموذج اللغوي — تأكد أنها المطلوبة"></span>')).textContent = '🤖 ' + l.ai;
       row.querySelector('.pa-qty').addEventListener('input', function () { l.qty = Math.max(0, parseInt(this.value, 10) || 0); update(); });
       row.querySelector('.pa-unit').addEventListener('input', function () { l.unit = Math.max(0, parseFloat(this.value) || 0); update(); });
       row.querySelector('.pa-del').addEventListener('click', function () { l.off = !l.off; update(); });

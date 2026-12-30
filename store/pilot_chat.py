@@ -126,6 +126,9 @@ def _search_reply(thread, query, previous=''):
     found = brain.search(query, 'public')
     if found.query.refinement and previous:
         found = brain.search(previous + ' ' + query, 'public')
+    if not found.matches and len(query) >= 3:
+        # العقل ما فهمها: نجيب الآن كالمعتاد، والنموذج اللغوي يفكّر بالخلفية ويضيف رسالة إن وجد أحسن
+        thread._llm_query = (query, [])
     if found.matches:
         items = _products(found.matches, 4)
         note = None
@@ -141,6 +144,8 @@ def _search_reply(thread, query, previous=''):
         note = f'ما لگيت {what} بالضبط بالمتجر. أقرب شي عندنا:'
         reply = _present(thread, items, note) if items else None
         if reply:
+            if getattr(thread, '_llm_query', None):
+                thread._llm_query = (query, [p.pk for p in items])
             return (reply[0] + '\nإذا تريدها بالضبط اضغط «👤 موظف» حتى نتأكد لك.',) + reply[1:]
     # فهمنا القطعة (اسم معروف أو موديل) لكنها غير موجودة: نقولها بصراحة بدل «ما فهمت»
     core = found.query.core
@@ -149,6 +154,42 @@ def _search_reply(thread, query, previous=''):
         return (f'ما لگيت «{" ".join(lost[:3])}» بالمتجر حالياً. إذا تريد نتأكد لك أو نوفرها اضغط «👤 موظف».',
                 'bot', None, True)
     return None
+
+
+LLM_NOTE = '🤖 فكّرت بطلبك أكثر — إذا قصدك «{}»، هذا الموجود عندنا:'
+
+
+def _llm_followup(thread_id, after_id, query, shown):
+    """بالخلفية بعد جواب البوت: النموذج اللغوي المحلي يترجم كلام الزبون لأسماء قطع، والعقل يبحث بها.
+    إن وجد قطعاً جديدة يضيف رسالة «🤖 فكّرت بطلبك أكثر…» — إلا إذا كتب الزبون بعدها أو استلم الموظف."""
+    got = brain.rescue([query], 'public')[0]
+    if not got:
+        return None
+    phrases, items = [], []
+    for phrase, found in got:
+        hits = _products(found.matches, 3)
+        if hits:
+            phrases.append(phrase)
+            items += [p for p in hits if p.pk not in {i.pk for i in items}]
+    if not items or {p.pk for p in items} <= set(shown):
+        return None
+    items.sort(key=lambda p: p.quantity <= 0)      # المتوفر أولاً
+    with transaction.atomic():
+        thread = ChatThread.objects.select_for_update().get(pk=thread_id)
+        if thread.messages.filter(sender='customer', id__gt=after_id).exists() or public_mode(thread) == 'human':
+            return None
+        text, _, product_id, clarified = _present(thread, items[:4], LLM_NOTE.format(' / '.join(phrases)))
+        msg = ChatMessage.objects.create(thread=thread, sender='admin', text=text)
+        ChatThread.objects.filter(pk=thread_id).update(
+            bot_product_id=product_id, bot_clarified=clarified, bot_choices=getattr(thread, '_new_choices', ''),
+            last_message_at=msg.created_at, customer_unread=F('customer_unread') + 1)
+    return msg
+
+
+def _schedule_llm(thread_id, after_id, job):
+    from . import llm
+    if llm.available():
+        llm.in_background(_llm_followup, thread_id, after_id, job[0], job[1])
 
 
 def _tech_answer(raw, q, thread):
@@ -555,6 +596,9 @@ def record_message(thread_id, question, page=''):
         updates.update(support_state=final, bot_product_id=product_id, bot_clarified=clarified,
                        bot_choices=getattr(thread, '_new_choices', ''))
         messages.append(ChatMessage.objects.create(thread=thread, sender='admin', text=text))
+        job = getattr(thread, '_llm_query', None)
+        if job and final == 'bot':
+            transaction.on_commit(lambda: _schedule_llm(thread_id, message.id, job))
     else:
         final = state
     if final in ('waiting', 'human'):

@@ -7,7 +7,9 @@
  *       فتجدها عند فتح البيع، وتتحدّث فوراً إن كانت صفحة البيع مفتوحة بتبويب آخر.
  * - قائمة مواد ← «🛒 تجهيز البيع»: كل المتوفر بنافذة بيع (جديدة إن كانت الحالية فيها مواد) ثم صفحة البيع
  *   والسلة مفتوحة. واختيار قطعة غير الأولى بالنتائج يُعلّم العقل (store/brain.py) لنفس السؤال.
- * الإعدادات من وسم السكربت: data-api, data-learn, data-page, data-ctx (admin|pos), data-pos, data-csrf, data-base.
+ * - رسالة زبون منسوخة كما هي: التحية والمقدمة تظهر «📝 من الرسالة» ولا تُحسب قطعاً، و«مع التوصيل» ← سطر الأجرة.
+ * - ما لم يفهمه العقل: يُعرض الجواب فوراً ثم يسأل النموذج اللغوي المحلي بالخلفية (data-think) فيضيف «🤖» إن وجد أحسن.
+ * الإعدادات من وسم السكربت: data-api, data-learn, data-think, data-page, data-ctx (admin|pos), data-pos, data-csrf, data-base.
  */
 (function () {
   'use strict';
@@ -15,7 +17,7 @@
   if (!me || window.__pawLoaded) return;
   window.__pawLoaded = true;
   var CFG = {
-    api: me.dataset.api, learn: me.dataset.learn || '', page: me.dataset.page, ctx: me.dataset.ctx || 'admin',
+    api: me.dataset.api, learn: me.dataset.learn || '', think: me.dataset.think || '', page: me.dataset.page, ctx: me.dataset.ctx || 'admin',
     pos: me.dataset.pos === '1', csrf: me.dataset.csrf || '', base: parseInt(me.dataset.base, 10) || 18
   };
   var CARTS_KEY = 'pos_carts', LOG_KEY = 'paw_log', OPEN_KEY = 'paw_open', PREFILL_KEY = 'pa_prefill';
@@ -65,9 +67,9 @@
     'background:var(--pb);color:var(--ptx);border:1px solid var(--pbd);border-radius:16px;box-shadow:0 18px 50px rgba(0,0,0,.3);' +
     'display:none;flex-direction:column;overflow:hidden}' +
     '.paw.open .paw-panel{display:flex}' +
-    '.paw-head{display:flex;align-items:center;gap:6px;padding:10px 12px;background:var(--ppri);color:#fff;flex:none}' +
-    '.paw-head b{font-size:15px;white-space:nowrap}.paw-head .sp{flex:1}' +
-    '.paw-hb{border:0;background:rgba(255,255,255,.16);color:#fff;border-radius:9px;min-width:34px;height:32px;font:inherit;font-size:13px;' +
+    '.paw-head{display:flex;align-items:center;gap:6px;padding:10px 12px;background:#0B4EA2;color:#fff;flex:none}' +
+    '.paw-head b{font-size:15px;white-space:nowrap;color:#fff}.paw-head .sp{flex:1}' +
+    '.paw-hb{border:1px solid rgba(255,255,255,.35);background:rgba(255,255,255,.18);color:#fff!important;border-radius:9px;min-width:34px;height:32px;font:inherit;font-size:13px;' +
     'cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:4px;padding:0 8px;text-decoration:none!important;white-space:nowrap}' +
     '.paw-hb:hover{background:rgba(255,255,255,.28)}' +
     '.paw-cart{background:rgba(255,255,255,.95)!important;color:var(--pok)!important;font-weight:800}' +
@@ -115,6 +117,15 @@
     '.paw-row .p{white-space:nowrap;font-weight:800;font-variant-numeric:tabular-nums}' +
     '.paw-alt{display:inline-flex;margin-top:5px;border:1px dashed var(--pvio);background:rgba(109,40,217,.07);color:var(--ptx);border-radius:8px;' +
     'padding:3px 8px;font:inherit;font-size:12px;cursor:pointer;text-align:start;overflow-wrap:anywhere}' +
+    '.paw-ctx{border:1px dashed var(--pbd);border-radius:9px;padding:5px 9px;margin-bottom:7px;background:var(--pb2);font-size:12.5px}' +
+    '.paw-ctx summary{cursor:pointer;font-weight:700;color:var(--pmut)}.paw-ctx div{white-space:pre-wrap;color:var(--pmut);margin-top:4px;unicode-bidi:plaintext}' +
+    '.paw-ship{display:block;margin-bottom:7px;font-weight:700;color:var(--ppri)}' +
+    '.paw-row.st-ship{border-inline-start-color:var(--ppri)}' +
+    '.paw-ai-b{display:inline-block;border-radius:6px;padding:0 6px;font-size:11.5px;font-weight:700;background:rgba(109,40,217,.1);color:var(--pvio);margin-inline-start:4px}' +
+    '.paw-think{margin-top:8px;font-size:12.5px;font-weight:700;color:var(--pvio)}' +
+    '.paw-think i{display:inline-block;width:5px;height:5px;border-radius:50%;background:currentColor;margin:0 2px;animation:pawb 1s infinite}' +
+    '.paw-think i:nth-child(2){animation-delay:.15s}.paw-think i:nth-child(3){animation-delay:.3s}' +
+    '.paw-aibox{margin-top:10px;padding-top:9px;border-top:1px dashed var(--pvio)}' +
     '.paw-typing i{display:inline-block;width:6px;height:6px;border-radius:50%;background:currentColor;margin:0 2px;animation:pawb 1s infinite}' +
     '.paw-typing i:nth-child(2){animation-delay:.15s}.paw-typing i:nth-child(3){animation-delay:.3s}' +
     '@keyframes pawb{0%,80%,100%{opacity:.25}40%{opacity:1}}' +
@@ -317,6 +328,43 @@
     location.href = '/pos/?open=cart';
     return { ok: true, items: n, pieces: pieces, fresh: !!busy };
   }
+  function post(url, body) {
+    return fetch(url, {
+      method: 'POST', credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf(), 'X-Requested-With': 'XMLHttpRequest' },
+      body: JSON.stringify(body)
+    }).then(function (r) { return r.json(); });
+  }
+  // النموذج اللغوي المحلي بالخلفية: الجواب ظاهر، ثم يُعاد رسمه بما فهمه النموذج (إن وجد أحسن)
+  function thinkLater(res, q, node) {
+    if (!CFG.think || !node) return;
+    var isList = res.type === 'list', idx = isList ? (res.rethink || []) : null;
+    if (isList ? !idx.length : !res.think) return;
+    res.rethink = []; res.think = false;            // مرة واحدة (لا تُعاد عند استرجاع المحادثة)
+    var tip = el('<div class="paw-think">🤖 ' + (isList ? 'أفكّر بالأسطر غير الموجودة (' + idx.length + ')' : 'أفكّر بطلبك أكثر') +
+      '… <i></i><i></i><i></i></div>');
+    node.appendChild(tip);
+    var body = isList ? { lines: idx.map(function (i) { var l = res.lines[i]; return { raw: l.raw, name: l.name, qty: l.qty }; }) } : { q: q };
+    post(CFG.think, body).then(function (d) {
+      if (!d || !d.ok) throw new Error('');
+      if (isList) {
+        var found = 0;
+        (d.lines || []).forEach(function (nl, k) {
+          var i = idx[k];
+          if (!nl || nl.ai_none) return;
+          if (nl.match) found++;
+          res.lines[i] = nl;
+        });
+        res.ai_note = found ? '🤖 فكّرت بالأسطر غير الموجودة: لگيت ' + found + ' منها — معلّمة 🤖، تأكد منها.'
+                            : '🤖 فكّرت بالأسطر غير الموجودة — ما لگيت لها قطعاً بالمحل.';
+      } else if (d.note) {
+        res.ai = { note: d.note, items: d.items || [] };
+      }
+      var fresh = isList ? renderList(res, q) : renderSearch(res, q);
+      if (node.parentNode) node.parentNode.replaceChild(fresh, node);
+      saveLog();
+    }).catch(function () { if (tip.parentNode) tip.parentNode.removeChild(tip); });
+  }
   // اختيار الموظف لقطعة غير المقترحة أولاً ← درس للعقل (يفيد بوت الزبائن أيضاً)
   function learn(q, id) {
     if (!CFG.learn || !q || !id) return;
@@ -393,6 +441,7 @@
       log.replaceChild(node, wait);
       history.push({ q: text, r: res }); saveLog();
       log.scrollTop = mine.offsetTop - 8;
+      thinkLater(res, text, node);
     }).catch(function (err) {
       log.replaceChild(el('<div class="paw-bot"><div class="paw-note paw-err">' + esc(err.message || 'صار خطأ') + '</div></div>'), wait);
       log.scrollTop = log.scrollHeight;
@@ -444,11 +493,32 @@
       res.items.forEach(function (it, i) { list.appendChild(itemCard(it, q, i)); });
       box.appendChild(list);
     }
+    if (res.ai) {
+      // ما فهمه النموذج اللغوي — اختيار قطعة منه يُعلّم العقل لنفس السؤال
+      var ai = el('<div class="paw-aibox"><div class="paw-note"></div></div>');
+      ai.firstChild.textContent = res.ai.note;
+      if (res.ai.items && res.ai.items.length) {
+        var al = el('<div class="paw-items"></div>');
+        res.ai.items.forEach(function (it, i) { al.appendChild(itemCard(it, q, 100 + i)); });
+        ai.appendChild(al);
+      }
+      box.appendChild(ai);
+    }
     return box;
   }
 
   function renderList(res, text) {
     var box = el('<div class="paw-bot"></div>');
+    if (res.context && res.context.length) {
+      var ctx = el('<details class="paw-ctx"><summary></summary><div dir="auto"></div></details>');
+      ctx.firstChild.textContent = '📝 من الرسالة (' + res.context.length + ' سطر ليس قطعاً)';
+      ctx.lastChild.textContent = res.context.join('\n');
+      box.appendChild(ctx);
+    }
+    if (res.delivery) {
+      box.appendChild(el('<div class="paw-ship"></div>')).textContent = '🚚 طلبوا التوصيل' +
+        (res.delivery.province ? ' إلى ' + res.delivery.province + ' — الأجرة ' + fmt(res.delivery.fee) + ' د.ع (مضافة كسطر)' : ' — المحافظة غير مذكورة');
+    }
     var lines = (res.lines || []).map(function (l) {
       var it = l.match, st = !it ? 'missing' : it.stock <= 0 ? 'out' : it.stock < l.qty ? 'partial' : 'ok';
       var alt = (l.alternatives || []).filter(function (a) { return a.stock > 0 && (!it || a.id !== it.id); })[0] || null;
@@ -456,7 +526,7 @@
     });
     if (!lines.length) { box.appendChild(el('<div class="paw-note">ما لگيت أسطر قطع بالقائمة.</div>')); return box; }
     var cnt = { ok: 0, partial: 0, out: 0, missing: 0 }, total = 0;
-    lines.forEach(function (x) { cnt[x.st]++; if (x.q && x.it.price) total += x.q * x.it.price; });
+    lines.forEach(function (x) { if (!x.l.extra) cnt[x.st]++; if (x.q && x.it.price) total += x.q * x.it.price; });
     box.appendChild(el('<div class="paw-sum">' +
       '<span class="paw-b ok">متوفر ' + cnt.ok + '</span>' +
       (cnt.partial ? '<span class="paw-b warn">جزئي ' + cnt.partial + '</span>' : '') +
@@ -464,18 +534,20 @@
       '<span class="tot">' + fmt(total) + ' د.ع</span></div>'));
     var rows = el('<div class="paw-rows"></div>');
     lines.forEach(function (x) {
-      var row = el('<div class="paw-row st-' + x.st + '"><div class="top"><span class="q">' + fmt(x.l.qty) + '×</span>' +
+      var row = el('<div class="paw-row st-' + (x.l.extra ? 'ship' : x.st) + '"><div class="top"><span class="q">' + fmt(x.l.qty) + '×</span>' +
         '<span class="n" dir="auto"></span><span class="p"></span></div></div>');
       var n = row.querySelector('.n');
       if (x.it) {
         n.textContent = x.it.name;
         var req = el('<span class="req" dir="auto"></span>');
-        req.textContent = '«' + x.l.name + '» · ' + ST[x.st][1] + (x.it.sku ? ' · #' + x.it.sku : '') + (x.st === 'partial' ? ' (المتوفر ' + x.it.stock + ')' : '');
+        req.textContent = x.l.extra ? '🚚 ' + x.l.name : '«' + x.l.name + '» · ' + ST[x.st][1] + (x.it.sku ? ' · #' + x.it.sku : '') + (x.st === 'partial' ? ' (المتوفر ' + x.it.stock + ')' : '');
         n.appendChild(req);
+        if (x.l.ai) req.appendChild(el('<span class="paw-ai-b" title="فهمه النموذج اللغوي — تأكد أنها المطلوبة"></span>')).textContent = '🤖 ' + x.l.ai;
         row.querySelector('.p').textContent = x.q && x.it.price ? fmt(x.q * x.it.price) : (x.q ? 'بلا سعر' : '');
       } else {
         n.textContent = x.l.name;
-        n.appendChild(el('<span class="req">غير موجود بالمحل</span>'));
+        var miss = n.appendChild(el('<span class="req">غير موجود بالمحل</span>'));
+        if (x.l.ai) miss.appendChild(el('<span class="paw-ai-b" title="ما فهمه النموذج اللغوي"></span>')).textContent = '🤖 ' + x.l.ai;
       }
       if (x.alt && x.st !== 'ok') {
         var a = el('<button type="button" class="paw-alt" title="' + (CFG.pos ? 'أضف البديل لسلة البيع' : 'بديل متوفر') + '"></button>');
@@ -493,6 +565,7 @@
       rows.appendChild(row);
     });
     box.appendChild(rows);
+    if (res.ai_note) box.appendChild(el('<div class="paw-think"></div>')).textContent = res.ai_note;
     var foot = el('<div class="paw-foot"></div>');
     var avail = lines.filter(function (x) { return x.q > 0; });
     if (CFG.pos && avail.length) {

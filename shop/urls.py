@@ -14,6 +14,7 @@ urlpatterns = [
     path('admin/parts-assistant/', admin.site.admin_view(parts_assistant.page), name='parts_assistant'),
     path('admin/parts-assistant/api/', admin.site.admin_view(parts_assistant.api), name='parts_assistant_api'),
     path('admin/parts-assistant/learn/', admin.site.admin_view(parts_assistant.learn), name='parts_assistant_learn'),
+    path('admin/parts-assistant/think/', admin.site.admin_view(parts_assistant.think), name='parts_assistant_think'),
     path('admin/parts-assistant/teach/', admin.site.admin_view(parts_assistant.teach), name='parts_assistant_teach'),
     path('admin/', admin.site.urls),
     path('sitemap.xml', sitemap, {'sitemaps': SITEMAPS}, name='django.contrib.sitemaps.views.sitemap'),

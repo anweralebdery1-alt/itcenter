@@ -149,54 +149,140 @@ def looks_like_list(text):
     return len(lines) >= 2
 
 
+# رسالة زبون منسوخة كما هي: تحية ومقدمة وشكر حول القائمة — تُعرض كملاحظة ولا تُحسب قطعاً
+_MARKED = re.compile(r'^\s*(?:\(?\d{1,3}\s*[).\-–:]|[-–—•*▪●○·]+)\s*\S')
+_PROSE_WORDS = {ls.normalize(w) for w in (
+    'احنا إحنا انا أنا اني نحن طلاب طالب طالبة طالبه مرحلة مرحله المرحلة المرحله اولى أولى ثانية ثانيه ثالثة رابعة '
+    'قسم كلية كليه جامعة جامعه هندسة هندسه تقنيات المعهد معهد مشروع مشروعنا مشروعي مشاريع تخرج التخرج نظام '
+    'محتاجين محتاجه نحتاج احتاج نريد اريد أريد نرجو ارجو أرجو ممكن تجهيز تجهزون تجهزولنا جهزولنا تجهيزها '
+    'عدنا عندنا عدنه هذا وهذا هاي هذي اول أول القطع المواد التالية التاليه الآتية الاتيه كامله كاملة '
+    'التوصيل توصيل توصلون توصلوها داخل الى إلى لو سمحت الرجاء رجاء شكرا شكراً وشكرا وشكراً مشكورين ممنونين '
+    'كم شكد السعر الكلي المجموع المبلغ يكلف تكلف وياكم منكم لكم عليكم يعطيكم العافية العافيه الله').split()}
+_THANKS = {ls.normalize(w) for w in (
+    'شكرا شكراً وشكرا وشكراً جزيلا جزيلاً مشكورين مشكور تسلم تسلمون تسلمو ممنونين ممنون الله يعطيكم يعطيك '
+    'العافية العافيه يخليكم بارك فيكم ورحمة ورحمه وبركاته تحية تحيه طيبة طيبه مع التقدير').split()}
+
+
+def _line_role(raw, structured):
+    """item = سطر قطعة · greeting = تحية/شكر · context = كلام حول القائمة (مقدمة، طلب، سؤال)."""
+    from .pilot_chat import GREET_WORDS, _is_greeting
+    norm = ls.normalize(raw.translate(_DIGITS))
+    words = norm.split()
+    if not words:
+        return 'skip'
+    if _is_greeting(norm) or (len(words) <= 8 and set(words) <= (GREET_WORDS | _THANKS)):
+        return 'greeting'
+    marked = bool(_MARKED.match(raw))
+    prose = sum(1 for w in words if w in _PROSE_WORDS)
+    ends = raw.rstrip().endswith((':', '：', '؟', '?'))
+    if marked:
+        return 'item'
+    if structured and (len(words) >= 5 or ends or prose >= 2):
+        return 'context'                     # قائمة مرقّمة: السطر غير المرقّم الطويل كلام لا قطعة
+    if ends and len(words) >= 3:
+        return 'context'                     # «محتاجين هاي القطع:»، «شكد المجموع؟»
+    if len(words) >= 3 and prose / len(words) >= 0.6:
+        return 'context'                     # «التوصيل داخل النجف»
+    if prose >= 3 and len(words) >= 6:
+        return 'context'
+    return 'item'
+
+
+def _delivery(context_lines, entries):
+    """«مع التوصيل داخل النجف» ← سطر أجرة التوصيل بأجرة المحافظة من الإعدادات."""
+    from .pilot_chat import SHIPPING, _province
+    from .views import _settings
+    text = ls.normalize(' '.join(context_lines).translate(_DIGITS))
+    if not text or not SHIPPING.search(text):
+        return None
+    conf = _settings()
+    province = _province(text, conf)
+    fee = conf.delivery_fee_for(province)
+    product = next((e for e in entries if ls.normalize(_ar(e.name) or e.name) in ('اجور توصيل', 'اجره توصيل', 'اجور التوصيل')), None)
+    return {'province': province or '', 'fee': int(round(fee or 0)), 'product': product}
+
+
+def _match_line(raw, name, qty, entries, found=None, ai=''):
+    """سطر واحد ← القطعة المختارة، حالتها، المرشحات والبدائل (found جاهز من النموذج اللغوي إن وُجد)."""
+    found = found if found is not None else brain.search(name, 'admin', entries, semantic=False)
+    matches, near = list(found.matches), list(found.near)
+    if not matches and not ai:
+        sem = brain._semantic(name, entries, 'admin')
+        if sem:
+            by_pk = {e.pk: e for e in entries}
+            near = [Scored(by_pk[k], 0, 0, False, False, 1) for k, _ in
+                    sorted(sem.items(), key=lambda kv: -kv[1])[:4] if k in by_pk] + near
+    # بين المطابقات الكاملة: المتوفرة بالعدد المطلوب أولاً (نانو متوفرة أحسن من نانو نافدة)
+    taught = [m for m in matches if m.taught == 'staff']
+    full = taught or [m for m in matches if m.cover >= 0.85] or matches[:1]
+    enough = [m for m in full if m.entry.quantity >= qty]
+    some = [m for m in full if m.entry.quantity > 0]
+    best = (taught[:1] or enough or some or full or [None])[0]
+    if best is not None:
+        matches = [best] + [m for m in matches if m is not best]
+    chosen = best.entry if best is not None else None
+    if chosen is None:
+        status = 'missing'
+    elif chosen.quantity >= qty:
+        status = 'ok'
+    elif chosen.quantity > 0:
+        status = 'partial'
+    else:
+        status = 'out'
+    confidence = ''
+    if matches:
+        top = matches[0]
+        confidence = 'high' if ((top.cover >= 0.85 and not ai) or top.taught == 'staff') else 'low'
+    candidates = [item(s.entry, 'high' if (s.cover >= 0.85 or s.taught == 'staff') else 'low') for s in matches[:6]]
+    # بدائل لما لا يكفي، ولكل سطر غير واثق أيضاً
+    alts = []
+    if status in ('missing', 'out', 'partial') or confidence == 'low':
+        alts = [item(e) for e in _alternatives(matches, near, chosen)]
+    line = {
+        'raw': raw.strip(), 'name': name, 'qty': qty, 'status': status, 'confidence': confidence,
+        'match': item(chosen, confidence) if chosen else None,
+        'candidates': candidates, 'alternatives': alts,
+    }
+    if ai:
+        line['ai'] = ai
+    return line
+
+
 def match_list(text, entries=None):
+    from . import llm
     entries = entries if entries is not None else catalog()
-    out, skipped = [], 0
-    for raw in split_lines(text)[:MAX_LINES]:
+    raws = split_lines(text)[:MAX_LINES]
+    structured = sum(1 for r in raws if _MARKED.match(r)) >= 2
+    out, skipped, context = [], 0, []
+    for raw in raws:
         name, qty = parse_line(raw)
-        if not name or _is_header(name) or _is_header(raw) or (name.endswith(':') and len(name) < 60):
-            skipped += 1
+        role = _line_role(raw, structured)
+        if role in ('greeting', 'context'):
+            context.append(raw.strip())
             continue
-        found = brain.search(name, 'admin', entries, semantic=False)
-        matches, near = list(found.matches), list(found.near)
-        if not matches:
-            sem = brain._semantic(name, entries, 'admin')
-            if sem:
-                by_pk = {e.pk: e for e in entries}
-                near = [Scored(by_pk[k], 0, 0, False, False, 1) for k, _ in
-                        sorted(sem.items(), key=lambda kv: -kv[1])[:4] if k in by_pk] + near
-        # بين المطابقات الكاملة: المتوفرة بالعدد المطلوب أولاً (نانو متوفرة أحسن من نانو نافدة)
-        taught = [m for m in matches if m.taught == 'staff']
-        full = taught or [m for m in matches if m.cover >= 0.85] or matches[:1]
-        enough = [m for m in full if m.entry.quantity >= qty]
-        some = [m for m in full if m.entry.quantity > 0]
-        best = (taught[:1] or enough or some or full or [None])[0]
-        if best is not None:
-            matches = [best] + [m for m in matches if m is not best]
-        chosen = best.entry if best is not None else None
-        if chosen is None:
-            status = 'missing'
-        elif chosen.quantity >= qty:
-            status = 'ok'
-        elif chosen.quantity > 0:
-            status = 'partial'
-        else:
-            status = 'out'
-        confidence = ''
-        if matches:
-            top = matches[0]
-            confidence = 'high' if (top.cover >= 0.85 or top.taught == 'staff') else 'low'
-        candidates = [item(s.entry, 'high' if (s.cover >= 0.85 or s.taught == 'staff') else 'low') for s in matches[:6]]
-        # بدائل لما لا يكفي، ولكل سطر غير واثق أيضاً
-        alts = []
-        if status in ('missing', 'out', 'partial') or confidence == 'low':
-            alts = [item(e) for e in _alternatives(matches, near, chosen)]
-        out.append({
-            'raw': raw.strip(), 'name': name, 'qty': qty, 'status': status, 'confidence': confidence,
-            'match': item(chosen, confidence) if chosen else None,
-            'candidates': candidates, 'alternatives': alts,
-        })
-    return {'type': 'list', 'lines': out, 'skipped': skipped, 'truncated': len(split_lines(text)) > MAX_LINES}
+        if not name or role == 'skip' or _is_header(name) or _is_header(raw) or (name.endswith(':') and len(name) < 60):
+            skipped += 1
+            if name and role != 'skip' and not _is_header(name):
+                context.append(raw.strip())
+            continue
+        out.append(_match_line(raw, name, qty, entries))
+    result = {'type': 'list', 'lines': out, 'skipped': skipped, 'context': context,
+              'truncated': len(split_lines(text)) > MAX_LINES}
+    ship = _delivery(context, entries) if context else None
+    if ship:
+        result['delivery'] = {'province': ship['province'], 'fee': ship['fee']}
+        e = ship['product']
+        if e is not None and ship['fee'] > 0:
+            it = item(e, 'high')
+            it['price'] = ship['fee']
+            it['stock'] = max(it['stock'], 1)
+            where = f' — {ship["province"]}' if ship['province'] else ''
+            out.append({'raw': 'التوصيل' + where, 'name': 'أجرة التوصيل' + where, 'qty': 1, 'status': 'ok',
+                        'confidence': 'high', 'match': it, 'candidates': [], 'alternatives': [], 'extra': 'delivery'})
+    # الأسطر غير الموجودة: يفكّر بها النموذج اللغوي بالخلفية (الصفحة تطلبها من «think» بعد العرض)
+    if llm.available():
+        result['rethink'] = [i for i, l in enumerate(out) if l['status'] == 'missing' and not l.get('extra')][:12]
+    return result
 
 
 # ------------------------------------------------------------------ السؤال
@@ -256,7 +342,56 @@ def answer(text, entries=None):
         in_stock = sum(1 for i in items if i['stock'] > 0)
         if in_stock < len(items):
             note += f' (المتوفر منها: {in_stock})'
-    return {'type': 'search', 'note': note.strip(), 'items': items}
+    result = {'type': 'search', 'note': note.strip(), 'items': items}
+    from . import llm
+    if not found.strong and not found.split and llm.available():
+        result['think'] = True          # الصفحة تسأل «think» بالخلفية: النموذج اللغوي يحاول يفهمها
+    return result
+
+
+def think_query(text, entries=None):
+    """سؤال لم يفهمه العقل جيداً ← النموذج اللغوي ← قطع موجودة (أو لا شيء)."""
+    entries = entries if entries is not None else catalog()
+    got = brain.rescue([text], 'admin', entries)[0]
+    if got is None:
+        return {'type': 'search', 'items': [], 'note': '', 'ai': None}
+    phrases = [ph for ph, _ in got]
+    picked, conf = [], {}
+    for ph, f in got:
+        for s in f.matches[:4]:
+            picked.append(s.entry)
+            if s.cover >= 0.85:
+                conf[s.entry.pk] = 'high'
+    picked = _dedupe(picked, 8)
+    if not phrases:
+        note = ''
+    elif picked:
+        note = '🤖 فكّرت بطلبك أكثر — فهمته: «' + ' / '.join(phrases) + '». الموجود عندنا:'
+    else:
+        note = '🤖 فهمته: «' + ' / '.join(phrases) + '» — لكن ما عندنا قطعة بهالاسم.'
+    return {'type': 'search', 'note': note, 'items': [item(e, conf.get(e.pk, 'low')) for e in picked], 'ai': phrases}
+
+
+def think_lines(lines, entries=None):
+    """أسطر القائمة غير الموجودة ← النموذج اللغوي ← نفس شكل سطر القائمة (مع ai) أو None إن لم يُفهم."""
+    entries = entries if entries is not None else catalog()
+    rows = [(str(l.get('raw') or l.get('name') or ''), str(l.get('name') or ''), max(1, int(l.get('qty') or 1)))
+            for l in lines]
+    got = brain.rescue([name for _, name, _ in rows], 'admin', entries)
+    out = []
+    for (raw, name, qty), res in zip(rows, got):
+        if not res:
+            out.append({'ai_none': True} if res == [] else None)
+            continue
+        hit = next(((ph, f) for ph, f in res if f.strong), None) or next(((ph, f) for ph, f in res if f.matches), None)
+        if hit:
+            out.append(_match_line(raw, name, qty, entries, found=hit[1], ai=hit[0]))
+        else:
+            ph, f = res[0]
+            line = _match_line(raw, name, qty, entries, found=f, ai=ph)
+            line['status'] = 'missing'
+            out.append(line)
+    return out
 
 
 # ------------------------------------------------------------------ الصفحات
@@ -274,6 +409,7 @@ def page(request):
     context.update({'title': 'مساعد القطع', 'store_name': conf.site_name,
                     'api_url': reverse('parts_assistant_api'), 'pos_enabled': pos_enabled(request.user),
                     'learn_url': reverse('parts_assistant_learn'), 'teach_url': reverse('parts_assistant_teach'),
+                    'think_url': reverse('parts_assistant_think'),
                     'words_json': json.dumps(_words(), ensure_ascii=False)})
     return TemplateResponse(request, 'admin/store/parts_assistant.html', context)
 
@@ -296,6 +432,28 @@ def api(request):
     else:
         result = answer(text, entries)
     return JsonResponse({'ok': True, **result})
+
+
+@require_POST
+def think(request):
+    """النموذج اللغوي المحلي (بالخلفية بعد عرض الجواب): {q} سؤال واحد، أو {lines:[{raw,name,qty}]} أسطر قائمة."""
+    from . import llm
+    if not _allowed(request.user):
+        return JsonResponse({'ok': False, 'error': 'غير مسموح'}, status=403)
+    try:
+        data = json.loads(request.body.decode('utf-8') or '{}')
+    except (ValueError, UnicodeDecodeError):
+        return JsonResponse({'ok': False, 'error': 'طلب غير صالح'}, status=400)
+    if not llm.available():
+        return JsonResponse({'ok': False, 'error': 'النموذج اللغوي غير مفعّل'})
+    entries = catalog()
+    if isinstance(data.get('lines'), list):
+        lines = [l for l in data['lines'] if isinstance(l, dict)][:12]
+        return JsonResponse({'ok': True, 'lines': think_lines(lines, entries)})
+    text = str(data.get('q') or '').strip()[:300]
+    if not text:
+        return JsonResponse({'ok': False, 'error': 'طلب فارغ'}, status=400)
+    return JsonResponse({'ok': True, **think_query(text, entries)})
 
 
 @require_POST

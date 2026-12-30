@@ -1,3 +1,4 @@
+import json
 import io
 import logging
 import os
@@ -211,6 +212,10 @@ class SiteSettings(ImageCompressMixin, models.Model):
     delivery_time = models.CharField(
         max_length=200, blank=True, default='عادةً يوصل الطلب ثاني يوم', verbose_name='مدة وصول الطلب (لجواب البوت)',
         help_text='يجيب بها البوت حين يسأل الزبون «شوكت يوصل الطلب؟». فارغ = يحوّل السؤال للموظف.')
+    bot_llm = models.BooleanField(
+        default=True, verbose_name='النموذج اللغوي المحلي يساعد البوت والمساعد',
+        help_text='حين لا يفهم البوت أو مساعد القطع طلباً، يسأل نموذجاً لغوياً صغيراً يعمل على السيرفر نفسه '
+                  '(بالخلفية، بضع ثوانٍ) ثم يقترح القطع الموجودة فعلاً. أطفئه إن ثقل السيرفر.')
     # بداية جولة «تدقيق المنتجات بالتقليب» الحالية: ما قُلّب قبلها يعود للتدقيق
     check_round_at = models.DateTimeField(null=True, blank=True, editable=False,
                                           verbose_name='بداية جولة التدقيق')
@@ -1357,6 +1362,32 @@ class BotWord(models.Model):
 
     def __str__(self):
         return f'{self.word} = {self.meaning}'
+
+
+class BotThought(models.Model):
+    """ما فهمه النموذج اللغوي المحلي من سطر لم يفهمه العقل: «شي احط بيه البطاريات» ← battery holder.
+    يُحفظ حتى لا يُسأل النموذج عن نفس الكلام مرتين؛ احذف الخطأ فيُعاد فهمه بالمرة القادمة."""
+    key = models.CharField(max_length=40, unique=True)
+    text = models.CharField(max_length=200, verbose_name='كلام الزبون/السطر')
+    parts = models.TextField(default='[]', verbose_name='فهمه النموذج')
+    hits = models.PositiveIntegerField(default=0, verbose_name='استُعمل مجدداً')
+    ms = models.PositiveIntegerField(default=0, verbose_name='الوقت (ملي ثانية)')
+    created_at = models.DateTimeField(auto_now_add=True, verbose_name='التاريخ')
+
+    class Meta:
+        ordering = ('-created_at',)
+        verbose_name = 'ما فهمه النموذج اللغوي'
+        verbose_name_plural = '🤖 ما فهمه النموذج اللغوي'
+
+    def phrases(self):
+        try:
+            value = json.loads(self.parts or '[]')
+        except ValueError:
+            return []
+        return [str(v) for v in value if v][:2] if isinstance(value, list) else []
+
+    def __str__(self):
+        return f'{self.text} → {", ".join(self.phrases()) or "-"}'
 
 
 class BotLesson(models.Model):

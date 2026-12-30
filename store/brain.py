@@ -993,3 +993,17 @@ def learn(text, product_id, source='staff', user=None):
             BotLesson.objects.filter(pk=lesson.pk).update(hits=F('hits') + 1)
     forget_cache()
     return True
+
+
+# ------------------------------------------------------------------ النموذج اللغوي (احتياط)
+def rescue(lines, scope='admin', entries=None, timeout=90.0):
+    """ما لم يفهمه العقل ← النموذج اللغوي المحلي يترجمه لأسماء قطع إنكليزية ← العقل نفسه يبحث بها،
+    فلا يُقترح إلا ما هو موجود. لكل سطر: [(العبارة، Found)…] بترتيب النموذج، أو None إن لم يُفهم
+    (النموذج متوقف)، أو [] إن قال إنه ليس طلب قطعة."""
+    from . import llm
+    understood = llm.interpret([str(l) for l in lines], timeout)
+    if all(u is None for u in understood):
+        return understood
+    entries = entries if entries is not None else catalog(scope)
+    return [None if phrases is None else [(ph, search(ph, scope, entries, semantic=False)) for ph in phrases]
+            for phrases in understood]

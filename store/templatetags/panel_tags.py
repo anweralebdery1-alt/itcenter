@@ -134,9 +134,10 @@ def assistant_widget_html(request, context_name, csrf_token, base=18):
     if context_name == 'admin' and request.path.startswith(page):
         return ''          # الصفحة الكاملة نفسها — لا حاجة للزر
     return format_html(
-        '<script src="{}" data-api="{}" data-learn="{}" data-page="{}" data-ctx="{}" data-pos="{}" data-csrf="{}" '
-        'data-base="{}" defer></script>',
-        static('panel/assistant.js'), reverse('parts_assistant_api'), reverse('parts_assistant_learn'), page,
+        '<script src="{}" data-api="{}" data-learn="{}" data-think="{}" data-page="{}" data-ctx="{}" data-pos="{}" '
+        'data-csrf="{}" data-base="{}" defer></script>',
+        static('panel/assistant.js'), reverse('parts_assistant_api'), reverse('parts_assistant_learn'),
+        reverse('parts_assistant_think'), page,
         context_name, '1' if pos_enabled(user) else '', csrf_token or '', base)
 
 

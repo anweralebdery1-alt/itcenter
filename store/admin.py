@@ -18,6 +18,7 @@ from .models import (
     MAX_PRODUCT_IMAGES,
     AppRelease,
     BotLesson,
+    BotThought,
     BotWord,
     Category,
     ChatMessage,
@@ -84,7 +85,7 @@ _default_get_app_list = admin.site.get_app_list
 
 # تصنيف قوائم لوحة التحكم في مجموعات عربية مرتّبة (أسماء كلاسات النماذج)
 _ADMIN_GROUPS = [
-    ('المبيعات والزبائن', ['MobilePos', 'Order', 'ChatThread', 'PartsAssistant', 'BotWord', 'BotLesson',
+    ('المبيعات والزبائن', ['MobilePos', 'Order', 'ChatThread', 'PartsAssistant', 'BotWord', 'BotLesson', 'BotThought',
                            'SaleReservation', 'Customer']),
     ('المنتجات والمخزون', ['ProductReview', 'StockCheckLink', 'Product', 'Category', 'StockMove']),
     ('تفاعل الزبائن', ['Review', 'PushSubscription', 'PhoneOTP']),
@@ -355,7 +356,7 @@ class SiteSettingsAdmin(admin.ModelAdmin):
                            'تظهر للزبون في السلة وتتغيّر فور اختياره محافظته.',
         }),
         ('بوت الدردشة', {
-            'fields': ('bot_wait_minutes', 'bot_staff_idle_minutes', 'work_hours', 'delivery_time'),
+            'fields': ('bot_wait_minutes', 'bot_staff_idle_minutes', 'work_hours', 'delivery_time', 'bot_llm'),
             'description': 'البوت يجيب الزبائن تلقائياً. حين يطلب الزبون موظفاً يسكت البوت، ثم يعود يساعده '
                            'إن لم يرد أحد خلال المدة الأولى. وبعد رد الموظف يعود البوت إن سأل الزبون بعد المدة الثانية.',
         }),
@@ -1716,6 +1717,23 @@ class BotLessonAdmin(admin.ModelAdmin):
         super().delete_queryset(request, queryset)
         from .brain import forget_cache
         forget_cache()
+
+
+@admin.register(BotThought)
+class BotThoughtAdmin(admin.ModelAdmin):
+    """ما فهمه النموذج اللغوي المحلي من كلام لم يفهمه العقل. الخطأ احذفه (يُعاد فهمه)،
+    والمتكرر الصحيح علّمه للمساعد كلمةً من «🎓 علّم المساعد» حتى يُفهم فوراً بلا نموذج."""
+    list_display = ('text', 'understood', 'hits', 'ms', 'created_at')
+    search_fields = ('text', 'parts')
+    readonly_fields = ('text', 'parts', 'hits', 'ms', 'created_at')
+    fields = readonly_fields
+
+    @admin.display(description='فهمه النموذج')
+    def understood(self, obj):
+        return ' | '.join(obj.phrases()) or '— ليس طلب قطعة'
+
+    def has_add_permission(self, request):
+        return False
 
 
 @admin.register(ChatThread)

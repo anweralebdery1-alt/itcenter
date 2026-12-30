@@ -2363,3 +2363,130 @@ class UnifiedBrainTests(TestCase):
         self.assertContains(r, "OPEN === 'cart'")
         r = self.client.get(reverse('admin:index'))
         self.assertContains(r, 'data-learn="' + reverse('parts_assistant_learn') + '"')
+
+
+@override_settings(STATICFILES_STORAGE='django.contrib.staticfiles.storage.StaticFilesStorage',
+                   PILOT_CHAT_ENABLED=True, PILOT_CHAT_WEB_PUSH=False, PILOT_SEARCH_ENABLED=False)
+class StudentListAndLocalLLMTests(TestCase):
+    """رسالة زبون منسوخة كما هي (تحية + مقدمة + قائمة مرقّمة + «مع التوصيل») والنموذج اللغوي الاحتياطي."""
+
+    MESSAGE = ('السلام عليكم،\n'
+               'إحنا طلاب مرحلة أولى من قسم هندسة تقنيات الحاسوب، وهذا أول مشروع عدنا (نظام تسجيل الحضور الذكي بالبطاقات RFID).\n'
+               'محتاجين تجهيز هاي القطع كاملة مع التوصيل داخل النجف:\n'
+               '1. Arduino Uno (مع الكيبل)\n'
+               '2. قارئ بطاقات RFID-RC522 (ملحوم جاهز + 5 بطاقات)\n'
+               '3. شاشة LCD 16x2 مع قطعة I2C (ملحومة جاهزة)\n'
+               '4. Buzzer للتنبيه\n'
+               '5. شي نحط بيه البطاريات\n'
+               'وشكراً')
+
+    def setUp(self):
+        from django.contrib.auth.models import User
+        from .models import SiteSettings
+        from . import brain
+        brain.forget_cache()
+        self.boss = User.objects.create_superuser('st-boss', 'st@x.com', 'pw-12345678')
+        mk = lambda name, sku='', qty=5, price=3000, reviewed=True: Product.objects.create(
+            name=name, sku=sku, quantity=qty, sell_price=price, reviewed=reviewed)
+        self.uno = mk('Arduino Uno R3 | اردوينو اونو', '1', price=11750)
+        self.rfid = mk('13.56MHz MFRC-522 RFID Reader Kit | قارئ بطاقات RFID-RC522', '165', price=5500)
+        self.lcd = mk('LCD 16x2 Blue with I2C | شاشة LCD 16x2 مع I2C', '19', price=3250)
+        self.buzzer = mk('Active Buzzer 5V | بزر صوتي', '40', price=500)
+        self.holder = mk('18650 Battery Holder 2 Slots | حاضنة بطاريات 18650', '77', price=1000)
+        self.ship = mk('اجور توصيل', '10000', qty=997, price=6000, reviewed=False)
+        conf = SiteSettings.load()
+        conf.delivery_fee, conf.delivery_fees_by_province = 6000, 'النجف=4000'
+        conf.save()
+
+    def test_greeting_intro_and_delivery_are_not_parts(self):
+        from . import parts_assistant as pa
+        res = pa.match_list(self.MESSAGE)
+        names = [l['name'] for l in res['lines']]
+        self.assertEqual(len(res['context']), 4, res['context'])            # التحية والمقدمة والطلب والشكر
+        self.assertFalse(any('السلام' in n or 'طلاب' in n or 'شكر' in n for n in names), names)
+        by_name = {l['name']: l for l in res['lines']}
+        self.assertEqual(by_name['Arduino Uno (مع الكيبل)']['match']['id'], self.uno.pk)
+        self.assertEqual(res['lines'][1]['match']['id'], self.rfid.pk)
+        self.assertEqual(res['delivery'], {'province': 'النجف', 'fee': 4000})
+        ship = res['lines'][-1]
+        self.assertEqual((ship['extra'], ship['match']['id'], ship['match']['price']), ('delivery', self.ship.pk, 4000))
+        self.assertNotIn('rethink', res)                                     # النموذج غير مفعّل بالاختبار
+
+    def test_unstructured_lines_still_work(self):
+        from . import parts_assistant as pa
+        self.assertEqual(pa._line_role('اريد اردوينو اونو', False), 'item')
+        self.assertEqual(pa._line_role('حساس حرارة ورطوبة DHT11 مع مقاومة سحب 10 كيلو', False), 'item')
+        self.assertEqual(pa._line_role('التوصيل داخل النجف', False), 'context')
+        self.assertEqual(pa._line_role('شكد المجموع الكلي؟', False), 'context')
+        self.assertEqual(pa._line_role('السلام عليكم ورحمة الله وبركاته', False), 'greeting')
+
+    def test_llm_grammar_and_parse(self):
+        from . import llm
+        g = llm._grammar(2)
+        self.assertIn('root ::= "1: " body "\\n" "2: " body "\\n"', g)
+        self.assertEqual(llm._parse('1: Battery Holder | battery box\n2: -\n', 2), [['battery holder', 'battery box'], []])
+
+    def test_think_finds_missing_lines_with_local_model(self):
+        from unittest import mock
+        from . import llm
+        from . import parts_assistant as pa
+        res = pa.match_list(self.MESSAGE)
+        missing = [l for l in res['lines'] if l['status'] == 'missing']
+        self.assertTrue(missing, res['lines'])
+        with mock.patch.object(llm, 'available', return_value=True), \
+                mock.patch.object(llm, 'ask', return_value=[['battery holder']] * len(missing)) as ask:
+            self.assertIn('rethink', pa.match_list(self.MESSAGE))
+            lines = pa.think_lines([{'raw': l['raw'], 'name': l['name'], 'qty': l['qty']} for l in missing])
+            self.assertEqual(lines[-1]['match']['id'], self.holder.pk)
+            self.assertEqual(lines[-1]['ai'], 'battery holder')
+            # محفوظ: نفس السطر مرة ثانية لا يسأل النموذج
+            calls = ask.call_count
+            pa.think_lines([{'raw': missing[-1]['raw'], 'name': missing[-1]['name'], 'qty': 1}])
+            self.assertEqual(ask.call_count, calls)
+        from .models import BotThought
+        self.assertTrue(BotThought.objects.filter(parts__contains='battery holder').exists())
+
+    def test_admin_think_endpoint_and_query(self):
+        from unittest import mock
+        from . import llm
+        self.client.force_login(self.boss)
+        with mock.patch.object(llm, 'available', return_value=True):
+            res = self.client.post('/admin/parts-assistant/api/', data=json.dumps({'text': 'شي نحط بيه البطاريات'}),
+                                   content_type='application/json').json()
+            self.assertTrue(res.get('think'))
+            with mock.patch.object(llm, 'ask', return_value=[['battery holder']]):
+                res = self.client.post('/admin/parts-assistant/think/', data=json.dumps({'q': 'شي نحط بيه البطاريات'}),
+                                       content_type='application/json').json()
+        self.assertTrue(res['ok'])
+        self.assertEqual(res['items'][0]['id'], self.holder.pk)
+        self.assertIn('🤖', res['note'])
+        # الموظف العادي بلا صلاحية: ممنوع
+        from django.contrib.auth.models import User
+        clerk = User.objects.create_user('st-clerk', password='pw-12345678', is_staff=True)
+        self.client.force_login(clerk)
+        self.assertEqual(self.client.post('/admin/parts-assistant/think/', data='{}', content_type='application/json').status_code, 403)
+
+    def test_customer_gets_follow_up_message_from_local_model(self):
+        from unittest import mock
+        from . import llm, pilot_chat
+        from .models import ChatMessage, ChatThread
+        ask = lambda text: self.client.post('/chat/send/', data=json.dumps({'text': text, 'page': '/'}),
+                                            content_type='application/json', HTTP_HOST='localhost').json()
+        scheduled = []
+        with mock.patch.object(llm, 'available', return_value=True), \
+                mock.patch.object(llm, 'in_background', side_effect=lambda fn, *a: scheduled.append((fn, a))), \
+                self.captureOnCommitCallbacks(execute=True):
+            reply = ask('شي نحط بيه البطاريات')
+        self.assertEqual(len(scheduled), 1, reply)
+        fn, args = scheduled[0]
+        with mock.patch.object(llm, 'available', return_value=True), mock.patch.object(llm, 'ask', return_value=[['battery holder']]):
+            msg = fn(*args)
+        self.assertIsNotNone(msg)
+        self.assertIn('🤖 فكّرت بطلبك أكثر', msg.text)
+        self.assertIn('حاضنة بطاريات', msg.text)
+        thread = ChatThread.objects.get(pk=args[0])
+        self.assertEqual(thread.customer_unread, 1)
+        # الزبون كتب بعدها ← لا نقاطعه برسالة متأخرة
+        ChatMessage.objects.create(thread=thread, sender='customer', text='اوكي')
+        with mock.patch.object(llm, 'available', return_value=True):
+            self.assertIsNone(pilot_chat._llm_followup(args[0], args[1], 'شي نحط بيه البطاريات', []))
