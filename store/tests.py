@@ -2539,6 +2539,18 @@ class DirectSaleTests(MobilePosTests):
         self.assertIn('window.makePdf', page)
         self.assertIn('jspdf', page)
 
+    def test_receipt_print_pages_keep_full_frame(self):
+        """الطباعة و PDF من صفحات A5 جاهزة (لا قصّ صورة طويلة): صفحة واحدة بتصغير خفيف أو إطار كامل لكل صفحة."""
+        receipt = self._post('/pos/api/sale/', {'items': [{'u': str(self.p2.uuid), 'q': 1, 'p': 250}]}).json()
+        for url in (f"/pos/receipt/{receipt['uuid']}/", f"/r/{receipt['uuid']}/"):
+            page = self.client.get(url).content.decode()
+            self.assertIn('id="pages"', page)
+            self.assertIn("receiptPages(document.getElementById('receipt')", page)
+            self.assertIn("querySelectorAll('#pages .sheet')", page)     # PDF صفحة بصفحة
+            self.assertIn('.sheet.c2', page)                               # درجات التصغير لصفحة واحدة
+            self.assertIn('#receipt { display:none !important; }', page)   # الطباعة من الصفحات لا من الوصل الطويل
+            self.assertNotIn('drawImage(canvas, 0, y', page)               # لا تقطيع صورة الوصل بعد الآن
+
     def test_receipt_detail_filters_and_customers(self):
         a = self._post('/pos/api/sale/', {'buyer': 'علي', 'phone': '07701112222', 'discount': 50,
                                           'items': [{'u': str(self.p2.uuid), 'q': 2, 'p': 250}]}).json()

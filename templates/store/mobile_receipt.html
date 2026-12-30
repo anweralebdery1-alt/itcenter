@@ -48,7 +48,45 @@
   .quote-title { text-align:center; font-size:19px; font-weight:900; border:2px dashed #000; padding:4px; margin-bottom:6px; }
   .quote-note { text-align:center; font-size:12px; margin:0 0 10px; }
   .missing { max-width:420px; margin:60px auto; background:#fff; border-radius:12px; padding:24px; text-align:center; }
-  @media print { .sellerbar { display:none; } .bar { display:none; } body { background:#fff; } .wrap { padding:0; } }
+  /* صفحات الطباعة/PDF (receiptPages): كل صفحة A5 بإطارها الكامل — تُبنى مخفية وتظهر عند الطباعة فقط */
+  .pages { position:absolute; top:0; left:0; height:0; overflow:hidden; visibility:hidden; pointer-events:none; z-index:-1; }
+  .sheet { max-width:none; margin:0 auto; display:flex; flex-direction:column; overflow:hidden; position:relative;
+           break-after:page; page-break-after:always; }
+  .sheet:last-child { break-after:auto; page-break-after:auto; }
+  .sheet > * { flex-shrink:0; }
+  .sheet > .grow { flex:1 1 auto; }
+  .pgno { text-align:center; font-size:11px; font-weight:bold; color:#000; margin-top:6px; }
+  /* تصغير درجة/درجتين حتى يبقى الوصل صفحة واحدة بدل أن يفيض قليلاً */
+  .sheet.c1 { padding:4mm 3.5mm; }
+  .sheet.c1 .head { padding-bottom:6px; margin-bottom:8px; }
+  .sheet.c1 .logo { width:62px; height:62px; }
+  .sheet.c1 .shop-name { font-size:19px; }
+  .sheet.c1 .info { font-size:12px; margin-bottom:5px; }
+  .sheet.c1 .quote-title { font-size:17px; padding:3px; margin-bottom:4px; }
+  .sheet.c1 .quote-note { margin-bottom:6px; }
+  .sheet.c1 table { font-size:12px; }
+  .sheet.c1 th, .sheet.c1 td { padding:4px 4px; }
+  .sheet.c1 .totals { margin-top:8px; font-size:13px; }
+  .sheet.c1 .totals .row { padding:3px 4px; }
+  .sheet.c1 .totals .net { font-size:16px; }
+  .sheet.c1 .thanks { margin-top:8px; font-size:12px; }
+  .sheet.c1 .signs { margin-top:6px; padding-top:5px; font-size:12px; }
+  .sheet.c2 { padding:3mm 3mm; }
+  .sheet.c2 .head { padding-bottom:4px; margin-bottom:6px; border-bottom-width:2px; }
+  .sheet.c2 .logo { width:46px; height:46px; }
+  .sheet.c2 .shop-name { font-size:17px; }
+  .sheet.c2 .info { font-size:11px; margin-bottom:3px; }
+  .sheet.c2 .quote-title { font-size:15px; padding:2px; margin-bottom:3px; }
+  .sheet.c2 .quote-note { font-size:11px; margin-bottom:4px; }
+  .sheet.c2 table { font-size:11px; }
+  .sheet.c2 th, .sheet.c2 td { padding:2px 3px; border-width:1.2px; }
+  .sheet.c2 .totals { margin-top:5px; font-size:12px; }
+  .sheet.c2 .totals .row { padding:2px 4px; }
+  .sheet.c2 .totals .net { font-size:15px; }
+  .sheet.c2 .thanks { margin-top:5px; font-size:11px; }
+  .sheet.c2 .signs { margin-top:4px; padding-top:4px; font-size:11px; }
+  @media print { .sellerbar { display:none; } .bar { display:none; } body { background:#fff; } .wrap { padding:0; }
+                 #receipt { display:none !important; } .pages { position:static; height:auto; overflow:visible; visibility:visible; } }
   /* داخل إطار البيع المباشر لصنع PDF: الوصل فقط */
   body.embed .bar, body.embed .sellerbar { display:none; } body.embed { background:#fff; } body.embed .wrap { padding:0; }
 </style>
@@ -100,6 +138,7 @@
     <div class="thanks">شكراً لتعاملكم معنا 🌿</div>
     <div class="signs"><span>د. أنور &nbsp;07815453320</span><span>د. مهند &nbsp;07807468016</span></div>
   </div>
+  <div class="pages" id="pages" aria-hidden="true"></div>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
@@ -107,19 +146,97 @@
 const QS = new URLSearchParams(location.search);
 if (QS.get('embed')) document.body.classList.add('embed');
 const PDF_NAME = '{% if quote %}عرض-سعر{% else %}وصل{% endif %}-{{ sale.receipt_no|escapejs }}.pdf';
-// PDF بنفس تصميم الوصل المطبوع (A5): صورة الوصل مقسّمة على الصفحات إن طال
+/* تقسيم الوصل على صفحات الطباعة و PDF (نفس الدالة في receipt_print.py بالبرنامج):
+   ١) صفحة واحدة إن وسعت؛ وإن زاد قليلاً يُصغَّر الخط والمسافات درجة أو درجتين بدل أن يفيض لصفحة ثانية.
+   ٢) إن طال فعلاً: كل صفحة بإطارها الكامل (الترويسة + بيانات الوصل + رأس الجدول + الهواتف)
+      وبقية المواد في الصفحة التالية، والمجموع والصافي والشكر في الصفحة الأخيرة فقط. */
+function receiptPages(src, host, width, height) {
+  const table = src.querySelector('table');
+  const rows = Array.from(table.tBodies[0] ? table.tBodies[0].rows : []);
+  const top = [], lastOnly = [], every = [];
+  let after = false;
+  Array.from(src.children).forEach(function (el) {
+    if (el === table) { after = true; return; }
+    if (!after) top.push(el);
+    else (el.classList.contains('signs') ? every : lastOnly).push(el);
+  });
+  function make(level) {
+    const s = document.createElement('div');
+    s.className = src.className + ' sheet' + (level ? ' c' + level : '');
+    s.style.width = width; s.style.height = height;
+    top.forEach(function (el) { s.appendChild(el.cloneNode(true)); });
+    const t = table.cloneNode(false);
+    if (table.tHead) t.appendChild(table.tHead.cloneNode(true));
+    const body = t.appendChild(document.createElement('tbody'));
+    s.appendChild(t);
+    s.appendChild(document.createElement('div')).className = 'grow';
+    const end = s.appendChild(document.createElement('div'));
+    end.className = 'pend';
+    host.appendChild(s);
+    return { s: s, body: body, end: end };
+  }
+  function setEnd(p, last, numbered) {
+    p.end.innerHTML = '';
+    if (last) lastOnly.forEach(function (el) { p.end.appendChild(el.cloneNode(true)); });
+    if (numbered) {
+      const no = p.end.appendChild(document.createElement('div'));
+      no.className = 'pgno'; no.setAttribute('data-last', last ? '1' : '');
+      no.textContent = 'صفحة 9 من 9 — يتبع في الصفحة التالية';   // مكان الرقم؛ يُكتب بعد معرفة العدد
+    }
+    every.forEach(function (el) { p.end.appendChild(el.cloneNode(true)); });
+  }
+  function over(p) {
+    const box = p.s.getBoundingClientRect(), cs = getComputedStyle(p.s);
+    const limit = box.bottom - parseFloat(cs.paddingBottom) - parseFloat(cs.borderBottomWidth);
+    return p.end.getBoundingClientRect().bottom > limit + 0.5;
+  }
+  function fill(p, i) {
+    for (; i < rows.length; i++) {
+      p.body.appendChild(rows[i].cloneNode(true));
+      if (over(p)) { p.body.removeChild(p.body.lastChild); break; }
+    }
+    return i;
+  }
+  let pages = [];
+  for (const level of [0, 1, 2]) {                       // ١) صفحة واحدة
+    host.innerHTML = '';
+    const p = make(level); setEnd(p, true, false);
+    if (fill(p, 0) === rows.length && !over(p)) { pages = [p]; break; }
+  }
+  if (!pages.length) {                                    // ٢) عدة صفحات، كل صفحة بإطار كامل
+    host.innerHTML = '';
+    let i = 0;
+    while (pages.length < 60) {
+      const p = make(1); setEnd(p, true, true);              // عدة صفحات: الدرجة المضغوطة الأولى (مقروءة وأقل صفحات)
+      let j = fill(p, i);
+      if (j === rows.length) { pages.push(p); break; }
+      setEnd(p, false, true); j = fill(p, j);
+      if (j === rows.length && j - i > 1) { p.body.removeChild(p.body.lastChild); j--; }   // مادة واحدة على الأقل مع المجموع
+      if (j === i) { p.body.appendChild(rows[i].cloneNode(true)); j++; }                    // سطر أطول من صفحة: لا نعلق
+      pages.push(p); i = j;
+    }
+  }
+  pages.forEach(function (p, k) {
+    const no = p.end.querySelector('.pgno');
+    if (no) no.textContent = 'صفحة ' + (k + 1) + ' من ' + pages.length +
+      (no.getAttribute('data-last') ? '' : ' — يتبع في الصفحة التالية');
+  });
+  // الصفحة الأخيرة (أو الوحيدة) بطول محتواها مثل الوصل المعتاد، لا إطار طويل فارغ
+  if (pages.length) pages[pages.length - 1].s.style.height = 'auto';
+  return pages.length;
+}
+const PAGE_COUNT = receiptPages(document.getElementById('receipt'), document.getElementById('pages'), '132mm', '193mm');
+function showPages(doc) { const h = doc.getElementById('pages'); h.style.visibility = 'visible'; h.style.height = 'auto'; h.style.overflow = 'visible'; }
+// PDF بنفس الطباعة: كل صفحة A5 صورة مستقلة بإطارها الكامل
 async function makePdf() {
-  const el = document.getElementById('receipt');
-  const canvas = await html2canvas(el, { scale: 2, backgroundColor: '#ffffff', useCORS: true });
   const pdf = new window.jspdf.jsPDF({ unit: 'mm', format: 'a5', orientation: 'portrait' });
-  const margin = 8, w = 148 - margin * 2, pxPerMm = canvas.width / w;
-  const slice = Math.floor((210 - margin * 2) * pxPerMm);
-  for (let y = 0, first = true; y < canvas.height; y += slice, first = false) {
-    const h = Math.min(slice, canvas.height - y), part = document.createElement('canvas');
-    part.width = canvas.width; part.height = h;
-    part.getContext('2d').drawImage(canvas, 0, y, canvas.width, h, 0, 0, canvas.width, h);
-    if (!first) pdf.addPage();
-    pdf.addImage(part.toDataURL('image/jpeg', 0.92), 'JPEG', margin, margin, w, h / pxPerMm);
+  const margin = 8, w = 148 - margin * 2;
+  const sheets = Array.from(document.querySelectorAll('#pages .sheet'));
+  for (let k = 0; k < sheets.length; k++) {
+    const canvas = await html2canvas(sheets[k], { scale: 2, backgroundColor: '#ffffff', useCORS: true,
+      onclone: showPages });
+    if (k) pdf.addPage();
+    pdf.addImage(canvas.toDataURL('image/jpeg', 0.92), 'JPEG', margin, margin, w, canvas.height * w / canvas.width);
   }
   return pdf.output('blob');
 }
