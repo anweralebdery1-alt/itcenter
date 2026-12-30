@@ -46,6 +46,7 @@ Examples:
 ماطور ماي صغير -> mini water pump
 بورد للتوصيل بدون لحام -> breadboard
 ورق مثقب للحام -> perfboard
+شي يحس اذا اكو مطر -> rain sensor
 Reply with one line per numbered line: "<number>: phrase | phrase" or "<number>: -"."""
 
 

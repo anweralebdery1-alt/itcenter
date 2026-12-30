@@ -1019,7 +1019,17 @@ def rescue(lines, scope='admin', entries=None, timeout=90.0):
             found = search(bare, scope, entries, semantic=False)    # «arduino camera module» ← camera module
         if found.guessed:
             # عبارة النموذج إنكليزية سليمة: تصحيحها الإملائي («solderless» ← solder) يعطي قطعاً خطأ
-            found = Found(found.query, [], [], found.missing, found.split)
+            return Found(found.query, [], [], found.missing, found.split)
+        # القطعة يجب أن تحمل كلمة من الوصف لا الموديل وحده: «rain sensor dht11» (موديل اخترعه النموذج)
+        # لا تعني DHT11 — نعيد البحث بلا الموديلات («rain sensor»)
+        words = [g for g in found.query.groups if g.kind in ('word', 'intent')]
+        if words and found.matches:
+            keep = [m for m in found.matches if any(g.alts & m.entry.words for g in words)]
+            if not keep:
+                plain = ' '.join(w for w in phrase.split() if not (re.search(r'\d', w) and re.search(r'[a-z]', w)))
+                if plain and plain != phrase:
+                    return look(plain)
+            found = Found(found.query, keep, found.near, found.missing, found.split)
         return found
     return [None if phrases is None else [(ph, look(ph)) for ph in phrases] for phrases in understood]
 

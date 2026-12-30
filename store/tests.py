@@ -2446,6 +2446,17 @@ class StudentListAndLocalLLMTests(TestCase):
         from .models import BotThought
         self.assertTrue(BotThought.objects.filter(parts__contains='battery holder').exists())
 
+    def test_invented_model_code_does_not_win(self):
+        from unittest import mock
+        from . import brain, llm
+        rain = Product.objects.create(name='Rain Drop Sensor Module | حساس مطر', sku='88', quantity=4, sell_price=1500, reviewed=True)
+        Product.objects.create(name='DHT11 Temperature & Humidity Sensor | حساس حرارة ورطوبة DHT11', sku='16', quantity=4,
+                               sell_price=3500, reviewed=True)
+        with mock.patch.object(llm, 'available', return_value=True), \
+                mock.patch.object(llm, 'ask', return_value=[['rain sensor dht11']]):
+            (phrase, found), = brain.rescue(['شي يحس اذا اكو مطر'], 'public')[0]
+        self.assertEqual(found.matches[0].entry.pk, rain.pk)
+
     def test_admin_think_endpoint_and_query(self):
         from unittest import mock
         from . import llm
