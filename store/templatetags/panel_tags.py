@@ -70,13 +70,13 @@ _ICONS = {
 # أيقونة كل قسم (اسم كلاس النموذج)
 MODEL_ICONS = {
     'Product': 'package', 'ProductReview': 'tag', 'StockCheckLink': 'cards', 'Category': 'folder', 'StockMove': 'arrows',
-    'MobilePos': 'phone', 'Order': 'receipt', 'ChatThread': 'chat', 'PartsAssistant': 'bot', 'SaleReservation': 'clock', 'Customer': 'users',
+    'MobilePos': 'receipt', 'Order': 'receipt', 'ChatThread': 'chat', 'PartsAssistant': 'bot', 'SaleReservation': 'clock', 'Customer': 'users',
     'Review': 'star', 'PushSubscription': 'bell', 'IotPayment': 'receipt', 'IotAccount': 'user', 'IotPlan': 'tag', 'Channel': 'cards', 'IotSettings': 'settings', 'PhoneOTP': 'key',
     'Course': 'cap', 'CourseRegistration': 'clipboard', 'CourseReview': 'star',
     'EducationalVideo': 'video', 'DownloadableFile': 'download',
     'GraduationProject': 'briefcase', 'ProjectHelpRequest': 'help',
     'SiteSettings': 'settings', 'SiteSection': 'layout', 'TeamMember': 'user',
-    'PosDevice': 'monitor', 'PosEvent': 'sync', 'AppRelease': 'cloud', 'MobilePosProfile': 'phone', 'PartnerStore': 'link',
+    'PosDevice': 'monitor', 'PosEvent': 'sync', 'AppRelease': 'cloud', 'MobilePosProfile': 'receipt', 'PartnerStore': 'link',
     'User': 'user', 'Group': 'shield',
 }
 
@@ -115,7 +115,7 @@ def pn_iqd(value):
 
 
 def pos_enabled(user):
-    """له حساب بيع بالهاتف مفعّل ← تظهر له أزرار «أضف للبيع»."""
+    """له حساب بيع مباشر مفعّل ← تظهر له أزرار «أضف للبيع»."""
     if not (user and user.is_authenticated and user.is_active):
         return False
     from store.models import MobilePosProfile
@@ -123,7 +123,7 @@ def pos_enabled(user):
 
 
 def assistant_widget_html(request, context_name, csrf_token, base=18):
-    """زر مساعد القطع الطافي (لوحة الإدارة وصفحة البيع بالهاتف) — يحمّل panel/assistant.js بإعداداته."""
+    """زر مساعد القطع الطافي (لوحة الإدارة وصفحة البيع المباشر) — يحمّل panel/assistant.js بإعداداته."""
     from django.templatetags.static import static
     from django.urls import reverse
     from store.parts_assistant import _allowed

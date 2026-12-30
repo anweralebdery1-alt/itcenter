@@ -56,7 +56,7 @@
         <div id="user-tools" class="pn-tools">
             {% block welcome-msg %}{% endblock %}
             {% block userlinks %}
-                <a class="pn-iconbtn" href="/pos/" target="_blank" title="البيع من الهاتف">{% pn_icon 'phone' 19 %}<span class="pn-hide-sm">البيع بالهاتف</span></a>
+                <a class="pn-iconbtn" href="/pos/" target="_blank" title="البيع المباشر (بيع ووصولات — من الهاتف أو الحاسبة)">{% pn_icon 'receipt' 19 %}<span class="pn-hide-sm">البيع المباشر</span></a>
                 {% if site_url %}<a class="pn-iconbtn" href="{{ site_url }}" target="_blank" title="{% translate 'View site' %}">{% pn_icon 'store' 19 %}<span class="pn-hide-sm">الموقع</span></a>{% endif %}
                 {% include "admin/color_theme_toggle.html" %}
                 <details class="pn-user">

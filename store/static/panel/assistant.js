@@ -1,7 +1,7 @@
-/* مساعد القطع — زر طافي في لوحة الإدارة وصفحة البيع بالهاتف.
+/* مساعد القطع — زر طافي في لوحة الإدارة وصفحة البيع المباشر.
  *
  * - يصعد فوق لوحة المفاتيح (visualViewport) فيبقى ظاهراً وأنت تكتب في أي حقل.
- * - اضغط على أي قطعة في النتائج فتُضاف لسلة البيع بالهاتف:
+ * - اضغط على أي قطعة في النتائج فتُضاف لسلة البيع المباشر:
  *     · داخل صفحة البيع (/pos/) مباشرة للنافذة المفتوحة (window.pawAddToSale)،
  *     · وفي لوحة الإدارة لنفس السلة المحفوظة بالمتصفح (localStorage «pos_carts»)
  *       فتجدها عند فتح البيع، وتتحدّث فوراً إن كانت صفحة البيع مفتوحة بتبويب آخر.
@@ -157,7 +157,7 @@
     '<button type="button" class="paw-fab" aria-label="مساعد القطع" title="مساعد القطع — اسأل عن قطعة">' + BOT_SVG + '<span class="paw-dot"></span></button>' +
     '<div class="paw-panel" role="dialog" aria-label="مساعد القطع">' +
       '<div class="paw-head"><b>🤖 مساعد القطع</b><span class="sp"></span>' +
-        (CFG.pos ? '<a class="paw-hb paw-cart" data-cart href="/pos/" title="سلة البيع بالهاتف">🧾 <span data-cc>0</span></a>' : '') +
+        (CFG.pos ? '<a class="paw-hb paw-cart" data-cart href="/pos/" title="سلة البيع المباشر">🧾 <span data-cc>0</span></a>' : '') +
         (CFG.ctx === 'admin' && CFG.page ? '<a class="paw-hb" data-full href="' + esc(CFG.page) + '" title="الصفحة الكاملة (جدول القائمة، الطباعة، واتساب)">⤢</a>' : '') +
         '<button type="button" class="paw-hb" data-new title="محادثة جديدة">⟲</button>' +
         '<button type="button" class="paw-hb" data-close title="إغلاق (Esc)">✕</button></div>' +
@@ -406,7 +406,7 @@
     log.innerHTML = '';
     var box = el('<div class="paw-bot"><div class="paw-note">هلا! شنو تحتاج؟</div>' +
       '<div>اكتب اسم القطعة أو وصفها أو فائدتها، أو رقم الحافظة، أو الصق قائمة مواد بأعدادها.' +
-      (CFG.pos ? ' <b>اضغط على أي قطعة فتُضاف لسلة البيع بالهاتف.</b>' : '') + '</div>' +
+      (CFG.pos ? ' <b>اضغط على أي قطعة فتُضاف لسلة البيع المباشر.</b>' : '') + '</div>' +
       '<div class="paw-chips">' +
         '<button type="button" class="paw-chip" data-ask="حساس حرارة ورطوبة">حساس حرارة ورطوبة</button>' +
         '<button type="button" class="paw-chip" data-ask="شي يقيس المسافة">شي يقيس المسافة</button>' +
@@ -578,7 +578,7 @@
     var avail = lines.filter(function (x) { return x.q > 0; });
     if (CFG.pos && avail.length) {
       // تجهيز: كل المتوفر بنافذة بيع ثم صفحة البيع والسلة مفتوحة
-      var prep = el('<button type="button" class="paw-btn add" title="كل المتوفر بنافذة بيع ثم فتح البيع بالهاتف">🛒 تجهيز البيع (' + avail.length + ')</button>');
+      var prep = el('<button type="button" class="paw-btn add" title="كل المتوفر بنافذة بيع ثم فتح البيع المباشر">🛒 تجهيز البيع (' + avail.length + ')</button>');
       prep.addEventListener('click', function () {
         var r = prepare(avail.map(function (x) { return { it: x.it, qty: x.q, price: x.it.price }; }));
         if (r.ok) { say('جُهّز ' + r.items + ' مادة (' + r.pieces + ' قطعة)' + (r.fresh ? ' بنافذة بيع جديدة' : '')); prep.disabled = true; }

@@ -67,7 +67,7 @@ urlpatterns = [
     path('chat/state/', chat.chat_state, name='chat_state'),
     path('chat/send/', chat.chat_send, name='chat_send'),
     path('chat/mode/', chat.chat_mode, name='chat_mode'),
-    # البيع من الهاتف (أنور ومهند) — يكتب أحداث البرنامج نفسها
+    # البيع المباشر (أنور ومهند) — يكتب أحداث البرنامج نفسها
     path('pos/', mobile_pos.pos_home, name='mobile_pos'),
     path('pos/manifest.webmanifest', mobile_pos.pos_manifest, name='mobile_pos_manifest'),
     path('pos/receipt/<uuid:sale_uuid>/', mobile_pos.pos_receipt, name='mobile_pos_receipt'),
@@ -79,6 +79,8 @@ urlpatterns = [
     path('r/<uuid:sale_uuid>/', mobile_pos.public_receipt, name='public_receipt'),
     path('iot/', include('iot.urls')),
     path('pos/api/sales/', mobile_pos.api_sales, name='mobile_pos_sales'),
+    path('pos/api/customers/', mobile_pos.api_customers, name='mobile_pos_customers'),
+    path('pos/api/orders/', mobile_pos.api_orders, name='mobile_pos_orders'),
     path('pos/api/projects/', mobile_pos.api_projects, name='mobile_pos_projects'),
     path('pos/api/projects/save/', mobile_pos.api_project_save, name='mobile_pos_project_save'),
     path('pos/api/projects/payment/', mobile_pos.api_project_payment, name='mobile_pos_project_payment'),

@@ -1201,7 +1201,7 @@ def _mobile_device_id():
 
 
 class MobilePosProfile(models.Model):
-    """حساب بيع من الهاتف (صفحة /pos/). يكتب الوصولات والمشاريع بنفس صيغة أحداث
+    """حساب البيع المباشر (صفحة /pos/ — من الهاتف أو الحاسبة). يكتب الوصولات والمشاريع بنفس صيغة أحداث
     البرنامج، فتظهر على الحاسبتين كأنها من جهاز ثالث. لكل حساب بادئة وصولات خاصة."""
     user = models.OneToOneField(User, on_delete=models.CASCADE, related_name='mobile_pos',
                                 verbose_name='حساب الدخول')
@@ -1216,8 +1216,8 @@ class MobilePosProfile(models.Model):
     is_active = models.BooleanField(default=True, verbose_name='مفعّل')
 
     class Meta:
-        verbose_name = 'حساب بيع بالهاتف'
-        verbose_name_plural = 'حسابات البيع بالهاتف'
+        verbose_name = 'حساب بيع مباشر'
+        verbose_name_plural = 'حسابات البيع المباشر'
 
     def __str__(self):
         return f'{self.pos_username} ({self.receipt_prefix})'

@@ -220,7 +220,7 @@
     return window.pawAddItem(x, qty);
   }
   function saleToast(r, what) {
-    if (r.ok) pnToast((what || 'أُضيف لسلة البيع') + (r.added > 1 ? ' ×' + r.added : '') + ' (بالسلة ' + r.inCart + ') — افتح «البيع بالهاتف»', 'ok');
+    if (r.ok) pnToast((what || 'أُضيف لسلة البيع') + (r.added > 1 ? ' ×' + r.added : '') + ' (بالسلة ' + r.inCart + ') — افتح «البيع المباشر»', 'ok');
     else pnToast(r.msg || 'تعذّرت الإضافة', 'bad');
   }
   function lineCount(text) { return text.split('\n').filter(function (l) { return l.trim(); }).length; }
@@ -408,7 +408,7 @@
           '<div class="pa-meta">' + metaBadges(it, it.confidence) + '</div></div>' +
           '<div class="pa-price">' + (it.price ? fmt(it.price) + ' <small>د.ع</small>' : '—') + '</div>' +
           '<div class="pa-acts">' +
-            (POS ? '<button type="button" class="pn-btn pn-btn-sm pa-add" data-s title="أضف لسلة البيع بالهاتف"' + (it.stock > 0 ? '' : ' disabled') + '>＋ للبيع</button>' : '') +
+            (POS ? '<button type="button" class="pn-btn pn-btn-sm pa-add" data-s title="أضف لسلة البيع المباشر"' + (it.stock > 0 ? '' : ' disabled') + '>＋ للبيع</button>' : '') +
             '<button type="button" class="pn-btn pn-btn-sm" data-c title="نسخ الاسم والسعر">{% pn_icon "copy" 14 %}</button>' +
             '<a class="pn-btn pn-btn-sm" href="' + esc(it.url) + '" target="_blank" rel="noopener" title="صفحة القطعة بالموقع">{% pn_icon "external" 14 %}</a>' +
             '<a class="pn-btn pn-btn-sm" href="' + esc(it.admin) + '" target="_blank" rel="noopener" title="تعديل القطعة">{% pn_icon "edit" 14 %}</a>' +
@@ -475,7 +475,7 @@
       '<a class="pn-btn" data-act="wa" target="_blank" rel="noopener">{% pn_icon "wa" 16 %} واتساب</a>' +
       '<button type="button" class="pn-btn" data-act="print">{% pn_icon "print" 16 %} طباعة / PDF</button>' +
       '<button type="button" class="pn-btn" data-act="tsv">{% pn_icon "grid" 16 %} نسخ كجدول Excel</button>' +
-      (POS ? '<button type="button" class="pn-btn pa-add" data-act="prep" title="كل المتوفر بنافذة بيع ثم فتح البيع بالهاتف">🛒 تجهيز البيع بالهاتف</button>' +
+      (POS ? '<button type="button" class="pn-btn pa-add" data-act="prep" title="كل المتوفر بنافذة بيع ثم فتح البيع المباشر">🛒 تجهيز البيع المباشر</button>' +
              '<button type="button" class="pn-btn" data-act="sale" title="إضافة المتوفر لنافذة البيع الحالية بدون الانتقال">＋ للسلة الحالية</button>' : '') +
       '<label class="pa-chk"><input type="checkbox" data-opt="alts" checked> البدائل في الرسالة</label>' +
       '</div>');
@@ -716,7 +716,7 @@
           var r = toSale(it, q, l.unit);
           if (r.ok) { ok++; pieces += r.added; } else fail++;
         });
-        if (ok) pnToast('أُضيف ' + ok + ' مادة (' + pieces + ' قطعة) لسلة البيع بالهاتف' + (fail ? ' — تعذّر ' + fail : ''), 'ok');
+        if (ok) pnToast('أُضيف ' + ok + ' مادة (' + pieces + ' قطعة) لسلة البيع المباشر' + (fail ? ' — تعذّر ' + fail : ''), 'ok');
         else pnToast(fail ? 'لم يُضف شيء — الكميات بالسلة مسبقاً أو نفدت' : 'لا يوجد متوفر للإضافة', 'bad');
       }
     });

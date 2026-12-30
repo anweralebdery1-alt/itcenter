@@ -936,7 +936,7 @@ class OnlineOrderFlowTests(TestCase):
 
 @override_settings(STATICFILES_STORAGE='django.contrib.staticfiles.storage.StaticFilesStorage')
 class MobilePosTests(TestCase):
-    """البيع من الهاتف يكتب أحداث البرنامج نفسها ويخصم المخزون."""
+    """البيع المباشر يكتب أحداث البرنامج نفسها ويخصم المخزون."""
 
     def setUp(self):
         from django.contrib.auth.models import User
@@ -1051,9 +1051,9 @@ class MobilePosTests(TestCase):
                                            'items': [{'u': str(self.p2.uuid), 'q': 1, 'p': 250}]}).json()
         row = self.client.get('/pos/api/sales/').json()['sales'][0]
         self.assertEqual(row['date'], '2026-11-20 09:30')
-        self.assertEqual(row['seller'], 'انور · هاتف انور')
+        self.assertEqual(row['seller'], 'انور · البيع المباشر')
         page = self.client.get(f"/pos/receipt/{d['uuid']}/")
-        self.assertContains(page, 'هاتف انور')
+        self.assertContains(page, 'انور · البيع المباشر')
         self.assertContains(page, '2026-11-20 09:30')
         home = self.client.get('/pos/')
         self.assertContains(home, 'AP-2')
@@ -2181,7 +2181,7 @@ class PartsAssistantTests(TestCase):
 
 @override_settings(STATICFILES_STORAGE='django.contrib.staticfiles.storage.StaticFilesStorage')
 class AssistantSaleHarmonyTests(TestCase):
-    """المساعد الطافي ↔ البيع بالهاتف: علامة التأكيد بالبطاقات، الإضافة للسلة، رابط القائمة، ونسخ معلومات الطلب."""
+    """المساعد الطافي ↔ البيع المباشر: علامة التأكيد بالبطاقات، الإضافة للسلة، رابط القائمة، ونسخ معلومات الطلب."""
 
     def setUp(self):
         from django.contrib.auth.models import User
@@ -2523,3 +2523,85 @@ class StudentListAndLocalLLMTests(TestCase):
         ChatMessage.objects.create(thread=thread, sender='customer', text='اوكي')
         with mock.patch.object(llm, 'available', return_value=True):
             self.assertIsNone(pilot_chat._llm_followup(args[0], args[1], 'شي نحط بيه البطاريات', []))
+
+
+class DirectSaleTests(MobilePosTests):
+    """البيع المباشر (هاتف أو حاسبة): تفاصيل الوصل، فلاتر الوصولات، الزبائن، وتجهيز طلبات الموقع."""
+
+    def test_page_renamed_and_has_desktop_layout(self):
+        html = self.client.get('/pos/').content.decode()
+        self.assertIn('البيع المباشر', html)
+        self.assertNotIn('بيع المحل', html)
+        for marker in ('id="t-orders"', 'class="sheet dock" id="cart"', 'id="rdock"', 'addMore()', 'receiptPdf(this)'):
+            self.assertIn(marker, html)
+        receipt = self._post('/pos/api/sale/', {'items': [{'u': str(self.p2.uuid), 'q': 1, 'p': 250}]}).json()
+        page = self.client.get(f"/pos/receipt/{receipt['uuid']}/").content.decode()
+        self.assertIn('window.makePdf', page)
+        self.assertIn('jspdf', page)
+
+    def test_receipt_detail_filters_and_customers(self):
+        a = self._post('/pos/api/sale/', {'buyer': 'علي', 'phone': '07701112222', 'discount': 50,
+                                          'items': [{'u': str(self.p2.uuid), 'q': 2, 'p': 250}]}).json()
+        self._post('/pos/api/sale/', {'buyer': 'علي حسن', 'phone': '07701112222', 'quote': True,
+                                      'items': [{'u': str(self.p1.uuid), 'q': 1, 'p': 1500}]})
+        self._post('/pos/api/sale/', {'buyer': 'قديم', 'phone': '07800000000', 'date': '2026-01-05T10:00',
+                                      'items': [{'u': str(self.p2.uuid), 'q': 1, 'p': 250}]})
+        sale = self.client.get(f"/pos/api/sale/{a['uuid']}/").json()['sale']
+        self.assertEqual((sale['total'], sale['discount'], sale['net']), (500, 50, 450))
+        self.assertIn('/r/', sale['link'])
+        self.assertEqual(sale['wa_phone'], '9647701112222')
+        today = self.client.get('/pos/api/sales/?day=today').json()
+        self.assertEqual((today['count'], today['sold'], today['sum']), (2, 1, 450))
+        self.assertEqual(self.client.get('/pos/api/sales/?day=all').json()['count'], 3)
+        self.assertEqual(self.client.get('/pos/api/sales/?day=all&kind=quote').json()['count'], 1)
+        people = {c['phone']: c for c in self.client.get('/pos/api/customers/').json()['customers']}
+        self.assertEqual(people['07701112222']['count'], 1)                 # عرض السعر لا يُعدّ شراءً
+        self.assertEqual(people['07701112222']['name'], 'علي حسن')            # آخر اسم
+        self.assertEqual(people['07800000000']['spent'], 250)
+
+    def _order(self, qty=3):
+        from .models import Order, OrderItem
+        from .pos_sync import record_online_order_moves
+        order = Order.objects.create(full_name='زبون الموقع', phone='0770 333 4444', province='النجف',
+                                     address='حي السعد', status='pending', subtotal=qty * 250, total=qty * 250 + 4000,
+                                     delivery_fee=4000)
+        OrderItem.objects.create(order=order, product=self.p2, product_sku='55', product_name='Visible part',
+                                 price=250, quantity=qty, line_total=qty * 250)
+        record_online_order_moves(order)
+        return order
+
+    def test_prepare_website_order_moves_only_the_difference(self):
+        order = self._order(3)
+        self.p2.refresh_from_db()
+        self.assertEqual(self.p2.quantity, 7)                                  # خُصم لحظة الطلب
+        orders = self.client.get('/pos/api/orders/').json()['orders']
+        self.assertEqual([o['id'] for o in orders], [order.id])
+        self.assertEqual(orders[0]['items'][0]['u'], str(self.p2.uuid))
+        # الزبون أخذ 2 فقط ← يرجع 1 للمخزن، ولا خصم ثانٍ
+        r = self._post('/pos/api/sale/', {'order_uuid': str(order.uuid), 'buyer': 'زبون الموقع',
+                                          'items': [{'u': str(self.p2.uuid), 'q': 2, 'p': 250}]}).json()
+        self.assertTrue(r['ok'], r)
+        self.p2.refresh_from_db()
+        self.assertEqual(self.p2.quantity, 8)
+        order.refresh_from_db()
+        self.assertEqual((order.status, order.pos_receipt_no), ('prepared', r['receipt_no']))
+        self.assertEqual(self.client.get('/pos/api/orders/').json()['orders'], [])
+        sale = self.client.get(f"/pos/api/sale/{r['uuid']}/").json()['sale']
+        self.assertEqual(sale['online'], order.id)
+        # مرة ثانية: الطلب جُهّز
+        again = self._post('/pos/api/sale/', {'order_uuid': str(order.uuid),
+                                              'items': [{'u': str(self.p2.uuid), 'q': 1, 'p': 250}]})
+        self.assertEqual(again.status_code, 400)
+
+    def test_prepare_order_with_more_than_reserved_checks_stock(self):
+        order = self._order(3)                                                 # المتوفر بعد الحجز 7
+        r = self._post('/pos/api/sale/', {'order_uuid': str(order.uuid),
+                                          'items': [{'u': str(self.p2.uuid), 'q': 11, 'p': 250}]})
+        self.assertEqual(r.status_code, 400)                                   # الزيادة 8 > 7
+        ok = self._post('/pos/api/sale/', {'order_uuid': str(order.uuid),
+                                           'items': [{'u': str(self.p2.uuid), 'q': 10, 'p': 250}]}).json()
+        self.assertTrue(ok['ok'])
+        self.p2.refresh_from_db()
+        self.assertEqual(self.p2.quantity, 0)
+        self.assertEqual(self._post('/pos/api/sale/', {'order_uuid': str(order.uuid), 'quote': True,
+                                                       'items': [{'u': str(self.p2.uuid), 'q': 1, 'p': 1}]}).status_code, 400)

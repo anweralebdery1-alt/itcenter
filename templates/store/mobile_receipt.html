@@ -49,6 +49,8 @@
   .quote-note { text-align:center; font-size:12px; margin:0 0 10px; }
   .missing { max-width:420px; margin:60px auto; background:#fff; border-radius:12px; padding:24px; text-align:center; }
   @media print { .sellerbar { display:none; } .bar { display:none; } body { background:#fff; } .wrap { padding:0; } }
+  /* داخل إطار البيع المباشر لصنع PDF: الوصل فقط */
+  body.embed .bar, body.embed .sellerbar { display:none; } body.embed { background:#fff; } body.embed .wrap { padding:0; }
 </style>
 </head>
 <body>
@@ -56,16 +58,17 @@
 <div class="missing"><h2>الوصل غير متوفر</h2><p>ربما أُلغي، أو لم يصل بعد من حاسبة المحل — جرّب بعد قليل.</p>
   <p><a href="/">مركز آي تي للتطوير والتدريب</a></p></div>
 {% else %}
-<div class="bar">
-  <button class="ok" onclick="shareImage()">📤 مشاركة صورة</button>
+<div class="bar" id="bar">
+  <button class="ok" onclick="pdfButton(this)">📄 PDF</button>
+  <button onclick="shareImage()">📤 صورة</button>
   {% if not public %}
   <a href="https://wa.me/{{ wa_phone }}?text={{ wa_text|urlencode }}" id="wa" target="_blank" rel="noopener">💬 واتساب{% if wa_phone %} الزبون{% endif %}</a>
   {% endif %}
-  <button onclick="window.print()">🖨 طباعة / PDF</button>
+  <button onclick="window.print()">🖨 طباعة</button>
   {% if not public %}
   <a href="/pos/?edit={{ sale.uuid }}" class="warn">✏️ تعديل</a>
   <button class="bad" onclick="voidSale()">🗑 {% if quote %}حذف{% else %}إلغاء الوصل{% endif %}</button>
-  <a href="/pos/">🛒 بيع</a>
+  <a href="/pos/">↩ البيع المباشر</a>
   {% endif %}
 </div>
 <div class="wrap">
@@ -99,7 +102,40 @@
   </div>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <script>
+const QS = new URLSearchParams(location.search);
+if (QS.get('embed')) document.body.classList.add('embed');
+const PDF_NAME = '{% if quote %}عرض-سعر{% else %}وصل{% endif %}-{{ sale.receipt_no|escapejs }}.pdf';
+// PDF بنفس تصميم الوصل المطبوع (A5): صورة الوصل مقسّمة على الصفحات إن طال
+async function makePdf() {
+  const el = document.getElementById('receipt');
+  const canvas = await html2canvas(el, { scale: 2, backgroundColor: '#ffffff', useCORS: true });
+  const pdf = new window.jspdf.jsPDF({ unit: 'mm', format: 'a5', orientation: 'portrait' });
+  const margin = 8, w = 148 - margin * 2, pxPerMm = canvas.width / w;
+  const slice = Math.floor((210 - margin * 2) * pxPerMm);
+  for (let y = 0, first = true; y < canvas.height; y += slice, first = false) {
+    const h = Math.min(slice, canvas.height - y), part = document.createElement('canvas');
+    part.width = canvas.width; part.height = h;
+    part.getContext('2d').drawImage(canvas, 0, y, canvas.width, h, 0, 0, canvas.width, h);
+    if (!first) pdf.addPage();
+    pdf.addImage(part.toDataURL('image/jpeg', 0.92), 'JPEG', margin, margin, w, h / pxPerMm);
+  }
+  return pdf.output('blob');
+}
+window.makePdf = makePdf;
+async function pdfButton(btn) {
+  const label = btn.textContent; btn.disabled = true; btn.textContent = '⏳';
+  try {
+    const file = new File([await makePdf()], PDF_NAME, { type: 'application/pdf' });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      try { await navigator.share({ files: [file], title: PDF_NAME }); return; } catch (e) { if (e.name === 'AbortError') return; }
+    }
+    const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = PDF_NAME; a.click();
+  } catch (e) { alert('تعذّر تجهيز PDF: ' + (e.message || e)); }
+  finally { btn.disabled = false; btn.textContent = label; }
+}
+if (QS.get('print')) window.addEventListener('load', () => setTimeout(() => window.print(), 300));
 {% if not public %}
 async function voidSale() {
   const msg = {% if quote %}'حذف عرض السعر {{ sale.receipt_no|escapejs }}؟ (لا أثر له على المخزن)'{% else %}'إلغاء الوصل {{ sale.receipt_no|escapejs }} وإرجاع كمياته للمخزن؟'{% endif %};

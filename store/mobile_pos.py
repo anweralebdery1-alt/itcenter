@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""البيع من الهاتف (/pos/): بيع ووصل، الوصولات، والمشاريع.
+"""البيع المباشر (/pos/) — من الهاتف أو الحاسبة: بيع ووصل، الوصولات، طلبات الموقع، الزبائن، والمشاريع.
 
 لا جداول جديدة للوصولات والمشاريع على السيرفر: الهاتف يكتب أحداثاً بنفس صيغة
 برنامج الأوفلاين تماماً (sale · stock_move · project · project_payment) في
@@ -16,10 +16,11 @@ from django.db import transaction
 from django.http import Http404, HttpResponseForbidden, JsonResponse
 from django.shortcuts import render
 from django.utils import timezone
+from django.views.decorators.clickjacking import xframe_options_sameorigin
 from django.views.decorators.http import require_GET, require_POST
 
-from .models import MobilePosProfile, PosDevice, PosEvent, Product, SiteSettings
-from .pos_sync import _materialize
+from .models import MobilePosProfile, Order, PosDevice, PosEvent, Product, SiteSettings
+from .pos_sync import OPEN_ORDER_STATUSES, _materialize
 
 LOGIN_URL = '/admin/login/'
 
@@ -84,16 +85,16 @@ def _profile(request):
 
 
 def _profile_required(view):
-    """دخول بحساب لوحة الإدارة + حساب بيع بالهاتف مفعّل."""
+    """دخول بحساب لوحة الإدارة + حساب بيع مباشر مفعّل."""
     @login_required(login_url=LOGIN_URL)
     def wrapper(request, *args, **kwargs):
         profile = _profile(request)
         if not profile:
             if request.path.startswith('/pos/api/'):
-                return JsonResponse({'ok': False, 'error': 'لا يوجد حساب بيع بالهاتف لهذا المستخدم'},
+                return JsonResponse({'ok': False, 'error': 'لا يوجد حساب بيع مباشر لهذا المستخدم'},
                                     status=403)
             return HttpResponseForbidden(
-                'لا يوجد حساب بيع بالهاتف لهذا المستخدم. أضفه من لوحة الإدارة ← حسابات البيع بالهاتف.')
+                'لا يوجد حساب بيع مباشر لهذا المستخدم. أضفه من لوحة الإدارة ← حسابات البيع المباشر.')
         request.pos_profile = profile
         return view(request, *args, **kwargs)
     wrapper.__name__ = view.__name__
@@ -163,6 +164,14 @@ def _sale_state(sale_uuid):
     return sale
 
 
+def _is_uuid(value):
+    try:
+        uuid_module.UUID(str(value))
+        return True
+    except (TypeError, ValueError):
+        return False
+
+
 def _parse_lines(lines):
     """[{u, q, p}] → {product_uuid: {qty, price}} أو رسالة خطأ."""
     wanted = {}
@@ -219,7 +228,7 @@ def _receipt_context(request, sale, public=False):
 def _device_names():
     """اسم مقروء لكل جهاز: الحاسبات من «أجهزة نقاط البيع»، والهواتف من حساباتها."""
     names = dict(PosDevice.objects.values_list('device_id', 'name'))
-    names.update({p.device_id: f'هاتف {p.pos_username}' for p in MobilePosProfile.objects.all()})
+    names.update({p.device_id: 'البيع المباشر' for p in MobilePosProfile.objects.all()})
     names['website'] = 'الموقع'
     return names
 
@@ -294,6 +303,7 @@ def pos_home(request):
     })
 
 
+@xframe_options_sameorigin          # صفحة البيع تصنع منه PDF بإطار مخفي من نفس الموقع
 @_profile_required
 def pos_receipt(request, sale_uuid):
     sale = _sale_state(sale_uuid)
@@ -347,16 +357,32 @@ def api_sale(request):
     wanted, error = _parse_lines(data.get('items'))
     if error:
         return JsonResponse({'ok': False, 'error': error}, status=400)
+    order_uuid = str(data.get('order_uuid') or '').strip()
+    if order_uuid and quote:
+        return JsonResponse({'ok': False, 'error': 'طلب الموقع لا يُصدر كعرض سعر'}, status=400)
 
     with transaction.atomic():
         profile = MobilePosProfile.objects.select_for_update().get(pk=profile.pk)
+        # طلب من الموقع يُجهَّز (كبرنامج الأوفلاين): كمياته خُصمت لحظة الطلب، فنخصم الزيادة فقط
+        # ونُرجع ما نقص أو حُذف. المحجوز يُحسب من الطلب نفسه على السيرفر لا من الهاتف.
+        order, reserved = None, {}
+        if order_uuid:
+            order = (Order.objects.select_for_update().filter(uuid=order_uuid).first()
+                     if _is_uuid(order_uuid) else None)
+            if not order or order.status not in OPEN_ORDER_STATUSES or order.prepared_at:
+                return JsonResponse({'ok': False, 'error': 'الطلب غير موجود أو جُهّز/أُلغي مسبقاً'}, status=400)
+            for item in order.items.select_related('product'):
+                if item.product_id and not order.stock_released:
+                    key = str(item.product.uuid)
+                    reserved[key] = reserved.get(key, 0) + int(item.quantity or 0)
         products = {str(p.uuid): p for p in Product.objects.select_for_update().filter(
             uuid__in=list(wanted), deleted_at__isnull=True)}
         for product_uuid, entry in wanted.items():
             product = products.get(product_uuid)
             if not product:
                 return JsonResponse({'ok': False, 'error': 'منتج غير موجود (ربما حُذف)'}, status=400)
-            if not quote and int(product.quantity or 0) < entry['qty']:
+            need = entry['qty'] - reserved.get(product_uuid, 0)
+            if not quote and need > 0 and int(product.quantity or 0) < need:
                 return JsonResponse({'ok': False, 'error':
                                      f'الكمية المتوفرة للمنتج {product.name} أقل من المطلوب '
                                      f'(المتوفر {int(product.quantity or 0)})'}, status=400)
@@ -371,6 +397,7 @@ def api_sale(request):
         sale_uuid = _new_uuid()
         total = 0.0
         payload_items = []
+        left = dict(reserved)
         for product_uuid, entry in wanted.items():
             product = products[product_uuid]
             total += entry['price'] * entry['qty']
@@ -379,8 +406,18 @@ def api_sale(request):
                 'sku': product.sku or '', 'name': product.name,
                 'price': float(entry['price']), 'quantity': int(entry['qty']),
             })
-            if not quote:
-                _move(profile, product_uuid, -int(entry['qty']), 'sale', sale_uuid, None, now)
+            if quote:
+                continue
+            delta = left.pop(product_uuid, 0) - int(entry['qty'])
+            if delta < 0:
+                _move(profile, product_uuid, delta, 'sale', sale_uuid, None, now)
+            elif delta > 0:
+                _move(profile, product_uuid, delta, 'online_order_cancel', sale_uuid,
+                      f'نقص عن طلب الموقع #{order.id}', now)
+        for product_uuid, qty in left.items():          # مواد الطلب التي لم يأخذها الزبون
+            if qty > 0:
+                _move(profile, product_uuid, qty, 'online_order_cancel', sale_uuid,
+                      f'حُذف من طلب الموقع #{order.id}', now)
 
         payload = {
             'uuid': sale_uuid, 'receipt_no': receipt_no, 'buyer': buyer,
@@ -390,7 +427,16 @@ def api_sale(request):
         }
         if quote:
             payload['is_quote'] = True
+        if order:
+            payload['online_order_uuid'] = str(order.uuid)
+            payload['online_order_id'] = order.id
         _emit(profile, 'sale', sale_uuid, 'insert', payload, now)
+        if order:
+            # نفس حدث البرنامج: يصبح الطلب «تم التجهيز» بالموقع وتسحبه الحاسبتان
+            _emit(profile, 'online_order', str(order.uuid), 'prepare', {
+                'order_uuid': str(order.uuid), 'order_id': order.id, 'sale_uuid': sale_uuid,
+                'receipt_no': receipt_no, 'prepared_at': now, 'device_id': profile.device_id,
+            }, now)
 
     return JsonResponse({'ok': True, 'uuid': sale_uuid, 'receipt_no': receipt_no})
 
@@ -419,11 +465,17 @@ def api_sale_get(request, sale_uuid):
         line = lines.setdefault(key, {'u': key, 'n': item.get('name') or '', 's': item.get('sku') or '',
                                       'p': _num(item.get('price')), 'q': 0})
         line['q'] += int(_num(item.get('quantity')))
+    total = _num(sale.get('total'))
+    discount = _num(sale.get('discount'))
+    ctx = _receipt_context(request, sale)
     return JsonResponse({'ok': True, 'sale': {
         'uuid': sale.get('uuid'), 'no': sale.get('receipt_no') or '', 'buyer': sale.get('buyer') or '',
-        'phone': sale.get('phone') or '', 'discount': _num(sale.get('discount')),
-        'date': str(sale.get('date') or '').replace(' ', 'T')[:16],
+        'phone': sale.get('phone') or '', 'discount': discount, 'total': total, 'net': total - discount,
+        'date': str(sale.get('date') or '').replace(' ', 'T')[:16], 'date_s': str(sale.get('date') or ''),
         'quote': bool(sale.get('is_quote')), 'lines': list(lines.values()),
+        'seller': ctx['seller'], 'edited': bool(sale.get('edited_at')),
+        'online': sale.get('online_order_id') or '', 'link': ctx['public_link'],
+        'wa_phone': ctx['wa_phone'], 'wa_text': ctx['wa_text'],
     }})
 
 
@@ -529,6 +581,8 @@ def api_sale_void(request):
 def api_sales(request):
     """الوصولات (من الحاسبتين والهاتف) — الأحدث أولاً."""
     query = str(request.GET.get('q') or '').strip()
+    day = str(request.GET.get('day') or '')
+    kind = str(request.GET.get('kind') or '')          # quote = عروض الأسعار فقط · sale = المبيعات فقط
     names = _device_names()
     rows = []
     for sale in _sales_state().values():
@@ -550,11 +604,75 @@ def api_sales(request):
             'seller': _seller_label(sale, names),
         })
     rows.sort(key=lambda r: r['date'], reverse=True)
-    today = timezone.localtime().strftime('%Y-%m-%d')
+    from datetime import timedelta
+    now_local = timezone.localtime()
+    today = now_local.strftime('%Y-%m-%d')
     # عروض الأسعار ليست مبيعات
-    today_total = (sum(r['net'] for r in rows if r['date'].startswith(today) and not r['quote'])
-                   if not query else None)
-    return JsonResponse({'ok': True, 'sales': rows[:150], 'today_total': today_total})
+    today_total = sum(r['net'] for r in rows if r['date'].startswith(today) and not r['quote'])
+    if day in ('today', 'yesterday', 'week', 'month'):
+        start = {'today': now_local, 'yesterday': now_local - timedelta(days=1),
+                 'week': now_local - timedelta(days=6), 'month': now_local - timedelta(days=29)}[day]
+        first = start.strftime('%Y-%m-%d')
+        last = first if day == 'yesterday' else today
+        rows = [r for r in rows if first <= r['date'][:10] <= last]
+    if kind == 'quote':
+        rows = [r for r in rows if r['quote']]
+    elif kind == 'sale':
+        rows = [r for r in rows if not r['quote']]
+    sold = [r for r in rows if not r['quote']]
+    return JsonResponse({'ok': True, 'sales': rows[:200], 'today_total': today_total,
+                         'count': len(rows), 'sum': sum(r['net'] for r in sold), 'sold': len(sold)})
+
+
+@require_GET
+@_profile_required
+def api_customers(request):
+    """قاعدة الزبائن من الوصولات (كبرنامج الأوفلاين): لكل رقم آخر اسم، عدد المشتريات ومجموعها.
+    للإكمال التلقائي بالسلة ولقائمة «الزبائن» (نسخ الأرقام للإعلانات)."""
+    people = {}
+    for sale in _sales_state().values():
+        phone = str(sale.get('phone') or '').strip()
+        if not phone:
+            continue
+        row = people.setdefault(phone, {'phone': phone, 'name': '', 'count': 0, 'spent': 0.0, 'last': ''})
+        date_s = str(sale.get('date') or '')
+        if sale.get('buyer') and date_s >= row['last']:
+            row['name'] = str(sale.get('buyer'))
+        if sale.get('is_quote'):
+            continue
+        row['count'] += 1
+        row['spent'] += _num(sale.get('total')) - _num(sale.get('discount'))
+        row['last'] = max(row['last'], date_s)
+    rows = sorted(people.values(), key=lambda r: (r['count'], r['spent']), reverse=True)
+    return JsonResponse({'ok': True, 'customers': rows})
+
+
+@require_GET
+@_profile_required
+def api_orders(request):
+    """طلبات الموقع التي تنتظر التجهيز — «تجهيز» يفتحها نافذة بيع (كبرنامج الأوفلاين)."""
+    orders = (Order.objects.filter(status__in=OPEN_ORDER_STATUSES, prepared_at__isnull=True)
+              .prefetch_related('items__product').order_by('created_at')[:100])
+    out = []
+    for order in orders:
+        items = []
+        for item in order.items.all():
+            product = item.product
+            items.append({
+                'u': str(product.uuid) if product and not product.deleted_at else '',
+                's': (product.sku if product else item.product_sku) or '', 'n': item.product_name,
+                'p': float(item.price or 0), 'q': int(item.quantity or 0),
+            })
+        out.append({
+            'id': order.id, 'uuid': str(order.uuid), 'name': order.full_name, 'phone': _clean_phone(order.phone),
+            'province': order.province, 'address': order.address_line,
+            'payment': order.get_payment_method_display(), 'status': order.get_status_display(),
+            'subtotal': float(order.items_subtotal or 0), 'delivery_fee': float(order.delivery_fee or 0),
+            'total': float(order.total or 0), 'note': getattr(order, 'notes', '') or '',
+            'date': timezone.localtime(order.created_at).strftime('%Y-%m-%d %H:%M'),
+            'admin': f'/admin/store/order/{order.id}/change/', 'items': items,
+        })
+    return JsonResponse({'ok': True, 'orders': out})
 
 
 @require_GET
@@ -680,7 +798,7 @@ def pos_manifest(request):
         icons = [{'src': url, 'sizes': s, 'type': 'image/png', 'purpose': 'any'}
                  for s in ('192x192', '512x512')]
     return JsonResponse({
-        'name': 'بيع المحل — مركز آي تي', 'short_name': 'بيع المحل',
+        'name': 'البيع المباشر — مركز آي تي', 'short_name': 'بيع مباشر',
         'start_url': '/pos/', 'scope': '/pos/', 'display': 'standalone',
         'orientation': 'portrait', 'background_color': '#ffffff',
         'theme_color': '#0B4EA2', 'lang': 'ar', 'dir': 'rtl', 'icons': icons,

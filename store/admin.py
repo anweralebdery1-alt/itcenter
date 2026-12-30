@@ -134,9 +134,9 @@ def _get_app_list_grouped(request, app_label=None):
             'perms': {'view': True}, 'view_only': True, 'pn_badge': 0,
         }
     if user.is_active and MobilePosProfile.objects.filter(user=user, is_active=True).exists():
-        # البيع بالهاتف (/pos/) — لمن له حساب بيع بالهاتف فقط، وإلا لا تفتح له الصفحة
+        # البيع المباشر (/pos/) — لمن له حساب بيع مباشر فقط، وإلا لا تفتح له الصفحة
         models_by_name['MobilePos'] = {
-            'name': 'البيع بالهاتف', 'object_name': 'MobilePos',
+            'name': 'البيع المباشر', 'object_name': 'MobilePos',
             'admin_url': '/pos/', 'add_url': None,
             'perms': {'view': True}, 'view_only': True, 'pn_badge': 0,
         }
@@ -1055,7 +1055,7 @@ def _ws_row(p, s, cat_paths=None):
 
 
 def _actor_name(user):
-    """اسم المستخدم كما يُعرف في المحل (اسم البيع بالهاتف: انور/مهند) وإلا اسمه أو حسابه."""
+    """اسم المستخدم كما يُعرف في المحل (اسم البيع المباشر: انور/مهند) وإلا اسمه أو حسابه."""
     try:
         prof = user.mobile_pos
         if prof and prof.pos_username:
@@ -1956,7 +1956,7 @@ class StockMoveAdmin(admin.ModelAdmin):
 
 @admin.register(MobilePosProfile)
 class MobilePosProfileAdmin(admin.ModelAdmin):
-    """من يبيع من الهاتف (صفحة /pos/). الدخول بنفس حساب لوحة الإدارة."""
+    """من يبيع بالبيع المباشر (صفحة /pos/ — هاتف أو حاسبة). الدخول بنفس حساب لوحة الإدارة."""
     list_display = ('pos_username', 'user', 'receipt_prefix', 'last_receipt_no', 'is_active', 'open_link')
     readonly_fields = ('device_id',)
 
