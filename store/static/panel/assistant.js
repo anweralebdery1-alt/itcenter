@@ -341,10 +341,10 @@
     var isList = res.type === 'list', idx = isList ? (res.rethink || []) : null;
     if (isList ? !idx.length : !res.think) return;
     res.rethink = []; res.think = false;            // مرة واحدة (لا تُعاد عند استرجاع المحادثة)
-    var tip = el('<div class="paw-think">🤖 ' + (isList ? 'أفكّر بالأسطر غير الموجودة (' + idx.length + ')' : 'أفكّر بطلبك أكثر') +
+    var tip = el('<div class="paw-think">🤖 ' + (isList ? 'أفكّر بالأسطر الناقصة والتقريبية (' + idx.length + ')' : 'أفكّر بطلبك أكثر') +
       '… <i></i><i></i><i></i></div>');
     node.appendChild(tip);
-    var body = isList ? { lines: idx.map(function (i) { var l = res.lines[i]; return { raw: l.raw, name: l.name, qty: l.qty }; }) } : { q: q };
+    var body = isList ? { lines: idx.map(function (i) { var l = res.lines[i]; return { raw: l.raw, name: l.name, qty: l.qty, had: l.match ? l.match.id : null }; }) } : { q: q };
     post(CFG.think, body).then(function (d) {
       if (!d || !d.ok) throw new Error('');
       if (isList) {
@@ -355,8 +355,8 @@
           if (nl.match) found++;
           res.lines[i] = nl;
         });
-        res.ai_note = found ? '🤖 فكّرت بالأسطر غير الموجودة: لگيت ' + found + ' منها — معلّمة 🤖، تأكد منها.'
-                            : '🤖 فكّرت بالأسطر غير الموجودة — ما لگيت لها قطعاً بالمحل.';
+        res.ai_note = found ? '🤖 راجعت الأسطر الناقصة والتقريبية: لگيت/صحّحت ' + found + ' منها — معلّمة 🤖، تأكد منها.'
+                            : '🤖 راجعت الأسطر الناقصة والتقريبية — ما لگيت أحسن من الموجود.';
       } else if (d.note) {
         res.ai = { note: d.note, items: d.items || [] };
       }

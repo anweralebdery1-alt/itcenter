@@ -52,6 +52,7 @@ _FUNCTION_WORDS = (
     ('سولينويد سولونويد سلونويد', 'solenoid'), ('قفل', 'lock'), ('انداكتر محث', 'inductor'),
     ('قارئ قاري', 'reader'), ('جنل جانل', 'channel'), ('مكبر', 'amplifier'), ('اوسيليتر', 'oscillator'),
     ('ذكر', 'male'), ('انثى انثي', 'female'), ('توصيل', 'connector'),
+    ('كاميرا كاميره', 'camera'), ('كيبل كابل', 'cable'), ('شيلد', 'shield'),
 )
 # وصف الفائدة ← نوع القطعة: (كلمات الفعل، كلمات الموضوع، أسماء القطعة). يكفي أن تظهر كلمة من
 # كل مجموعة؛ مجموعة فارغة = لا شرط. كلمات الوصف نفسها تُحذف حتى لا تطغى على النتيجة.
@@ -86,6 +87,9 @@ _EN_TO_AR = {
     'trimmer': 'مقاومه متغيره', 'variable': 'متغيره', 'transformer': 'محوله', 'fan': 'مروحه', 'pump': 'مضخه',
     'lithium': 'ليثيوم', 'wheel': 'عجله عجلات', 'chassis': 'هيكل', 'oled': 'اوليد', 'generator': 'مولد',
     'inductor': 'محث', 'diode': 'دايود', 'transistor': 'ترانزستور',
+    # كلمات «الملحقات» بلغتين: من طلب camera طلب «كاميرا» أيضاً (لا تُحسب ملحقاً غير مطلوب)
+    'camera': 'كاميرا كاميره', 'cable': 'كيبل كابل', 'shield': 'شيلد', 'case': 'علبه', 'enclosure': 'علبه',
+    'cover': 'غطاء',
 }
 # كلمات عامة وصفات: تُحسب بوزن خفيف (لا تكفي وحدها للمطابقة، ولا تُسقط المطابقة إن لم توجد)
 _GENERIC = set('module مديول موديول وحده board بورد لوحه sensor حساس kit طقم كت dc digital رقمي '
@@ -918,6 +922,8 @@ def search(text, scope='admin', entries=None, semantic=True):
         if not matches and q.several and len(q.core) >= 2 and not any(g.kind in ('code', 'value', 'rating') for g in q.groups):
             best = []
             for g in q.core:
+                if g.kind == 'num':
+                    continue
                 sub = Query(text=q.text, groups=[Group(g.root, set(g.alts), g.kind)], res=set(), cap=set(),
                             merges=[], asked=q.asked, key='')
                 m, _ = rank_entries(sub, entries)
@@ -1005,5 +1011,14 @@ def rescue(lines, scope='admin', entries=None, timeout=90.0):
     if all(u is None for u in understood):
         return understood
     entries = entries if entries is not None else catalog(scope)
-    return [None if phrases is None else [(ph, search(ph, scope, entries, semantic=False)) for ph in phrases]
-            for phrases in understood]
+
+    def look(phrase):
+        found = search(phrase, scope, entries, semantic=False)
+        bare = ' '.join(w for w in phrase.split() if w not in _RESCUE_DROP)
+        if not found.matches and bare and bare != phrase:
+            found = search(bare, scope, entries, semantic=False)    # «arduino camera module» ← camera module
+        return found
+    return [None if phrases is None else [(ph, look(ph)) for ph in phrases] for phrases in understood]
+
+
+_RESCUE_DROP = {'arduino', 'for', 'compatible', 'module', 'small', 'mini', 'strong'}

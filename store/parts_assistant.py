@@ -232,7 +232,7 @@ def _match_line(raw, name, qty, entries, found=None, ai=''):
     confidence = ''
     if matches:
         top = matches[0]
-        confidence = 'high' if ((top.cover >= 0.85 and not ai) or top.taught == 'staff') else 'low'
+        confidence = 'high' if ((top.cover >= 0.85 and not ai and not found.split) or top.taught == 'staff') else 'low'
     candidates = [item(s.entry, 'high' if (s.cover >= 0.85 or s.taught == 'staff') else 'low') for s in matches[:6]]
     # بدائل لما لا يكفي، ولكل سطر غير واثق أيضاً
     alts = []
@@ -281,7 +281,8 @@ def match_list(text, entries=None):
                         'confidence': 'high', 'match': it, 'candidates': [], 'alternatives': [], 'extra': 'delivery'})
     # الأسطر غير الموجودة: يفكّر بها النموذج اللغوي بالخلفية (الصفحة تطلبها من «think» بعد العرض)
     if llm.available():
-        result['rethink'] = [i for i, l in enumerate(out) if l['status'] == 'missing' and not l.get('extra')][:12]
+        result['rethink'] = [i for i, l in enumerate(out)
+                             if not l.get('extra') and (l['status'] == 'missing' or l['confidence'] == 'low')][:12]
     return result
 
 
@@ -375,15 +376,21 @@ def think_query(text, entries=None):
 def think_lines(lines, entries=None):
     """أسطر القائمة غير الموجودة ← النموذج اللغوي ← نفس شكل سطر القائمة (مع ai) أو None إن لم يُفهم."""
     entries = entries if entries is not None else catalog()
-    rows = [(str(l.get('raw') or l.get('name') or ''), str(l.get('name') or ''), max(1, int(l.get('qty') or 1)))
-            for l in lines]
-    got = brain.rescue([name for _, name, _ in rows], 'admin', entries)
+    rows = [(str(l.get('raw') or l.get('name') or ''), str(l.get('name') or ''), max(1, int(l.get('qty') or 1)),
+             l.get('had')) for l in lines]
+    got = brain.rescue([name for _, name, _, _ in rows], 'admin', entries)
     out = []
-    for (raw, name, qty), res in zip(rows, got):
+    for (raw, name, qty, had), res in zip(rows, got):
         if not res:
             out.append({'ai_none': True} if res == [] else None)
             continue
-        hit = next(((ph, f) for ph, f in res if f.strong), None) or next(((ph, f) for ph, f in res if f.matches), None)
+        strong = next(((ph, f) for ph, f in res if f.strong), None)
+        if had:
+            # سطر له قطعة تقريبية: لا نبدّلها إلا بمطابقة قوية لقطعة أخرى
+            out.append(_match_line(raw, name, qty, entries, found=strong[1], ai=strong[0])
+                       if strong and strong[1].strong[0].entry.pk != had else None)
+            continue
+        hit = strong or next(((ph, f) for ph, f in res if f.matches), None)
         if hit:
             out.append(_match_line(raw, name, qty, entries, found=hit[1], ai=hit[0]))
         else:
