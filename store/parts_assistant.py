@@ -357,13 +357,10 @@ def think_query(text, entries=None):
     if got is None:
         return {'type': 'search', 'items': [], 'note': '', 'ai': None}
     phrases = [ph for ph, _ in got]
-    picked, conf = [], {}
-    for ph, f in got:
-        for s in f.matches[:4]:
-            picked.append(s.entry)
-            if s.cover >= 0.85:
-                conf[s.entry.pk] = 'high'
-    picked = _dedupe(picked, 8)
+    conf = {s.entry.pk: 'high' for _, f in got for s in f.strong[:4]}
+    # المطابقات القوية لكل العبارات أولاً، ثم التقريبية
+    picked = _dedupe([s.entry for _, f in got for s in f.strong[:4]] +
+                     [s.entry for _, f in got for s in f.matches[:2]], 8)
     if not phrases:
         note = ''
     elif picked:
@@ -387,8 +384,8 @@ def think_lines(lines, entries=None):
         strong = next(((ph, f) for ph, f in res if f.strong), None)
         if had:
             # سطر له قطعة تقريبية: لا نبدّلها إلا بمطابقة قوية لقطعة أخرى
-            out.append(_match_line(raw, name, qty, entries, found=strong[1], ai=strong[0])
-                       if strong and strong[1].strong[0].entry.pk != had else None)
+            keep = not strong or had in {m.entry.pk for m in strong[1].strong}
+            out.append(None if keep else _match_line(raw, name, qty, entries, found=strong[1], ai=strong[0]))
             continue
         hit = strong or next(((ph, f) for ph, f in res if f.matches), None)
         if hit:

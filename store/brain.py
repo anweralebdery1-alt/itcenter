@@ -52,7 +52,7 @@ _FUNCTION_WORDS = (
     ('سولينويد سولونويد سلونويد', 'solenoid'), ('قفل', 'lock'), ('انداكتر محث', 'inductor'),
     ('قارئ قاري', 'reader'), ('جنل جانل', 'channel'), ('مكبر', 'amplifier'), ('اوسيليتر', 'oscillator'),
     ('ذكر', 'male'), ('انثى انثي', 'female'), ('توصيل', 'connector'),
-    ('كاميرا كاميره', 'camera'), ('كيبل كابل', 'cable'), ('شيلد', 'shield'),
+    ('كاميرا كاميره', 'camera'),
 )
 # وصف الفائدة ← نوع القطعة: (كلمات الفعل، كلمات الموضوع، أسماء القطعة). يكفي أن تظهر كلمة من
 # كل مجموعة؛ مجموعة فارغة = لا شرط. كلمات الوصف نفسها تُحذف حتى لا تطغى على النتيجة.
@@ -87,9 +87,9 @@ _EN_TO_AR = {
     'trimmer': 'مقاومه متغيره', 'variable': 'متغيره', 'transformer': 'محوله', 'fan': 'مروحه', 'pump': 'مضخه',
     'lithium': 'ليثيوم', 'wheel': 'عجله عجلات', 'chassis': 'هيكل', 'oled': 'اوليد', 'generator': 'مولد',
     'inductor': 'محث', 'diode': 'دايود', 'transistor': 'ترانزستور',
-    # كلمات «الملحقات» بلغتين: من طلب camera طلب «كاميرا» أيضاً (لا تُحسب ملحقاً غير مطلوب)
-    'camera': 'كاميرا كاميره', 'cable': 'كيبل كابل', 'shield': 'شيلد', 'case': 'علبه', 'enclosure': 'علبه',
-    'cover': 'غطاء',
+    # من طلب camera طلب «كاميرا» أيضاً (لا تُحسب ملحقاً غير مطلوب). الكيبل يبقى ملحقاً:
+    # «Arduino Uno (مع الكيبل)» تعني البورد نفسها لا كيبلها.
+    'camera': 'كاميرا كاميره',
 }
 # كلمات عامة وصفات: تُحسب بوزن خفيف (لا تكفي وحدها للمطابقة، ولا تُسقط المطابقة إن لم توجد)
 _GENERIC = set('module مديول موديول وحده board بورد لوحه sensor حساس kit طقم كت dc digital رقمي '
@@ -1017,8 +1017,11 @@ def rescue(lines, scope='admin', entries=None, timeout=90.0):
         bare = ' '.join(w for w in phrase.split() if w not in _RESCUE_DROP)
         if not found.matches and bare and bare != phrase:
             found = search(bare, scope, entries, semantic=False)    # «arduino camera module» ← camera module
+        if found.guessed:
+            # عبارة النموذج إنكليزية سليمة: تصحيحها الإملائي («solderless» ← solder) يعطي قطعاً خطأ
+            found = Found(found.query, [], [], found.missing, found.split)
         return found
     return [None if phrases is None else [(ph, look(ph)) for ph in phrases] for phrases in understood]
 
 
-_RESCUE_DROP = {'arduino', 'for', 'compatible', 'module', 'small', 'mini', 'strong'}
+_RESCUE_DROP = {'arduino', 'for', 'compatible'}
